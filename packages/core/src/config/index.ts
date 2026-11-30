@@ -39,6 +39,11 @@ const envSchema = z.object({
   CF_MODEL: z.string().default('@cf/meta/llama-3.1-8b-instruct'),
   CF_IMAGE_MODEL: z.string().default('@cf/black-forest-labs/flux-1-schnell'),
   CF_DAILY_NEURONS: z.coerce.number().int().min(0).default(10_000),
+
+  /** Groq (OpenAI-compatible) cho LLM viết kịch bản; có key thì ưu tiên hơn Cloudflare. */
+  GROQ_API_KEY: optionalString,
+  GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
+  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & {

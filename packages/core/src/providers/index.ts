@@ -1,8 +1,8 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { z } from 'zod';
-import type { Db } from '#src/db/index.ts';
-import { newId } from '#src/db/id.ts';
-import { aiCallLog, quotaUsage, type AiPurpose } from '#src/db/schema.ts';
+import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "#src/db/index.ts";
+import { newId } from "#src/db/id.ts";
+import { aiCallLog, quotaUsage, type AiPurpose } from "#src/db/schema.ts";
 
 /**
  * Provider AI dùng chung một interface để đổi nhà cung cấp mà không sửa nghiệp vụ (mục 6 plan v4).
@@ -27,7 +27,10 @@ export interface LlmProvider {
   readonly model: string;
   /** Ước lượng đơn vị trước khi gọi, để giữ chỗ hạn mức. */
   estimateUnits(req: LlmRequest): number;
-  complete(req: LlmRequest, signal?: AbortSignal): Promise<ProviderResult<string>>;
+  complete(
+    req: LlmRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<string>>;
 }
 
 export interface ImageRequest {
@@ -41,71 +44,100 @@ export interface ImageGenProvider {
   readonly provider: string;
   readonly model: string;
   estimateUnits(req: ImageRequest): number;
-  generate(req: ImageRequest, signal?: AbortSignal): Promise<ProviderResult<Buffer>>;
+  generate(
+    req: ImageRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<Buffer>>;
 }
 
 export interface TtsProvider {
   readonly provider: string;
-  synthesize(text: string, voice: { name: string; rate: number }, signal?: AbortSignal): Promise<ProviderResult<Buffer>>;
+  synthesize(
+    text: string,
+    voice: { name: string; rate: number },
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<Buffer>>;
 }
 
 export interface ClipGenProvider {
   readonly provider: string;
   readonly model: string;
-  generate(prompt: string, durationSec: number, signal?: AbortSignal): Promise<ProviderResult<Buffer>>;
+  generate(
+    prompt: string,
+    durationSec: number,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<Buffer>>;
 }
 
 // ───────────────────────── Stub (dev/test, không cần khóa) ─────────────────────────
 
-const STUB_ROLES = new Set(['hook', 'intro', 'problem', 'benefit', 'demo', 'proof', 'compare', 'cta']);
+const STUB_ROLES = new Set([
+  "hook",
+  "intro",
+  "problem",
+  "benefit",
+  "demo",
+  "proof",
+  "compare",
+  "cta",
+]);
 /** Cảnh cần prompt ảnh AI; demo/proof bắt buộc dùng ảnh sản phẩm thật nên prompt = null. */
-const STUB_AI_IMAGE_ROLES = new Set(['hook', 'intro', 'problem', 'benefit', 'compare']);
+const STUB_AI_IMAGE_ROLES = new Set([
+  "hook",
+  "intro",
+  "problem",
+  "benefit",
+  "compare",
+]);
 
 /** Đọc thứ tự cảnh mà template yêu cầu từ system prompt (dạng "1. hook — ..."). */
 function stubRoles(system: string): string[] {
   const roles = Array.from(system.matchAll(/^\s*\d+\.\s*([a-z_]+)/gm))
-    .map((match) => match[1] ?? '')
+    .map((match) => match[1] ?? "")
     .filter((role) => STUB_ROLES.has(role));
-  return roles.length > 0 ? roles : ['hook', 'benefit', 'demo', 'cta'];
+  return roles.length > 0 ? roles : ["hook", "benefit", "demo", "cta"];
 }
 
 function stubNarration(role: string, productName: string): string {
   switch (role) {
-    case 'hook':
+    case "hook":
       return `Bạn đã thử ${productName} chưa?`;
-    case 'intro':
+    case "intro":
       return `Hôm nay mình giới thiệu ${productName}.`;
-    case 'problem':
-      return 'Cách cũ khiến việc này mất thời gian hơn cần thiết.';
-    case 'benefit':
+    case "problem":
+      return "Cách cũ khiến việc này mất thời gian hơn cần thiết.";
+    case "benefit":
       return `${productName} giúp việc hằng ngày gọn gàng hơn hẳn.`;
-    case 'demo':
-      return 'Dùng rất đơn giản, chỉ vài bước là xong.';
-    case 'proof':
-      return 'Mình dùng thử hai tuần rồi, vẫn ổn định như ngày đầu.';
-    case 'compare':
-      return 'So với lựa chọn cùng giá, cái này chắc chắn hơn.';
+    case "demo":
+      return "Dùng rất đơn giản, chỉ vài bước là xong.";
+    case "proof":
+      return "Mình dùng thử hai tuần rồi, vẫn ổn định như ngày đầu.";
+    case "compare":
+      return "So với lựa chọn cùng giá, cái này chắc chắn hơn.";
     default:
-      return 'Link mua mình để ở phần mô tả nhé.';
+      return "Link mua mình để ở phần mô tả nhé.";
   }
 }
 
 /** Trả kịch bản JSON theo đúng định dạng template để chạy trọn luồng mà không tốn hạn mức. */
 export class StubLlm implements LlmProvider {
-  readonly provider = 'stub';
-  readonly model = 'stub-llm';
+  readonly provider = "stub";
+  readonly model = "stub-llm";
 
   estimateUnits(): number {
     return 0;
   }
 
   async complete(req: LlmRequest): Promise<ProviderResult<string>> {
-    const productName = /Sản phẩm:\s*(.+)/.exec(req.prompt)?.[1]?.trim() ?? 'sản phẩm';
+    const productName =
+      /Sản phẩm:\s*(.+)/.exec(req.prompt)?.[1]?.trim() ?? "sản phẩm";
     const script = {
       scenes: stubRoles(req.system).map((role) => ({
         role,
         narration: stubNarration(role, productName),
-        prompt: STUB_AI_IMAGE_ROLES.has(role) ? `product photo for ${role} scene, vertical 9:16, soft light` : null,
+        prompt: STUB_AI_IMAGE_ROLES.has(role)
+          ? `product photo for ${role} scene, vertical 9:16, soft light`
+          : null,
       })),
     };
     return { value: JSON.stringify(script), units: 0 };
@@ -114,13 +146,13 @@ export class StubLlm implements LlmProvider {
 
 /** PNG 1×1 trong suốt, đủ để luồng render chạy thử. */
 const STUB_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64',
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
 );
 
 export class StubImageGen implements ImageGenProvider {
-  readonly provider = 'stub';
-  readonly model = 'stub-image';
+  readonly provider = "stub";
+  readonly model = "stub-image";
 
   estimateUnits(): number {
     return 0;
@@ -148,22 +180,34 @@ export interface CloudflareOptions {
   timeoutMs?: number;
 }
 
-async function cfRun(opts: CloudflareOptions, body: unknown, signal?: AbortSignal): Promise<unknown> {
+async function cfRun(
+  opts: CloudflareOptions,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(opts.accountId)}/ai/run/${opts.model}`;
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
   const res = await fetch(url, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${opts.apiToken}`, 'content-type': 'application/json' },
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${opts.apiToken}`,
+      "content-type": "application/json",
+    },
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   const json: unknown = await res.json().catch((err: unknown) => {
-    throw new Error(`Cloudflare trả về không phải JSON (HTTP ${res.status})`, { cause: err });
+    throw new Error(`Cloudflare trả về không phải JSON (HTTP ${res.status})`, {
+      cause: err,
+    });
   });
   const envelope = cfEnvelope.safeParse(json);
-  if (!envelope.success) throw new Error(`Cloudflare trả về sai định dạng (HTTP ${res.status})`);
+  if (!envelope.success)
+    throw new Error(`Cloudflare trả về sai định dạng (HTTP ${res.status})`);
   if (!res.ok || !envelope.data.success) {
-    const msg = envelope.data.errors.map((e) => e.message).join('; ') || `HTTP ${res.status}`;
+    const msg =
+      envelope.data.errors.map((e) => e.message).join("; ") ||
+      `HTTP ${res.status}`;
     throw new Error(`Cloudflare lỗi: ${msg}`);
   }
   return envelope.data.result;
@@ -173,7 +217,7 @@ async function cfRun(opts: CloudflareOptions, body: unknown, signal?: AbortSigna
 const NEURONS_PER_1K_TOKENS = 30;
 
 export class CloudflareLlm implements LlmProvider {
-  readonly provider = 'cloudflare';
+  readonly provider = "cloudflare";
   readonly model: string;
 
   constructor(private readonly opts: CloudflareOptions) {
@@ -181,17 +225,21 @@ export class CloudflareLlm implements LlmProvider {
   }
 
   estimateUnits(req: LlmRequest): number {
-    const tokens = (req.system.length + req.prompt.length) / 4 + (req.maxTokens ?? 800);
+    const tokens =
+      (req.system.length + req.prompt.length) / 4 + (req.maxTokens ?? 800);
     return Math.ceil((tokens / 1000) * NEURONS_PER_1K_TOKENS);
   }
 
-  async complete(req: LlmRequest, signal?: AbortSignal): Promise<ProviderResult<string>> {
+  async complete(
+    req: LlmRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<string>> {
     const result = await cfRun(
       this.opts,
       {
         messages: [
-          { role: 'system', content: req.system },
-          { role: 'user', content: req.prompt },
+          { role: "system", content: req.system },
+          { role: "user", content: req.prompt },
         ],
         max_tokens: req.maxTokens ?? 800,
         temperature: req.temperature ?? 0.7,
@@ -199,13 +247,109 @@ export class CloudflareLlm implements LlmProvider {
       signal,
     );
     const parsed = cfTextResult.safeParse(result);
-    if (!parsed.success) throw new Error('Cloudflare LLM không trả về trường response');
+    if (!parsed.success)
+      throw new Error("Cloudflare LLM không trả về trường response");
     return { value: parsed.data.response, units: this.estimateUnits(req) };
   }
 }
 
+export interface GroqOptions {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+export const GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
+
+/** Groq trả theo chuẩn OpenAI: `choices[0].message.content` + `usage.total_tokens`. */
+const groqCompletionSchema = z.object({
+  choices: z
+    .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
+    .min(1),
+  usage: z.object({ total_tokens: z.number().optional() }).optional(),
+});
+
+/** Gọi Groq (một request chat completion); trả nội dung kịch bản + số token đã dùng. */
+async function groqRun(
+  opts: GroqOptions,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ content: string; tokens: number | null }> {
+  const baseUrl = (opts.baseUrl ?? GROQ_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${opts.apiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+
+  const json: unknown = await res.json().catch((err: unknown) => {
+    throw new Error(`Groq trả về không phải JSON (HTTP ${res.status})`, {
+      cause: err,
+    });
+  });
+  if (!res.ok) {
+    const detail =
+      typeof json === "object" && json !== null && "error" in json
+        ? JSON.stringify((json as { error: unknown }).error).slice(0, 300)
+        : `HTTP ${res.status}`;
+    throw new Error(`Groq lỗi: ${detail}`);
+  }
+  const parsed = groqCompletionSchema.safeParse(json);
+  if (!parsed.success)
+    throw new Error(`Groq trả về sai định dạng (HTTP ${res.status})`);
+  const content = parsed.data.choices[0]?.message.content;
+  if (!content) throw new Error("Groq không trả về nội dung kịch bản");
+  return { content, tokens: parsed.data.usage?.total_tokens ?? null };
+}
+
+/**
+ * LLM qua Groq (API tương thích OpenAI) — dùng cho bước viết kịch bản.
+ * `units` trả về là token (Groq tính tiền theo token) để `ai_call_log` phản ánh chi phí thật.
+ */
+export class GroqLlm implements LlmProvider {
+  readonly provider = "groq";
+  readonly model: string;
+
+  constructor(private readonly opts: GroqOptions) {
+    this.model = opts.model;
+  }
+
+  /** Ước lượng token (~4 ký tự/token) + phần sinh ra, để giữ chỗ hạn mức trước khi gọi. */
+  estimateUnits(req: LlmRequest): number {
+    return Math.ceil(
+      (req.system.length + req.prompt.length) / 4 + (req.maxTokens ?? 800),
+    );
+  }
+
+  async complete(
+    req: LlmRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<string>> {
+    const { content, tokens } = await groqRun(
+      this.opts,
+      {
+        model: this.model,
+        messages: [
+          { role: "system", content: req.system },
+          { role: "user", content: req.prompt },
+        ],
+        max_tokens: req.maxTokens ?? 800,
+        temperature: req.temperature ?? 0.7,
+      },
+      signal,
+    );
+    return { value: content, units: tokens ?? this.estimateUnits(req) };
+  }
+}
+
 export class CloudflareImageGen implements ImageGenProvider {
-  readonly provider = 'cloudflare';
+  readonly provider = "cloudflare";
   readonly model: string;
 
   constructor(private readonly opts: CloudflareOptions) {
@@ -218,11 +362,22 @@ export class CloudflareImageGen implements ImageGenProvider {
     return Math.ceil(tiles * 4.8 + req.steps * 9.6);
   }
 
-  async generate(req: ImageRequest, signal?: AbortSignal): Promise<ProviderResult<Buffer>> {
-    const result = await cfRun(this.opts, { prompt: req.prompt, steps: req.steps }, signal);
+  async generate(
+    req: ImageRequest,
+    signal?: AbortSignal,
+  ): Promise<ProviderResult<Buffer>> {
+    const result = await cfRun(
+      this.opts,
+      { prompt: req.prompt, steps: req.steps },
+      signal,
+    );
     const parsed = cfImageResult.safeParse(result);
-    if (!parsed.success) throw new Error('Cloudflare image không trả về trường image');
-    return { value: Buffer.from(parsed.data.image, 'base64'), units: this.estimateUnits(req) };
+    if (!parsed.success)
+      throw new Error("Cloudflare image không trả về trường image");
+    return {
+      value: Buffer.from(parsed.data.image, "base64"),
+      units: this.estimateUnits(req),
+    };
   }
 }
 
@@ -233,23 +388,60 @@ export interface ProviderSet {
   dailyLimits: Record<string, number>;
 }
 
+const DEFAULT_CF_LLM_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const DEFAULT_CF_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+const DEFAULT_CF_DAILY_NEURONS = 10_000;
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+
+/**
+ * Chọn provider theo biến môi trường:
+ * - LLM (viết kịch bản): Groq nếu có `GROQ_API_KEY` → Cloudflare nếu đủ khoá → Stub.
+ * - Ảnh: luôn Cloudflare nếu đủ khoá (Groq không sinh ảnh) → Stub.
+ */
 export function createProviders(config: {
-  cloudflareEnabled: boolean;
-  CF_ACCOUNT_ID?: string | undefined;
-  CF_API_TOKEN?: string | undefined;
-  CF_MODEL: string;
-  CF_IMAGE_MODEL: string;
-  CF_DAILY_NEURONS: number;
+  GROQ_API_KEY?: string;
+  GROQ_MODEL?: string;
+  GROQ_BASE_URL?: string;
+  cloudflareEnabled?: boolean;
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
+  CF_MODEL?: string;
+  CF_IMAGE_MODEL?: string;
+  CF_DAILY_NEURONS?: number;
 }): ProviderSet {
-  if (config.cloudflareEnabled && config.CF_ACCOUNT_ID && config.CF_API_TOKEN) {
-    const base = { accountId: config.CF_ACCOUNT_ID, apiToken: config.CF_API_TOKEN };
-    return {
-      llm: new CloudflareLlm({ ...base, model: config.CF_MODEL }),
-      image: new CloudflareImageGen({ ...base, model: config.CF_IMAGE_MODEL }),
-      dailyLimits: { cloudflare: config.CF_DAILY_NEURONS },
-    };
-  }
-  return { llm: new StubLlm(), image: new StubImageGen(), dailyLimits: {} };
+  const accountId = config.CF_ACCOUNT_ID;
+  const apiToken = config.CF_API_TOKEN;
+  const cloudflare =
+    config.cloudflareEnabled && accountId && apiToken
+      ? { accountId, apiToken }
+      : null;
+  const groqKey = config.GROQ_API_KEY?.trim();
+
+  const llm: LlmProvider = groqKey
+    ? new GroqLlm({
+        apiKey: groqKey,
+        model: config.GROQ_MODEL ?? DEFAULT_GROQ_MODEL,
+        ...(config.GROQ_BASE_URL ? { baseUrl: config.GROQ_BASE_URL } : {}),
+      })
+    : cloudflare
+      ? new CloudflareLlm({
+          ...cloudflare,
+          model: config.CF_MODEL ?? DEFAULT_CF_LLM_MODEL,
+        })
+      : new StubLlm();
+
+  return {
+    llm,
+    image: cloudflare
+      ? new CloudflareImageGen({
+          ...cloudflare,
+          model: config.CF_IMAGE_MODEL ?? DEFAULT_CF_IMAGE_MODEL,
+        })
+      : new StubImageGen(),
+    dailyLimits: cloudflare
+      ? { cloudflare: config.CF_DAILY_NEURONS ?? DEFAULT_CF_DAILY_NEURONS }
+      : {},
+  };
 }
 
 // ───────────────────────── callProvider: hạn mức + log ─────────────────────────
@@ -260,7 +452,9 @@ export function utcDay(now: Date = new Date()): string {
 
 /** Hạn mức ngày reset lúc 00:00 UTC — thời điểm thử lại khi hết hạn mức. */
 export function nextUtcMidnight(now: Date = new Date()): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  );
 }
 
 export interface CallContext {
@@ -277,12 +471,19 @@ export interface CallContext {
   prompt?: string;
 }
 
-export type CallOutcome<T> = { ok: true; value: T; units: number } | { ok: false; reason: 'quota_exceeded'; retryAt: Date };
+export type CallOutcome<T> =
+  | { ok: true; value: T; units: number }
+  | { ok: false; reason: "quota_exceeded"; retryAt: Date };
 
 const LOG_TEXT_LIMIT = 4000;
 
 /** Giữ chỗ hạn mức nguyên tử: chỉ cộng khi reserved + used + est ≤ limit. */
-async function reserveQuota(db: Db, ctx: CallContext, day: string, limit: number): Promise<boolean> {
+async function reserveQuota(
+  db: Db,
+  ctx: CallContext,
+  day: string,
+  limit: number,
+): Promise<boolean> {
   await db
     .insert(quotaUsage)
     .values({ workspaceId: ctx.workspaceId, provider: ctx.provider, day })
@@ -302,26 +503,41 @@ async function reserveQuota(db: Db, ctx: CallContext, day: string, limit: number
   return rows.length > 0;
 }
 
-async function settleQuota(db: Db, ctx: CallContext, day: string, usedUnits: number): Promise<void> {
+async function settleQuota(
+  db: Db,
+  ctx: CallContext,
+  day: string,
+  usedUnits: number,
+): Promise<void> {
   await db
     .update(quotaUsage)
     .set({
       reserved: sql`greatest(${quotaUsage.reserved} - ${ctx.estUnits}, 0)`,
       used: sql`${quotaUsage.used} + ${usedUnits}`,
     })
-    .where(and(eq(quotaUsage.workspaceId, ctx.workspaceId), eq(quotaUsage.provider, ctx.provider), eq(quotaUsage.day, day)));
+    .where(
+      and(
+        eq(quotaUsage.workspaceId, ctx.workspaceId),
+        eq(quotaUsage.provider, ctx.provider),
+        eq(quotaUsage.day, day),
+      ),
+    );
 }
 
 export async function callProvider<T>(
   db: Db,
   ctx: CallContext,
   fn: () => Promise<ProviderResult<T>>,
-  describeOutput: (value: T) => string = () => '',
+  describeOutput: (value: T) => string = () => "",
 ): Promise<CallOutcome<T>> {
   const day = utcDay();
   const limited = ctx.dailyLimit !== undefined && ctx.estUnits > 0;
-  if (limited && ctx.dailyLimit !== undefined && !(await reserveQuota(db, ctx, day, ctx.dailyLimit))) {
-    return { ok: false, reason: 'quota_exceeded', retryAt: nextUtcMidnight() };
+  if (
+    limited &&
+    ctx.dailyLimit !== undefined &&
+    !(await reserveQuota(db, ctx, day, ctx.dailyLimit))
+  ) {
+    return { ok: false, reason: "quota_exceeded", retryAt: nextUtcMidnight() };
   }
 
   const started = performance.now();
@@ -340,10 +556,10 @@ export async function callProvider<T>(
     if (limited) await settleQuota(db, ctx, day, result.units);
     await db.insert(aiCallLog).values({
       ...base,
-      id: newId('aiCall'),
+      id: newId("aiCall"),
       units: result.units,
       latencyMs,
-      status: 'ok',
+      status: "ok",
       output: describeOutput(result.value).slice(0, LOG_TEXT_LIMIT) || null,
     });
     return { ok: true, value: result.value, units: result.units };
@@ -352,7 +568,16 @@ export async function callProvider<T>(
     const message = err instanceof Error ? err.message : String(err);
     // Lỗi thì trả lại phần giữ chỗ; vẫn ghi log để thấy tỉ lệ lỗi theo provider.
     if (limited) await settleQuota(db, ctx, day, 0);
-    await db.insert(aiCallLog).values({ ...base, id: newId('aiCall'), units: 0, latencyMs, status: 'error', error: message.slice(0, LOG_TEXT_LIMIT) });
+    await db
+      .insert(aiCallLog)
+      .values({
+        ...base,
+        id: newId("aiCall"),
+        units: 0,
+        latencyMs,
+        status: "error",
+        error: message.slice(0, LOG_TEXT_LIMIT),
+      });
     throw err;
   }
 }

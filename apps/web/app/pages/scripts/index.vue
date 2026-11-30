@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Thư viện kịch bản (/api/scripts): AI viết ở nền hoặc tự viết; một kịch bản dùng tạo được nhiều video.
-// Bấm tên sản phẩm mở ScriptEditorDialog để xem/sửa/tạo video. Lỗi request đã được http interceptor báo.
+// Cột Hành động chỉ dùng icon (hover để xem chức năng): sửa kịch bản và tạo video. Lỗi request đã được http interceptor báo.
 import type { TableColumn } from '@nuxt/ui';
 import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptListItem, type ScriptStatus, type ScriptTemplate } from '~/types';
 
@@ -30,7 +30,7 @@ const columns: TableColumn<ScriptListItem>[] = [
     header: 'Cập nhật',
     meta: { class: { th: 'hidden w-44 sm:table-cell', td: 'hidden w-44 text-muted sm:table-cell' } },
   },
-  { id: 'actions', header: '', meta: { class: { th: 'w-36', td: 'w-36 text-right' } } },
+  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
 ];
 
 const STATUS_TONE: Record<ScriptStatus, string> = {
@@ -46,7 +46,7 @@ const templateNames = computed(() => new Map(templates.value.map((item) => [item
 function notifyReady(previous: ScriptListItem[], next: ScriptListItem[]): void {
   const before = new Map(previous.map((item) => [item.id, item.status]));
   const ready = next.filter((item) => item.status === 'ready' && before.get(item.id) === 'writing');
-  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — bấm vào để xem và tạo video.`);
+  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — dùng nút “Sửa kịch bản” để xem lại hoặc “Tạo video”.`);
   else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong.`);
 }
 
@@ -170,9 +170,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-3">
           <ProductThumb :name="row.original.productName" :color="pickAccentColor(row.original.productName)" :size="38" />
           <div class="min-w-0">
-            <button type="button" class="text-left font-medium hover:text-primary" @click="openEditor(row.original.id)">
-              {{ row.original.productName }}
-            </button>
+            <p class="font-medium">{{ row.original.productName }}</p>
             <div v-if="row.original.status === 'writing'" class="flex items-center gap-1 text-[0.8rem] text-primary">
               <AppIcon name="rotate-ccw" :size="13" class="animate-spin" /> AI đang viết…
             </div>
@@ -201,16 +199,32 @@ onBeforeUnmount(() => {
       </template>
 
       <template #actions-cell="{ row }">
-        <button
-          v-if="row.original.status === 'ready'"
-          type="button"
-          class="btn btn-primary btn-sm"
-          :disabled="creatingId !== null"
-          @click="createVideo(row.original)"
-        >
-          <AppIcon name="film" :size="15" :class="creatingId === row.original.id ? 'animate-pulse' : ''" />
-          {{ creatingId === row.original.id ? 'Đang tạo…' : 'Tạo video' }}
-        </button>
+        <div class="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            class="icon-btn size-8"
+            title="Sửa kịch bản"
+            aria-label="Sửa kịch bản"
+            :disabled="creatingId === row.original.id"
+            @click="openEditor(row.original.id)"
+          >
+            <AppIcon name="pencil" :size="17" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn size-8 text-primary hover:bg-primary-soft disabled:opacity-40"
+            :title="row.original.status === 'ready' ? 'Tạo video' : 'Kịch bản chưa sẵn sàng để tạo video'"
+            :aria-label="row.original.status === 'ready' ? 'Tạo video' : 'Kịch bản chưa sẵn sàng để tạo video'"
+            :disabled="row.original.status !== 'ready' || creatingId !== null"
+            @click="createVideo(row.original)"
+          >
+            <AppIcon
+              :name="creatingId === row.original.id ? 'rotate-ccw' : 'film'"
+              :size="17"
+              :class="creatingId === row.original.id ? 'animate-spin' : ''"
+            />
+          </button>
+        </div>
       </template>
 
       <template #loading>
