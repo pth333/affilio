@@ -11,13 +11,13 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "@iconify-json/lucide": "^1.2.157",
-    "@nuxt/ui": "^4.13.0",
+    "@iconify-json/lucide": "^1.2.160",
+    "@nuxt/ui": "^4.13.1",
     "@pinia/nuxt": "^1.0.3",
     "axios": "^1.21.1",
-    "nuxt": "^4.6.4",
+    "nuxt": "^4.7.0",
     "pinia": "^4.1.0",
-    "vue": "^3.5.0"
+    "vue": "^3.5.46"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
