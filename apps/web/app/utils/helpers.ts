@@ -1,6 +1,7 @@
 // Các hàm dùng lại nhiều nơi — gom vào một file (quy ước repo). Nuxt tự import, không cần `import`.
 import axios from 'axios';
-import type { Channel, LibraryProduct, ProductSuggestion, Scene, ScriptListItem, ScriptTemplate, SuggestionReason } from '~/types';
+import { VIDEO_STATUSES } from '~/types';
+import type { Channel, LibraryProduct, ProductSuggestion, Scene, ScriptListItem, ScriptTemplate, SuggestionReason, VideoStatus } from '~/types';
 
 const LOCALE = 'vi-VN';
 
@@ -231,6 +232,17 @@ export function buildSceneTimeline(scenes: readonly Scene[]): SceneTimelineItem[
     cursor += seconds;
     return item;
   });
+}
+
+// ───────────── Bộ lọc video theo URL ─────────────
+
+/**
+ * Đọc `?status=` của route: trả về '' (tất cả trạng thái) khi thiếu, không phải chuỗi,
+ * hoặc giá trị không nằm trong danh sách trạng thái video.
+ */
+export function parseVideoStatusQuery(value: unknown): VideoStatus | '' {
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === 'string' && (VIDEO_STATUSES as readonly string[]).includes(text) ? (text as VideoStatus) : '';
 }
 
 // ───────────── Màu nhấn ─────────────

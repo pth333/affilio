@@ -9,13 +9,13 @@ const route = useRoute();
 const { isDark, toggleTheme } = useTheme();
 const reviewStore = useReviewStore();
 
-// Badge "Hộp thư duyệt" lấy số video chờ duyệt thật từ store thay vì số mock.
+// Badge "Hộp thư duyệt" lấy số video cần xử lý thật (chờ duyệt + lỗi) từ store.
 onMounted(() => {
   void reviewStore.refreshInbox();
 });
 
 function navCount(item: { to: string; count?: number }): number {
-  return item.to === '/review' ? reviewStore.pendingCount : (item.count ?? 0);
+  return item.to === '/review' ? reviewStore.inboxCount : (item.count ?? 0);
 }
 
 function isNavItemActive(to: string): boolean {

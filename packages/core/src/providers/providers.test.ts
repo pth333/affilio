@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProviders, nextUtcMidnight, StubLlm, utcDay } from '#src/providers/index.ts';
+import { buildCloudflareUrl, createProviders, nextUtcMidnight, StubLlm, utcDay } from '#src/providers/index.ts';
 
 describe('mốc hạn mức theo ngày UTC', () => {
   it('nextUtcMidnight là 00:00 UTC hôm sau', () => {
@@ -40,5 +40,18 @@ describe('createProviders — chọn LLM theo biến môi trường', () => {
     const none = createProviders({});
     expect(none.llm).toBeInstanceOf(StubLlm);
     expect(none.image.provider).toBe('stub');
+  });
+
+  it('dùng CF_WORKER_AI_URL làm endpoint khi có URL tuỳ biến', () => {
+    const url = buildCloudflareUrl(
+      { accountId: 'acc', urlTemplate: 'https://proxy.local/accounts/${CF_ACCOUNT_ID}/ai/run/${CF_IMAGE_MODEL}' },
+      '@cf/black-forest-labs/flux-1-schnell',
+    );
+    expect(url).toBe('https://proxy.local/accounts/acc/ai/run/@cf/black-forest-labs/flux-1-schnell');
+
+    // Không có URL tuỳ biến thì ghép endpoint mặc định.
+    expect(buildCloudflareUrl({ accountId: 'acc' }, 'model-x')).toBe(
+      'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/model-x',
+    );
   });
 });

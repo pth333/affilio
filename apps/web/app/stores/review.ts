@@ -1,9 +1,9 @@
-// Store dùng chung cho Hộp thư duyệt, viết theo Composition API (setup store).
 // Sidebar, Tổng quan và màn /review cùng đọc một nguồn: danh sách chờ duyệt, video đang chọn
 // và các thao tác sửa cảnh / nhờ AI sửa / duyệt.
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { videoApi } from '~/api/video';
+import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { message } from '~/composables/useMessage';
 import type { ReviewDecision, Scene, VideoDetail, VideoListItem, VideoStatus } from '~/types';
 
@@ -23,6 +23,10 @@ let inboxRequest: Promise<void> | null = null;
 export const useReviewStore = defineStore('review', () => {
   // ── State ──
   const pendingVideos = ref<VideoListItem[]>([]);
+  /** Video render lỗi vẫn nằm trong hộp duyệt để người dùng xem và duyệt lại. */
+  const failedVideos = ref<VideoListItem[]>([]);
+  /** Video đã duyệt và đang render bản cuối — ở lại hộp duyệt tới khi render xong. */
+  const renderingVideos = ref<VideoListItem[]>([]);
   const detail = ref<VideoDetail | null>(null);
   const selectedId = ref('');
   const loadingInbox = ref(false);
@@ -32,17 +36,31 @@ export const useReviewStore = defineStore('review', () => {
   const savingSceneId = ref<string | null>(null);
   const revisingSceneId = ref<string | null>(null);
 
+  const { watchApproval } = useApprovalWatch();
+
   const pendingCount = computed(() => pendingVideos.value.length);
+  const failedCount = computed(() => failedVideos.value.length);
+  const renderingCount = computed(() => renderingVideos.value.length);
+  /** Video cần người dùng tác động trong hộp duyệt (chờ duyệt + lỗi). */
+  const inboxVideos = computed(() => [...pendingVideos.value, ...failedVideos.value]);
+  /** Mọi video đang nằm trong hộp duyệt (kể cả đang render) để hiện badge/tổng số. */
+  const inboxCount = computed(() => pendingVideos.value.length + failedVideos.value.length + renderingVideos.value.length);
   const scenes = computed<Scene[]>(() => detail.value?.version?.spec.scenes ?? []);
   const status = computed<VideoStatus | null>(() => detail.value?.video.status ?? null);
+  /** Sửa cảnh chỉ khi video đang chờ duyệt (bản lỗi là chỉ đọc). */
   const canReview = computed(() => detail.value?.video.status === 'pending_review' && Boolean(detail.value.version));
+  /** Duyệt lần đầu khi chờ duyệt; video lỗi còn phiên bản thì duyệt lại để render lại bản cuối. */
+  const canApprove = computed(() => {
+    const current = status.value;
+    return Boolean(detail.value?.version) && (current === 'pending_review' || current === 'failed');
+  });
   const isProcessing = computed(() => {
     const current = status.value;
     return current !== null && PROCESSING_STATUSES.includes(current);
   });
 
 
-  /** Tải danh sách video đang chờ duyệt; lỗi mạng không bật toast để không ồn khi tự làm mới. */
+  /** Tải danh sách video chờ duyệt + video lỗi cần duyệt lại; lỗi mạng không bật toast. */
   async function refreshInbox(): Promise<void> {
     if (inboxRequest) {
       await inboxRequest;
@@ -51,8 +69,17 @@ export const useReviewStore = defineStore('review', () => {
     loadingInbox.value = true;
     const request = (async () => {
       try {
-        const page = await videoApi.getVideos({ status: 'pending_review', limit: 100 }, { silent: true });
-        pendingVideos.value = page.items;
+        const [pending, failed, approved, rendering] = await Promise.all([
+          videoApi.getVideos({ status: 'pending_review', limit: 100 }, { silent: true }),
+          videoApi.getVideos({ status: 'failed', limit: 100 }, { silent: true }),
+          videoApi.getVideos({ status: 'approved', limit: 100 }, { silent: true }),
+          videoApi.getVideos({ status: 'rendering', limit: 100 }, { silent: true }),
+        ]);
+        pendingVideos.value = pending.items;
+        failedVideos.value = failed.items;
+        // Gộp approved + rendering (có thể trùng nếu vừa chuyển trạng thái giữa 2 request).
+        const byId = new Map<string, VideoListItem>([...approved.items, ...rendering.items].map((item) => [item.id, item]));
+        renderingVideos.value = [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       } catch (err) {
         console.warn('[reviewStore] không tải được hộp thư duyệt', err);
       }
@@ -145,18 +172,35 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
-  /** Duyệt/từ chối phiên bản đang xem, sau đó chọn video kế tiếp trong hộp thư. */
+  /** Duyệt/từ chối phiên bản đang xem; video lỗi còn phiên bản thì duyệt lại để render lại bản cuối. */
   async function submitDecision(decision: ReviewDecision): Promise<boolean> {
     const version = detail.value?.version;
-    if (!version || !canReview.value || busy.value) return false;
+    const allowed = decision === 'approve' ? canApprove.value : canReview.value;
+    if (!version || !allowed || busy.value) return false;
+    const retrying = decision === 'approve' && status.value === 'failed';
+    const productName = detail.value?.product.name ?? '';
     busy.value = true;
     try {
       await videoApi.submitReview(selectedId.value, { versionId: version.id, decision });
-      message.success(decision === 'approve' ? 'Đã duyệt video — chuyển sang render bản cuối.' : 'Đã từ chối bản nháp.');
+      if (decision === 'approve') watchApproval(selectedId.value, productName);
+      message.success(
+        decision === 'approve'
+          ? retrying
+            ? 'Đã gửi duyệt lại — đang render lại bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
+            : 'Đã duyệt video — đang render bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
+          : 'Đã từ chối bản nháp.',
+      );
 
-      const index = pendingVideos.value.findIndex((video) => video.id === selectedId.value);
+      // Duyệt xong vẫn giữ video trong hộp duyệt để người dùng thấy trạng thái đang render.
+      if (decision === 'approve') {
+        await refreshInbox();
+        await loadDetail(selectedId.value);
+        return true;
+      }
+
+      const index = inboxVideos.value.findIndex((video) => video.id === selectedId.value);
       await refreshInbox();
-      const next = pendingVideos.value[Math.min(Math.max(index, 0), Math.max(pendingVideos.value.length - 1, 0))];
+      const next = inboxVideos.value[Math.min(Math.max(index, 0), Math.max(inboxVideos.value.length - 1, 0))];
       if (next) await selectVideo(next.id);
       else clearSelection();
       return true;
@@ -171,6 +215,8 @@ export const useReviewStore = defineStore('review', () => {
   return {
     // state
     pendingVideos,
+    failedVideos,
+    renderingVideos,
     detail,
     selectedId,
     loadingInbox,
@@ -180,9 +226,14 @@ export const useReviewStore = defineStore('review', () => {
     revisingSceneId,
     // giá trị suy ra
     pendingCount,
+    failedCount,
+    renderingCount,
+    inboxVideos,
+    inboxCount,
     scenes,
     status,
     canReview,
+    canApprove,
     isProcessing,
     // thao tác
     refreshInbox,

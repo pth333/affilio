@@ -174,10 +174,31 @@ const cfTextResult = z.object({ response: z.string() }).loose();
 const cfImageResult = z.object({ image: z.string() }).loose();
 
 export interface CloudflareOptions {
-  accountId: string;
+  /** Bỏ trống được nếu dùng `urlTemplate` (proxy/worker riêng không cần account id). */
+  accountId?: string;
   apiToken: string;
   model: string;
+  /** URL Workers AI tuỳ biến; hỗ trợ placeholder ${CF_ACCOUNT_ID}, ${CF_MODEL}, ${CF_IMAGE_MODEL}. */
+  urlTemplate?: string;
   timeoutMs?: number;
+}
+
+/**
+ * URL gọi Cloudflare Workers AI: dùng `urlTemplate` nếu có (thay placeholder), không thì ghép
+ * `https://api.cloudflare.com/client/v4/accounts/<accountId>/ai/run/<model>` như tài liệu.
+ */
+export function buildCloudflareUrl(
+  opts: Pick<CloudflareOptions, "accountId" | "urlTemplate">,
+  model: string,
+): string {
+  const accountId = encodeURIComponent(opts.accountId ?? "");
+  if (opts.urlTemplate) {
+    return opts.urlTemplate
+      .replaceAll("${CF_ACCOUNT_ID}", accountId)
+      .replaceAll("${CF_MODEL}", model)
+      .replaceAll("${CF_IMAGE_MODEL}", model);
+  }
+  return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
 }
 
 async function cfRun(
@@ -185,7 +206,7 @@ async function cfRun(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(opts.accountId)}/ai/run/${opts.model}`;
+  const url = buildCloudflareUrl(opts, opts.model);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
   const res = await fetch(url, {
     method: "POST",
@@ -408,12 +429,15 @@ export function createProviders(config: {
   CF_MODEL?: string;
   CF_IMAGE_MODEL?: string;
   CF_DAILY_NEURONS?: number;
+  /** URL Workers AI tuỳ biến (thay cho account id + endpoint mặc định). */
+  CF_WORKER_AI_URL?: string;
 }): ProviderSet {
-  const accountId = config.CF_ACCOUNT_ID;
   const apiToken = config.CF_API_TOKEN;
+  const accountId = config.CF_ACCOUNT_ID ?? "";
+  const urlTemplate = config.CF_WORKER_AI_URL;
   const cloudflare =
-    config.cloudflareEnabled && accountId && apiToken
-      ? { accountId, apiToken }
+    config.cloudflareEnabled && apiToken && (accountId || urlTemplate)
+      ? { accountId, apiToken, ...(urlTemplate ? { urlTemplate } : {}) }
       : null;
   const groqKey = config.GROQ_API_KEY?.trim();
 

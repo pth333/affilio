@@ -13,12 +13,18 @@ const store = useReviewStore();
 const {
   pendingVideos,
   pendingCount,
+  failedVideos,
+  failedCount,
+  renderingVideos,
+  renderingCount,
+  inboxCount,
   detail,
   selectedId,
   loadingInbox,
   loadingDetail,
   busy,
   canReview,
+  canApprove,
   status,
   scenes,
 } = storeToRefs(store);
@@ -64,7 +70,9 @@ let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(async () => {
   await store.refreshInbox();
   const hasQuery = typeof route.query.video === 'string' && route.query.video.length > 0;
-  if (!hasQuery && store.pendingVideos[0]) selectVideo(store.pendingVideos[0].id);
+  // Ưu tiên video chờ duyệt; chỉ còn video lỗi/đang render thì mở video đầu tiên trong các nhóm đó.
+  const first = store.pendingVideos[0] ?? store.failedVideos[0] ?? store.renderingVideos[0];
+  if (!hasQuery && first) selectVideo(first.id);
   timer = setInterval(pollInbox, 6000);
 });
 onBeforeUnmount(() => clearInterval(timer));
@@ -86,7 +94,7 @@ watch(
 <template>
   <PageHeader
     title="Hộp thư duyệt"
-    :description="`${pendingCount} video chờ duyệt. Xem timeline, sửa từng cảnh rồi duyệt khi đã ưng ý.`"
+    :description="`${pendingCount} chờ duyệt${failedCount ? ` · ${failedCount} lỗi cần duyệt lại` : ''}${renderingCount ? ` · ${renderingCount} đang render` : ''}. Video chỉ rời hộp thư khi render xong.`"
   >
     <template #actions>
       <button class="btn" :disabled="loadingInbox" @click="store.refreshInbox()">
@@ -101,8 +109,10 @@ watch(
   <div v-else class="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)_360px]">
     <ReviewInboxList
       :videos="pendingVideos"
+      :failed-videos="failedVideos"
+      :rendering-videos="renderingVideos"
       :selected-id="selectedId"
-      :count="pendingCount"
+      :count="inboxCount"
       :loading="loadingInbox"
       @select="selectVideo"
     />
@@ -115,18 +125,39 @@ watch(
         <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
       </div>
 
-      <p v-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
+      <p
+        v-if="status === 'approved' || status === 'rendering'"
+        class="mb-4 flex items-center gap-2 rounded-lg bg-primary-soft px-4 py-3 text-[0.9rem] text-primary-strong"
+      >
+        <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
+        Video đã duyệt — đang render bản cuối. Video sẽ rời hộp thư và chuyển sang mục Video khi render xong — trang
+        tự cập nhật.
+      </p>
+      <p
+        v-else-if="status === 'ready' || status === 'published'"
+        class="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-ok-soft px-4 py-3 text-[0.9rem] text-ok"
+      >
+        <AppIcon name="circle-check" :size="16" />
+        Video đã render xong và đã chuyển sang mục Video.
+        <NuxtLink to="/videos" class="btn btn-sm ml-auto">Mở mục Video</NuxtLink>
+      </p>
+      <p v-else-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
         Worker đang xử lý ({{ statusLabel }}). Video sẽ tự quay lại hộp thư khi xong — trang tự cập nhật.
+      </p>
+      <p v-else-if="status === 'failed'" class="mb-4 rounded-lg bg-bad-soft px-4 py-3 text-[0.9rem] text-bad">
+        <AppIcon name="triangle-alert" :size="16" class="mr-1.5 inline" />
+        Video tạo lỗi<span v-if="detail.video.failedStep"> ở bước “{{ detail.video.failedStep }}”</span>:
+        {{ detail.video.failedReason ?? 'không rõ lý do' }}
+        <span v-if="canApprove"> — bấm “Duyệt lại” để render lại bản cuối.</span>
+        <span v-else> — video chưa có phiên bản để duyệt lại; dùng nút tạo lại ở màn Video để tạo bản mới.</span>
       </p>
       <p v-else-if="!canReview" class="mb-4 rounded-lg bg-hover px-4 py-3 text-[0.9rem] text-muted">
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
       </p>
 
-      <div class="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <ReviewVideoPreview :product-name="productName" :scenes="scenes" />
-        <SceneTimeline :scenes="scenes" @focus="focusScene" />
-      </div>
+      <ReviewVideoPreview :product-name="productName" :scenes="scenes" />
+      <SceneTimeline class="mt-5" :scenes="scenes" @focus="focusScene" />
 
       <SceneEditorList
         :version-id="detail.version?.id ?? ''"
@@ -138,7 +169,15 @@ watch(
 
     <aside v-if="detail" class="flex flex-col gap-5">
       <ReviewCheckPanel :check="detail.check" :notes="detail.notes" :reviews="detail.reviews" />
-      <ReviewDecisionPanel :can-review="canReview" :busy="busy" @approve="decide('approve')" @reject="decide('reject')" />
+      <ReviewDecisionPanel
+        :can-approve="canApprove"
+        :can-reject="canReview"
+        :busy="busy"
+        :retrying="status === 'failed'"
+        :rendering="status === 'approved' || status === 'rendering'"
+        @approve="decide('approve')"
+        @reject="decide('reject')"
+      />
     </aside>
 
     <p v-if="!detail && selectedId" class="card p-5 text-muted">

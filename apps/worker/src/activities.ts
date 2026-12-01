@@ -10,6 +10,7 @@ import {
   createScriptVersion,
   createVersion,
   eq,
+  ensureSceneImages,
   extractJson,
   loadScript,
   markScriptFailed,
@@ -65,7 +66,7 @@ function buildRevisePrompt(input: { productName: string; role: string; narration
  * nên mỗi activity phải idempotent: chạy lại sau khi đã xong một phần không được làm hỏng dữ liệu.
  */
 export function createActivities(deps: WorkerDeps) {
-  const { db, providers } = deps;
+  const { db, providers, storage } = deps;
 
   function activityLog() {
     const info = Context.current().info;
@@ -352,12 +353,26 @@ export function createActivities(deps: WorkerDeps) {
      * cache theo sceneHash) làm ở M1 với các helper trong @affilio/core/render — nhớ gọi heartbeat theo tiến độ.
      */
     async renderPreview({ videoId, versionId }: RenderPreviewInput): Promise<RenderResult> {
-      Context.current().heartbeat();
+      const ctx = Context.current();
+      ctx.heartbeat();
       const log = activityLog();
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
       if (!v || v.status !== 'previewing' || v.currentVersionId !== versionId) {
         return { kind: 'skipped', reason: `preview không còn cần (trạng thái ${v?.status ?? 'không còn video'})` };
       }
+
+      const [version] = await db.select().from(videoVersion).where(eq(videoVersion.id, versionId));
+      if (!version) return { kind: 'skipped', reason: 'không tìm thấy phiên bản video' };
+
+      // Sinh (hoặc dùng lại) ảnh Cloudflare cho các cảnh AI trước khi dựng video.
+      const images = await ensureSceneImages(db, storage, providers, {
+        workspaceId: v.workspaceId,
+        spec: version.spec,
+        videoId,
+        signal: ctx.cancellationSignal,
+      });
+      log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho cảnh AI');
+
       // TODO(M1): render preview 540p vào storage, ghi bảng render + asset.
       await transitionVideo(db, { videoId, from: ['previewing'], to: 'pending_review' });
       log.info({ versionId }, 'preview xong (stub), chờ duyệt');
@@ -365,7 +380,8 @@ export function createActivities(deps: WorkerDeps) {
     },
 
     async renderFinal({ videoId, versionId }: VideoRenderFinalInput): Promise<RenderResult> {
-      Context.current().heartbeat();
+      const ctx = Context.current();
+      ctx.heartbeat();
       const log = activityLog();
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
       if (!v) return { kind: 'skipped', reason: 'video không còn tồn tại' };
@@ -377,6 +393,19 @@ export function createActivities(deps: WorkerDeps) {
         return { kind: 'skipped', reason: `video đang ở trạng thái ${v.status}` };
       }
       if (v.status === 'approved') await transitionVideo(db, { videoId, from: ['approved'], to: 'rendering' });
+
+      const [version] = await db.select().from(videoVersion).where(eq(videoVersion.id, versionId));
+      if (!version) return { kind: 'skipped', reason: 'không tìm thấy phiên bản video' };
+
+      // Bản cuối dùng lại đúng ảnh đã sinh cho preview (cache theo imageKey, không tốn thêm lượt AI).
+      const images = await ensureSceneImages(db, storage, providers, {
+        workspaceId: v.workspaceId,
+        spec: version.spec,
+        videoId,
+        signal: ctx.cancellationSignal,
+      });
+      log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho bản cuối');
+
       // TODO(M1): render bản cuối 1080p, ghi asset kind=render.
       await transitionVideo(db, { videoId, from: ['rendering'], to: 'ready' });
       log.info({ versionId }, 'render cuối xong (stub)');

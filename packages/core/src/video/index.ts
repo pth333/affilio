@@ -33,7 +33,7 @@ export const VIDEO_TRANSITIONS: Record<VideoStatus, readonly VideoStatus[]> = {
   rejected: [],
   needs_changes: ['revising', 'pending_review'],
   revising: ['auto_check', 'failed'],
-  failed: ['queued', 'drafting', 'previewing', 'rendering'],
+  failed: ['queued', 'drafting', 'previewing', 'rendering', 'approved'],
 };
 
 export function canTransition(from: VideoStatus, to: VideoStatus): boolean {
@@ -165,7 +165,9 @@ export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOut
       .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
       .for('update');
     if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
-    if (v.status !== 'pending_review') {
+    // Video lỗi vẫn duyệt lại được (bấm "Duyệt lại" để render lại bản cuối), nhưng chỉ khi còn phiên bản.
+    const reapproveFailed = v.status === 'failed' && input.decision === 'approve' && v.currentVersionId !== null;
+    if (v.status !== 'pending_review' && !reapproveFailed) {
       return { ok: false, reason: 'not_reviewable', message: `video đang ở trạng thái ${v.status}, không duyệt được` };
     }
     if (v.currentVersionId !== input.versionId) {
@@ -180,9 +182,12 @@ export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOut
     });
     const updated = await transitionVideo(tx, {
       videoId: v.id,
-      from: ['pending_review'],
+      from: [v.status],
       to: DECISION_STATUS[input.decision],
-      set: { approvedVersionId: input.decision === 'approve' ? input.versionId : null },
+      set:
+        input.decision === 'approve'
+          ? { approvedVersionId: input.versionId, failedReason: null, failedStep: null }
+          : { approvedVersionId: null },
     });
     if (!updated) return { ok: false, reason: 'not_reviewable', message: 'trạng thái video vừa thay đổi' };
 

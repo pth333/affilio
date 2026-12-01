@@ -3,17 +3,43 @@
 // Bảng dùng UTable (Nuxt UI) với giao diện chung ở utils/helpers.ts (TABLE_UI).
 // Lỗi request đã được http interceptor báo bằng message.error.
 import type { TableColumn } from '@nuxt/ui';
+import { useApprovalWatch } from '~/composables/useApprovalWatch';
+import { useReviewStore } from '~/stores/review';
 import { STATUS_LABEL, VIDEO_STATUSES, type VideoListItem, type VideoStatus } from '~/types';
 
 definePageMeta({ title: 'Video' });
 
 const BUSY: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previewing', 'revising', 'rendering'];
 
-const status = ref<VideoStatus | ''>('pending_review');
+/** Approved/rendering chỉ nằm trong Hộp thư duyệt; video vào mục Video khi đã render xong. */
+const HIDDEN_IN_VIDEO: readonly VideoStatus[] = ['approved', 'rendering'];
+const STATUS_OPTIONS = VIDEO_STATUSES.filter((item) => !HIDDEN_IN_VIDEO.includes(item));
+
+// Bộ lọc status lấy từ URL (?status=...); select chỉ ghi URL, watch bên dưới tự áp lại và tải.
+const route = useRoute();
+const router = useRouter();
+
+const DEFAULT_STATUS: VideoStatus = 'pending_review';
+
+function statusFromQuery(value: unknown): VideoStatus | '' {
+  if (value === undefined) return DEFAULT_STATUS;
+  const parsed = parseVideoStatusQuery(value);
+  // Hai trạng thái này chỉ thuộc Hộp thư duyệt; nếu URL cũ trỏ tới thì coi như xem tất cả.
+  return parsed && HIDDEN_IN_VIDEO.includes(parsed) ? '' : parsed;
+}
+
+const statusVideo = ref<VideoStatus | ''>(statusFromQuery(route.query.status));
 const items = ref<VideoListItem[]>([]);
 const cursor = ref<string | null>(null);
 const loading = ref(false);
 const showCreateDialog = ref(false);
+const retryingId = ref<string | null>(null);
+
+const { watchApproval } = useApprovalWatch();
+const reviewStore = useReviewStore();
+
+/** Ẩn video đang duyệt/render khỏi mục Video; chúng vẫn hiện trong Hộp thư duyệt tới khi ready. */
+const visibleItems = computed(() => items.value.filter((video) => !HIDDEN_IN_VIDEO.includes(video.status)));
 
 const columns: TableColumn<VideoListItem>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
@@ -23,13 +49,14 @@ const columns: TableColumn<VideoListItem>[] = [
     header: 'Cập nhật',
     meta: { class: { th: 'hidden w-44 sm:table-cell', td: 'hidden w-44 text-muted sm:table-cell' } },
   },
+  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
 ];
 
 async function loadVideos(reset = true, silent = false): Promise<void> {
   loading.value = true;
   try {
     const page = await videoApi.getVideos(
-      { status: status.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: 30 },
+      { status: statusVideo.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: 30 },
       { silent },
     );
     items.value = reset ? page.items : [...items.value, ...page.items];
@@ -42,13 +69,58 @@ async function loadVideos(reset = true, silent = false): Promise<void> {
   }
 }
 
-/** Video nháp mới đang ở trạng thái "chờ xử lý": bỏ lọc để người dùng thấy ngay kết quả. */
-function handleVideoCreated(): void {
-  if (status.value === '') void loadVideos();
-  else status.value = '';
+/** Đổi bộ lọc chỉ ghi lên URL; watch bên dưới là nơi duy nhất áp lại bộ lọc và tải danh sách. */
+function applyStatus(value: VideoStatus | ''): void {
+  void router.replace({ query: { ...route.query, status: value } });
 }
 
-watch(status, () => loadVideos());
+function onStatusChange(event: Event): void {
+  applyStatus(parseVideoStatusQuery((event.target as HTMLSelectElement).value));
+}
+
+/** Video nháp mới đang ở trạng thái "chờ xử lý": bỏ lọc để người dùng thấy ngay kết quả. */
+function handleVideoCreated(): void {
+  if (statusVideo.value === '') void loadVideos();
+  else applyStatus('');
+}
+
+/**
+ * Tạo lại video lỗi:
+ * - Còn phiên bản → duyệt lại để Temporal render lại bản cuối.
+ * - Chưa có phiên bản (lỗi ở bước viết kịch bản) → tạo video mới từ cùng sản phẩm.
+ */
+async function retryVideo(item: VideoListItem): Promise<void> {
+  if (retryingId.value) return;
+  retryingId.value = item.id;
+  try {
+    if (item.currentVersionId) {
+      await videoApi.submitReview(item.id, { versionId: item.currentVersionId, decision: 'approve' });
+      watchApproval(item.id, item.productName);
+      message.success(`Đã gửi tạo lại video cho “${item.productName}” — đang render lại bản cuối.`);
+    } else {
+      const created = await videoApi.createVideo({ productId: item.productId });
+      watchApproval(created.video.id, item.productName);
+      message.success(`Đã tạo video mới cho “${item.productName}” — AI đang viết kịch bản.`);
+    }
+    // Bỏ lọc để thấy video vừa tạo/đang render; nếu đang xem tất cả thì tải lại tại chỗ.
+    if (statusVideo.value === '') await loadVideos(true, true);
+    else applyStatus('');
+    await reviewStore.refreshInbox();
+  } catch {
+    // interceptor đã hiện thông báo lỗi
+  } finally {
+    retryingId.value = null;
+  }
+}
+
+// URL là nguồn duy nhất: mở trang, back/forward hay đổi bộ lọc đều đi qua đúng một watch này.
+watch(
+  () => route.query.status,
+  (value) => {
+    statusVideo.value = statusFromQuery(value);
+    void loadVideos();
+  },
+);
 
 // Tự làm mới khi còn video đang xử lý.
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -64,7 +136,7 @@ onBeforeUnmount(() => clearInterval(timer));
 <template>
   <PageHeader
     title="Video"
-    description="Tạo video từ kịch bản có sẵn (hoặc giao AI viết mới) và theo dõi trạng thái xử lý của từng bản."
+    description="Tạo video từ kịch bản có sẵn (hoặc giao AI viết mới) và theo dõi trạng thái xử lý. Video đang render nằm trong Hộp thư duyệt tới khi xong."
   >
     <template #actions>
       <button class="btn btn-primary" @click="showCreateDialog = true">
@@ -80,9 +152,9 @@ onBeforeUnmount(() => clearInterval(timer));
         <p class="text-[0.85rem] text-muted">Trang này tự làm mới khi còn video đang xử lý.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <select v-model="status" class="field h-9">
+        <select :value="statusVideo" class="field h-9" @change="onStatusChange">
           <option value="">Tất cả trạng thái</option>
-          <option v-for="s in VIDEO_STATUSES" :key="s" :value="s">{{ STATUS_LABEL[s] }}</option>
+          <option v-for="s in STATUS_OPTIONS" :key="s" :value="s">{{ STATUS_LABEL[s] }}</option>
         </select>
         <button class="btn btn-sm h-9" :disabled="loading" @click="loadVideos()">
           <AppIcon name="rotate-ccw" :size="15" /> Làm mới
@@ -91,7 +163,7 @@ onBeforeUnmount(() => clearInterval(timer));
     </div>
 
     <UTable
-      :data="items"
+      :data="visibleItems"
       :columns="columns"
       :ui="TABLE_UI"
       :loading="loading"
@@ -117,6 +189,34 @@ onBeforeUnmount(() => clearInterval(timer));
 
       <template #updatedAt-cell="{ row }">
         {{ formatDateTime(row.original.updatedAt) }}
+      </template>
+
+      <template #actions-cell="{ row }">
+        <div class="flex items-center justify-end gap-1">
+          <button
+            v-if="row.original.status === 'failed'"
+            type="button"
+            class="icon-btn size-8 text-warn hover:bg-warn-soft disabled:opacity-40"
+            :title="row.original.currentVersionId ? 'Tạo lại video' : 'Tạo video mới từ sản phẩm này'"
+            :aria-label="row.original.currentVersionId ? 'Tạo lại video' : 'Tạo video mới từ sản phẩm này'"
+            :disabled="retryingId !== null"
+            @click="retryVideo(row.original)"
+          >
+            <AppIcon
+              name="rotate-ccw"
+              :size="17"
+              :class="retryingId === row.original.id ? 'animate-spin' : ''"
+            />
+          </button>
+          <NuxtLink
+            :to="{ path: '/review', query: { video: row.original.id } }"
+            class="icon-btn size-8 text-primary hover:bg-primary-soft"
+            :title="row.original.status === 'pending_review' || row.original.status === 'failed' ? 'Duyệt video' : 'Xem video'"
+            :aria-label="row.original.status === 'pending_review' || row.original.status === 'failed' ? 'Duyệt video' : 'Xem video'"
+          >
+            <AppIcon name="inbox" :size="17" />
+          </NuxtLink>
+        </div>
       </template>
 
       <template #loading>
