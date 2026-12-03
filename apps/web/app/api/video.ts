@@ -40,6 +40,9 @@ export const videoApi = {
   /** Khôi phục version cũ thành version mới; video quay về chờ duyệt. */
   restoreVersion: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
     http.post<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/restore`, body, config),
+  /** Dựng preview (mp4) cho version đang xem khi chưa có render. */
+  requestPreview: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
+    http.post<{ workflowId: string; runId: string | null }>(`${buildVideoPath(id)}/preview`, body, config),
   /** Tạo video từ kịch bản đã duyệt (có `spec`) hoặc để AI viết trong workflow. */
   createVideo: (body: CreateVideoBody, config?: AxiosRequestConfig) =>
     http.post<{ video: { id: string }; workflowId: string }>(VIDEOS, body, config),
@@ -67,6 +70,18 @@ export const videoApi = {
   ) =>
     http.post<{ assetId: string; url: string; versionId: string; versionNo: number }>(
       `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/image`,
+      body,
+      config,
+    ),
+  /** Đổi prompt ảnh AI của một cảnh và sinh ảnh mới (lời thoại giữ nguyên). */
+  generateSceneImage: (
+    id: string,
+    sceneId: string,
+    body: { versionId: string; prompt: string },
+    config?: AxiosRequestConfig,
+  ) =>
+    http.post<{ versionId: string; versionNo: number; url: string | null; sceneImages: Record<string, string> }>(
+      `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/image/generate`,
       body,
       config,
     ),

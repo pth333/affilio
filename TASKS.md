@@ -1,11 +1,143 @@
 ---
 name: affilio-project
-description: Khung toàn bộ dự án affilio (monorepo pnpm: core/api/worker/cli/web, Postgres + Temporal) và các quy tắc bắt buộc khi sửa code trong repo này. Dùng khi cần hiểu kiến trúc, luồng kịch bản → video, mô hình dữ liệu, cách chạy/kiểm tra, hoặc trước khi thêm tính năng mới.
+description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: core/api/worker/cli/web, Postgres + Temporal) và các quy tắc bắt buộc khi sửa code trong repo này. Dùng khi cần theo dõi việc đã làm, hiểu kiến trúc, luồng kịch bản → video, mô hình dữ liệu, cách chạy/kiểm tra, hoặc trước khi thêm tính năng mới.
 ---
 
-# affilio — khung dự án & quy tắc
+# affilio — tiến độ, khung dự án & quy tắc
 
 > Đọc hết file này trước khi sửa code. Mục 7 và mục 10 là quy tắc **bắt buộc**.
+
+## 0. Tiến độ dự án (cập nhật 2026-12-04)
+
+> Commit gần nhất đã push: xem `git log -1` — nhánh `main`.
+
+### 0.1 Tổng quan
+
+| Mảng | Trạng thái | Ghi chú |
+|---|---|---|
+| Nền tảng monorepo, Postgres, Temporal | ✅ Done | core/api/worker/cli/web chạy được |
+| Thư viện kịch bản + tạo video từ kịch bản | ✅ Done | AI viết, sửa tay, archive, tạo video |
+| Hộp thư duyệt | ✅ Done | Đa trạng thái, sửa cảnh, duyệt, duyệt lại |
+| Quản lý version + khôi phục | ✅ Done | Lịch sử, xem chi tiết, restore |
+| Editor preview (Phase 1) | ✅ Done | Khung hình, timeline, text/music, upload ảnh cảnh |
+| Render video thật bằng FFmpeg | ✅ Done | `renderPreview` 540×960@25, `renderFinal` 1080×1920@30, ghi `render` + asset |
+| Preview phát trong hộp duyệt | ✅ Done | `GET /videos/:id` trả `renders`; version chưa có mp4 → tự dựng preview |
+| Text/Music burn vào video + TTS | ⏳ Chưa xong | Mới lưu spec, chưa burn chữ/nhạc, chưa có tiếng |
+| Xuất bản, kênh, đo hiệu quả | ❌ Chưa làm | Mới có schema/mock UI |
+
+### 0.2 Đã hoàn thành
+
+#### Nền tảng & UI chung
+- [x] Nuxt 4 SPA, Tailwind 4, Nuxt UI; theme đỏ + kem.
+- [x] Màn Sản phẩm, Video, Kịch bản, Templates, Hộp thư duyệt.
+- [x] Dialog tạo sản phẩm (ảnh, affiliate URL, clip điện thoại kéo-thả).
+- [x] Dialog tạo video từ kịch bản; `UTable` cho danh sách.
+- [x] Nút **Tạo video mới** ở sidebar, Tổng quan, Hộp thư và nút **Tạo video** ở màn Video dùng chung một popup.
+- [x] Pinia setup store, dùng `ref` (không dùng `reactive`).
+- [x] Makefile + `scripts/dev-all.mjs` chạy api/web/worker.
+- [x] Bộ lọc trang lấy từ route query.
+
+#### Storage & media
+- [x] Storage abstraction `local` / `r2`; chọn bằng `STORAGE_DRIVER`.
+- [x] R2 S3-compatible (aws4fetch), cache local cho ffmpeg, `materialize()` tải tệp từ R2 khi cần.
+- [x] Ảnh sản phẩm, ảnh cảnh upload và ảnh AI đều lưu qua Storage → R2 khi bật.
+- [x] `/api/media/*` đọc từ R2 (cache local) và vẫn kiểm tra workspace.
+- [x] `.env.example` có đủ `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT`, `R2_CACHE_DIR`.
+
+#### Kịch bản & Temporal
+- [x] Thư viện kịch bản: AI viết, viết tay, sửa, archive, tạo video từ đúng version.
+- [x] Chuyển xử lý nền sang Temporal: draft, render final, revise, script write.
+- [x] Workflow ID idempotent theo đối tượng; retry 3 lần; mark failed.
+- [x] Groq cho sinh kịch bản; provider ảnh Cloudflare.
+- [x] Sinh/chuẩn bị ảnh cảnh AI trước preview/final.
+
+#### Hộp thư duyệt
+- [x] Hộp thư lấy dữ liệu thật, tự refresh.
+- [x] Hiển thị **tất cả trạng thái** video: chờ duyệt, đang render, lỗi, ready/published/needs_changes/khác.
+- [x] Duyệt / từ chối / yêu cầu sửa; sửa tay từng cảnh; nhờ AI sửa cảnh.
+- [x] Video lỗi vẫn nằm trong hộp duyệt để duyệt lại.
+- [x] Nút **Tạo lại video** ở màn Video cho video lỗi.
+- [x] Duyệt lại video lỗi; video đã duyệt ở lại hộp thư với trạng thái đang render.
+- [x] Video chỉ rời hộp thư khi render xong; màn Video ẩn `approved`/`rendering`.
+- [x] Toast thông báo khi render lỗi và khi render xong.
+- [x] Chọn tất cả + duyệt hàng loạt video chờ duyệt và duyệt lại video lỗi.
+- [x] Card Quyết định giữ đúng vị trí cuối cột, sticky đáy trên desktop.
+- [x] Bỏ hiển thị lịch sử duyệt khỏi card kiểm tra.
+
+#### Version & khôi phục
+- [x] Nút **Phiên bản** ngang hàng nút Danh sách video.
+- [x] Tab trượt từ phải (~1/4 màn hình), danh sách version.
+- [x] Click version để xổ chi tiết; bấm lại để thu gọn.
+- [x] Chi tiết version: nguồn, thời gian, kích thước, text/music, cảnh, kiểm tra tự động.
+- [x] Khôi phục version cũ thành version mới (append-only); video về chờ duyệt.
+- [x] API `GET /videos/:id/versions`, `GET /videos/:id/versions/:versionId`, `POST /videos/:id/restore`.
+
+#### Editor preview & timeline
+- [x] Preview lớn kiểu màn hình/editor, không còn khung điện thoại nhỏ.
+- [x] Tự co theo viewport để xem trọn video.
+- [x] Timeline nằm trong cùng khung preview.
+- [x] Chọn khung hình: 9:16, 16:9, 1:1, 4:5 kèm độ phân giải.
+- [x] Đổi khung hình → vùng preview đổi kích thước ngay; lưu version mới.
+- [x] Đổi khung hình được cả khi video `ready`/`failed`/`needs_changes` (quay về chờ duyệt).
+- [x] Timeline dạng clip có thumbnail, số cảnh, thời lượng.
+- [x] Bấm clip timeline → preview chuyển đúng cảnh, không nhảy xuống editor.
+- [x] Upload ảnh riêng cho từng cảnh từ timeline (png/jpeg/webp ≤ 5MB).
+- [x] Ảnh cảnh lưu asset kind `scene_image`, dedupe sha256, gắn vào spec, khóa cảnh `user_edit`.
+
+#### Text / Music (Phase 1)
+- [x] Thư viện 7 font tiếng Việt, chia nhóm không chân/có chân/viết tay.
+- [x] Chọn nội dung chữ, font, cỡ, màu, vị trí, nền mờ; preview chữ.
+- [x] Thư viện 8 track/4 thể loại nhạc, chọn track + âm lượng.
+- [x] Lưu vào `spec.edit`: `textLayers`, `audioTracks`, `outputSize`; tạo version mới.
+- [x] API `PATCH /videos/:id/edit`, `PATCH /videos/:id/output-size`.
+
+#### Render thật (FFmpeg)
+- [x] Cài FFmpeg 9.1 (winget) + `FFMPEG_BIN` trong config/`.env`; worker truyền binary cho `runFfmpeg`.
+- [x] `renderSpecVideo`: mỗi cảnh → clip `ảnh + zoompan` theo `motion` → ghép bằng concat demuxer (`-c copy`, không re-encode).
+- [x] Preview 540×960@25 và final 1080×1920@30; thời lượng cảnh theo `estimateSceneDuration`.
+- [x] Lưu `ws/<ws>/renders/<video>/<version>-preview|final.mp4` vào Storage → `asset(kind=render)` + dòng `render` (`preset_version=1`, `done`).
+- [x] Idempotent: asset dedupe theo sha256, dòng `render` được cập nhật thay vì nhân đôi; heartbeat sau mỗi cảnh.
+- [x] Cảnh `ai_clip` chưa có provider → dùng nền màu để video vẫn ra được.
+- [x] `GET /api/videos/:id` trả `renders.preview/final` (URL `/api/media/...`) + `sceneImages` (sceneId → URL ảnh).
+- [x] UI: khung xem trước phát `<video controls>` khi có mp4, fallback ảnh cảnh.
+- [x] Version chưa có mp4 → tự dựng preview: `POST /api/videos/:id/preview`, workflow `videoPreviewWorkflow` (idempotent theo versionId), nhãn “Đang dựng preview…”.
+- [x] Đổi prompt ảnh AI một cảnh: `POST /api/videos/:id/scenes/:sceneId/image/generate {versionId, prompt}` → version mới + sinh ảnh ngay (chỉ cảnh đó).
+- [x] `STORAGE_DIR` tương đối tính từ gốc repo → api/worker dùng chung một thư mục (trước đó mỗi bên một chỗ nên ảnh 404).
+
+#### Domain/API mới
+- [x] State machine: `failed → approved`, `failed → pending_review`.
+- [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.
+- [x] Asset kind `scene_image`.
+- [x] `POST /videos/:id/scenes/:sceneId/image` upload ảnh cảnh.
+- [x] Restore version, output-size, scene-image đều tạo version mới + audit.
+- [x] Kiểm tra typecheck core/api/worker/web + ESLint đều pass.
+
+### 0.3 Việc tiếp theo (ưu tiên)
+
+- [ ] **TTS**: implement provider TTS để video có tiếng (hiện video im lặng).
+- [ ] **Burn text/music**: dùng `edit.textLayers`/`audioTracks`, font file thật, mix nhạc.
+- [ ] **Áp dụng outputSize** vào preset render (9:16/16:9/1:1/4:5) — hiện chỉ 9:16.
+- [ ] **`scene_cache`**: dùng `sceneHash` để tái sử dụng clip cảnh (hiện render lại toàn bộ mỗi lần).
+- [ ] **Kiểm thử R2 thật**: chạy một bucket R2 thật, xác nhận PUT/GET/HEAD/LIST/DELETE và cache local (ảnh/video đã dùng `materialize`).
+- [ ] **Biến thể ảnh AI**: giữ nguyên prompt nhưng lấy ảnh khác (nonce trong `imageKey` + mapping).
+- [ ] Timeline nâng cao: kéo/thả, trim, split, nhiều text layer, track nhạc.
+- [ ] Thư viện nhạc có file audio thật + nghe thử; upload nhạc riêng.
+- [ ] So sánh version; chính sách restore cho `rejected_auto`/`published`.
+- [ ] Kênh đăng bài, xuất bản, đo hiệu quả, template do người dùng tạo.
+- [ ] Chạy `pnpm test` + `pnpm build` trong CI/môi trường có quyền ghi.
+
+### 0.4 Hạn chế hiện tại
+
+- Video **chưa có tiếng**: chưa có TTS provider; chưa burn chữ/nhạc lên mp4.
+- Render luôn dùng khung 9:16; `edit.outputSize` chưa áp vào preset.
+- `scene_cache` chưa dùng → mỗi lần render dựng lại toàn bộ cảnh (~1–2s/cảnh).
+- Cảnh `ai_clip` chưa có provider sinh clip → render nền màu.
+- Text/music mới lưu spec; thư viện nhạc chưa có file audio để phát.
+- Font preview dùng Google Fonts; render chưa ánh xạ sang file font.
+- R2 cần bucket + API token; cache local (`R2_CACHE_DIR`) dùng cho ffmpeg.
+- Timeline mới là dải clip chọn/upload, chưa phải editor kéo-thả đa track.
+- Chưa chạy build/test đầy đủ trong phiên gần nhất (sandbox chặn ghi `.nuxt`/`.vite-temp`).
+
 
 ## 1. Dự án làm gì
 
@@ -16,7 +148,7 @@ sản phẩm → kịch bản (AI viết / tự viết) → kiểm luật cứng
         → tạo video → render preview → duyệt → render final → đăng → đo hiệu quả
 ```
 
-Trạng thái thật của code: **phần kịch bản + duyệt + máy trạng thái đã chạy; phần render video vẫn là stub** (xem mục 11). Đừng hứa "đã xuất được mp4" khi chưa làm bước render.
+Trạng thái thật của code: **kịch bản + duyệt + render video (preview/final bằng FFmpeg) đã chạy**; còn thiếu **TTS (video chưa có tiếng), burn chữ/nhạc, áp outputSize vào preset** (xem mục 11).
 
 ## 2. Cấu trúc monorepo
 
@@ -26,7 +158,7 @@ pnpm workspace (`packages/*`, `apps/*`), Node ≥ 24, `pnpm@12.5.1`, toàn bộ 
 |---|---|---|
 | `packages/core` | Domain dùng chung: config (zod), logger (pino), DB (Drizzle + Postgres), schema + migrations, storage, providers (LLM/ảnh), spec video + luật cứng, template, script, video (máy trạng thái), temporal client, helper render (ffmpeg args) | Không import Fastify/Nuxt. Export qua `@affilio/core` |
 | `apps/api` | REST `/api/*` (Fastify 5), 4 tầng | Cổng dev **3100** |
-| `apps/worker` | Temporal worker: workflow (sandbox) + activity (I/O) | 4 workflow, 3 task queue |
+| `apps/worker` | Temporal worker: workflow (sandbox) + activity (I/O) | 5 workflow, 3 task queue |
 | `apps/cli` | CLI `pnpm cli …` thao tác trực tiếp DB + start workflow | Dùng chung domain với API |
 | `apps/web` | Nuxt 4 + Tailwind 4 + Nuxt UI (`UTable`), SPA hộp duyệt | Cổng dev **3001**, proxy `/api` → API |
 | `deploy/` | `docker-compose.dev.yml` (Postgres + Temporal + UI), `docker-compose.yml` (prod: + api/worker/web/caddy), Caddyfile, backup |
@@ -48,7 +180,7 @@ File quan trọng nhất:
 | `packages/core/src/temporal/*` | TASK_QUEUES, WORKFLOW_TYPES, workflowId idempotent, client |
 | `packages/core/src/render/index.ts` | Preset, `sceneHash`, `motionFilter` (zoompan), ffmpeg args, `runFfmpeg` |
 | `apps/api/src/app.ts` | Dựng Fastify, map lỗi, gắn route (AppDeps) |
-| `apps/worker/src/workflows.ts` | 4 workflow (deterministic) |
+| `apps/worker/src/workflows.ts` | 5 workflow (deterministic): draft, preview, render final, revise, script write |
 | `apps/worker/src/activities.ts` | Toàn bộ I/O: LLM, DB, render, markFailed |
 
 ## 3. Hạ tầng chạy cùng nhau
@@ -58,7 +190,8 @@ File quan trọng nhất:
 | Postgres 16 | `deploy/docker-compose.dev.yml`, cổng 5432 | DB/user/pass mặc định `affilio` |
 | Temporal server | `temporalio/auto-setup`, cổng **7233** | Tự tạo DB `temporal` + `temporal_visibility`, namespace `default` |
 | Temporal UI | `temporalio/ui`, http://localhost:**8233** | — |
-| Storage | thư mục `STORAGE_DIR` (dev `./storage` theo cwd tiến trình) | DB chỉ lưu `storage_key` tương đối |
+| Storage | local: `STORAGE_DIR` (tương đối tính từ **gốc repo**); R2: `STORAGE_DRIVER=r2` + `R2_*` | R2 S3-compatible; giữ cache local `R2_CACHE_DIR` cho ffmpeg |
+| FFmpeg | `FFMPEG_BIN` (mặc định `ffmpeg`) | Bắt buộc để render; dev cài bằng winget `Gyan.FFmpeg` |
 | API / Web / Worker | chạy trực tiếp bằng pnpm (không container ở dev) | 3100 / 3001 / — |
 
 Prod: `deploy/docker-compose.yml` gồm `postgres`, `temporal-schema` (job tạo schema), `temporal`, `temporal-init` (tạo namespace), `temporal-ui`, `api`, `worker`, `web`, `caddy`.
@@ -116,6 +249,8 @@ POST /api/videos {productId, templateId?, spec?}
   spec không → workflow gọi AI viết (hành vi cũ, CLI dùng đường này)
 GET /api/videos?status=&cursor=&limit=      (phân trang con trỏ)
 GET /api/videos/:id                          video + product + version + check + notes + reviews
+                                             + sceneImages (sceneId → URL ảnh) + renders (preview/final)
+POST /api/videos/:id/preview {versionId}     dựng preview cho version chưa có mp4 → workflow videoPreview
 ```
 
 ### 5.4 Gợi ý kịch bản tại chỗ (dialog tạo video)
@@ -129,6 +264,7 @@ POST /api/videos/script {productId, templateId}   gọi LLM ngay, CHƯA tạo vi
 POST  /api/videos/:id/review {versionId, decision}   approve|reject|needs_changes
 PATCH /api/videos/:id/scenes/:sceneId {versionId, narration}   sửa tay → video_version user_edit
 POST  /api/videos/:id/scenes/:sceneId/revise {versionId, instruction?}  AI sửa 1 cảnh → workflow revise
+POST  /api/videos/:id/scenes/:sceneId/image/generate {versionId, prompt}  đổi prompt ảnh AI của 1 cảnh → version mới + sinh ảnh ngay
 POST  /api/videos/:id/notes {versionId, sceneId, text}
 ```
 `approve` → xếp `videoRenderFinalWorkflow`; cổng duyệt: chỉ render final khi `approved_version_id = current_version_id` (`canFinalRender`).
@@ -142,15 +278,30 @@ DELETE /api/products/:id/images/:imageId                    chỉ xoá liên k�
 GET  /api/media/<storageKey>                                chỉ phục vụ khoá trong ws/<workspaceId>/
 ```
 
+### 5.7 Editor & quản lý version (mới)
+```
+GET  /api/videos/:id/versions                       danh sách version + currentVersionId
+GET  /api/videos/:id/versions/:versionId            chi tiết spec/check + sceneImages
+POST /api/videos/:id/restore {versionId}            khôi phục version cũ → version mới, pending_review
+PATCH /api/videos/:id/edit {versionId, edit}        textLayers/audioTracks/outputSize → version mới
+PATCH /api/videos/:id/output-size {versionId,size}  9:16|16:9|1:1|4:5 → version mới
+POST /api/videos/:id/scenes/:sceneId/image {versionId,dataUrl}  upload ảnh cảnh
+```
+- `edit` nằm trong `VideoSpec.edit`, gồm `textLayers[]`, `audioTracks[]`, `outputSize`.
+- `scene_image` là asset kind mới; ảnh dedupe theo sha256 và gắn vào `scene.visual.asset_id`.
+- Restore/output-size/scene-image cho phép ở `pending_review`, `needs_changes`, `ready`, `failed`; các trạng thái này quay về `pending_review`.
+- Sửa text/music chỉ cho `pending_review` (qua panel Chữ & nhạc).
+
 ## 6. Bất biến nghiệp vụ (đừng phá)
 
-- **Máy trạng thái video**: 14 trạng thái trong `VIDEO_TRANSITIONS`; mọi chuyển trạng thái phải qua `transitionVideo` (có điều kiện `from`). Không `update video set status` trực tiếp.
+- **Máy trạng thái video**: 14 trạng thái trong `VIDEO_TRANSITIONS`; mọi chuyển trạng thái phải qua `transitionVideo` (có điều kiện `from`). Không `update video set status` trực tiếp. `failed` được chuyển sang `approved` (duyệt lại) và `pending_review` (khôi phục/đổi size/ảnh).
 - **Máy trạng thái kịch bản**: `writing → ready|failed`, `ready|failed → writing|archived`; qua `transitionScript`.
 - **Append-only**: `script_version`, `video_version`, `review` chỉ INSERT. `version_no` unique theo cha; `spec_hash` để so sánh/không tạo bản trùng.
 - **Template bất biến theo version**: sửa = thêm version mới; `id+version` là PK. Kịch bản/video lưu `template_id` + `template_version`.
-- **Idempotency workflow**: `workflowId` cố định theo đối tượng (`video.draft:<videoId>`, `script.write:<scriptId>:<version|initial>`, `video.render_final:<versionId>`, `video.revise:<versionId>:<sceneId>`), chính sách `USE_EXISTING` + `ALLOW_DUPLICATE_FAILED_ONLY`.
+- **Idempotency workflow**: `workflowId` cố định theo đối tượng (`video.draft:<videoId>`, `video.preview:<versionId>`, `script.write:<scriptId>:<version|initial>`, `video.render_final:<versionId>`, `video.revise:<versionId>:<sceneId>`), chính sách `USE_EXISTING` + `ALLOW_DUPLICATE_FAILED_ONLY`.
 - **Luật cứng** (`checkHardRules`) luôn chạy: `duration_range` 8–90s, `affiliate_link`, `ai_label`, `no_overclaim` (danh sách cụm cấm), `product_image_owner`, `mascot_within_scene`, `ai_clip_limit` (≤2 clip, ≤5s/clip). Cảnh `demo`/`proof` **bắt buộc** visual `image` + `asset_id` thật.
-- **Cache & dedupe**: `sceneHash` (narration + voice + visual + motion + mascot + subtitle + duration + preset + presetVersion) → `scene_cache`; `asset` dedupe theo `(workspace_id, sha256)`; `product_image` unique `(product_id, asset_id)` và partial unique "một ảnh chính/sản phẩm".
+- **Cache & dedupe**: `sceneHash` (narration + voice + visual + motion + mascot + subtitle + duration + preset + presetVersion) → `scene_cache`; `asset` dedupe theo `(workspace_id, sha256)`; `product_image` unique `(product_id, asset_id)` và partial unique "một ảnh chính/sản phẩm". Ảnh cảnh upload cũng dedupe theo sha và dùng asset kind `scene_image`.
+- **Version & restore**: `video_version` append-only; restore tạo version mới (`source='restore'`), không sửa/xoá bản cũ; version mới chưa được duyệt nên phải duyệt lại trước khi render final.
 - **Kiểm tra quyền sở hữu**: mọi truy vấn theo `workspace_id`; media chỉ trong `ws/<workspaceId>/`.
 
 ## 7. Quy tắc code (bắt buộc)
@@ -242,12 +393,18 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 
 | Phần | Hiện trạng |
 |---|---|
-| Render video | `renderPreview`/`renderFinal` là **stub**: chỉ đổi trạng thái, chưa gọi ffmpeg, chưa tạo file |
-| Helper render | `buildImageSceneArgs`, `motionFilter`, `buildMascotOverlayArgs`, `runFfmpeg` **mới có + test**, chưa được activity gọi |
-| Concat + nhạc + phụ đề | Chưa có hàm; chưa có transition (`xfade`) — dự kiến hard cut |
-| Ảnh AI | `providers.image` có (Cloudflare flux + stub) nhưng **chưa nối** vào luồng render |
+| Render video | ✅ **Đã chạy thật**: preview 540×960@25 và final 1080×1920@30 bằng FFmpeg; ghi `render` + `asset(kind=render)` |
+| Preview trong hộp duyệt | ✅ Phát `<video>` từ `renders.preview/final`; version chưa có mp4 tự gọi `POST /videos/:id/preview` |
+| Helper render | ✅ Đã dùng trong activity: `buildImageSceneArgs`, `motionFilter`, `buildColorSceneArgs`, `buildConcatArgs`, `writeConcatList`, `runFfmpeg` |
+| Concat + nhạc + phụ đề | Concat đã có (hard cut `-c copy`); **chưa có nhạc/phụ đề/transition `xfade`** |
+| Ảnh AI | ✅ Đã đưa vào FFmpeg qua `ensureSceneImages` (Cloudflare flux; flux-2 dùng multipart); chưa có "biến thể cùng prompt" |
 | TTS | Chỉ có interface `TtsProvider`, **chưa có implementation** → video chưa có tiếng |
-| `scene_cache`, bảng `render`, `asset kind=render` | Có schema, **chưa ai ghi** |
+| Editor text/music/outputSize | Đã lưu trong `spec.edit` và tạo version; **chưa burn chữ/nhạc, chưa áp dụng size vào render** |
+| Upload ảnh cảnh | Đã có API + UI timeline, gắn asset `scene_image`; video ready/failed quay về chờ duyệt |
+| `scene_cache` | Có bảng nhưng **chưa dùng** → render lại toàn bộ cảnh mỗi lần |
+| `render` + `asset kind=render` | ✅ Đã ghi (preview/final, preset_version=1) |
+| Lưu trữ R2 | Đã có driver R2 + cache local; render dùng `storage.materialize()`; chưa test với bucket thật |
+| Lịch sử/khôi phục version | Đã có tab phiên bản và restore append-only; chưa hỗ trợ `rejected_auto`/`published` |
 | Kênh (channel) | Web dùng mock `CHANNELS`; chưa có bảng `channel`, `video` chưa có `channel_id` |
 | Lô, thử nghiệm, xuất bản, đo lường, hook template | Có bảng, **chưa có luồng/API** |
 | Template do người dùng tạo | Chỉ đọc + seed 4 bản hệ thống; chưa có API tạo/sửa |

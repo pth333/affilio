@@ -11,8 +11,10 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:id/review', videoController.review);
   app.post('/:id/notes', videoController.addNote);
   app.post('/:id/restore', videoController.restore);
+  app.post('/:id/preview', videoController.requestPreview);
   app.patch('/:id/scenes/:sceneId', videoController.updateScene);
   app.post('/:id/scenes/:sceneId/image', { bodyLimit: 8 * 1024 * 1024 }, videoController.uploadSceneImage);
+  app.post('/:id/scenes/:sceneId/image/generate', videoController.regenerateSceneImage);
   app.post('/:id/scenes/:sceneId/revise', videoController.reviseScene);
   app.patch('/:id/edit', videoController.updateEdit);
   app.patch('/:id/output-size', videoController.updateOutputSize);

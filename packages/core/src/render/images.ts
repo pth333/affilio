@@ -73,7 +73,11 @@ export async function ensureSceneImages(
       const row = assetId
         ? await findAssetBy(db, and(eq(asset.id, assetId), eq(asset.workspaceId, workspaceId)))
         : undefined;
-      images.push({ sceneId: scene.id, assetId: row?.id ?? null, path: row ? storage.path(row.storageKey) : null });
+      images.push({
+        sceneId: scene.id,
+        assetId: row?.id ?? null,
+        path: row ? await storage.materialize(row.storageKey) : null,
+      });
       continue;
     }
 
@@ -87,7 +91,7 @@ export async function ensureSceneImages(
     const cached = await findAssetBy(db, and(eq(asset.workspaceId, workspaceId), eq(asset.cacheKey, cacheKey)));
     if (cached) {
       reused += 1;
-      images.push({ sceneId: scene.id, assetId: cached.id, path: storage.path(cached.storageKey) });
+      images.push({ sceneId: scene.id, assetId: cached.id, path: await storage.materialize(cached.storageKey) });
       continue;
     }
 
@@ -148,7 +152,7 @@ export async function ensureSceneImages(
     // Chỉ tính là "sinh mới" khi thật sự tạo được dòng asset; trùng sha thì là dùng lại.
     if (inserted) generated += 1;
     else reused += 1;
-    images.push({ sceneId: scene.id, assetId: saved.id, path: storage.path(saved.storageKey) });
+    images.push({ sceneId: scene.id, assetId: saved.id, path: await storage.materialize(saved.storageKey) });
   }
 
   return { images, generated, reused };

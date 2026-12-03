@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { AI_QUOTA, BEST_HOOK, CHANNELS, CURRENT_USER, DASHBOARD_STATS } from '~/data/mock';
 import { useReviewStore } from '~/stores/review';
+import { useVideoCreateStore } from '~/stores/videoCreate';
 
 definePageMeta({ title: 'Tổng quan' });
 
@@ -12,6 +13,7 @@ const quotaLeft = AI_QUOTA.limit - AI_QUOTA.used;
 
 // Số video chờ duyệt lấy từ store dùng chung để khớp với màn /review.
 const reviewStore = useReviewStore();
+const videoCreate = useVideoCreateStore();
 const { pendingVideos, pendingCount } = storeToRefs(reviewStore);
 onMounted(() => {
   void reviewStore.refreshInbox();
@@ -24,7 +26,7 @@ onMounted(() => {
       <AppIcon name="sun" :size="26" class="text-warn" />
     </template>
     <template #actions>
-      <NuxtLink to="/videos" class="btn btn-primary"><AppIcon name="plus" :size="17" /> Tạo video mới</NuxtLink>
+      <button class="btn btn-primary" @click="videoCreate.show()"><AppIcon name="plus" :size="17" /> Tạo video mới</button>
     </template>
   </PageHeader>
 

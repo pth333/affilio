@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { sha256, stableStringify } from '#src/spec/hash.ts';
 import type { Motion, Scene } from '#src/spec/schema.ts';
 
@@ -116,8 +117,43 @@ export function buildImageSceneArgs({ image, audio, output, durationSec, motion,
   return args;
 }
 
-export interface MascotOverlayArgs {
-  scene: string;
+/** Cảnh dự phòng khi cảnh không có ảnh (vd. ai_clip chưa có provider sinh clip): nền màu đặc. */
+export function buildColorSceneArgs({ color, output, durationSec, preset }: { color: string; output: string; durationSec: number; preset: RenderPreset }): string[] {
+  return [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `color=c=${color}:s=${preset.width}x${preset.height}:r=${preset.fps}`,
+    '-t',
+    durationSec.toFixed(3),
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset.x264Preset,
+    '-crf',
+    String(preset.crf),
+    '-pix_fmt',
+    'yuv420p',
+    '-an',
+    '-movflags',
+    '+faststart',
+    output,
+  ];
+}
+
+/** Ghi file danh sách cho concat demuxer của FFmpeg (dùng `/` để khỏi vướng escape trên Windows). */
+export async function writeConcatList(listPath: string, clips: readonly string[]): Promise<void> {
+  const body = clips.map((clip) => `file '${clip.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n');
+  await writeFile(listPath, `${body}\n`, 'utf8');
+}
+
+/** Ghép các clip cùng preset thành một video; `-c copy` nên không re-encode (nhanh, không giảm chất lượng). */
+export function buildConcatArgs({ listPath, output }: { listPath: string; output: string }): string[] {
+  return ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', output];
+}
+
+export interface MascotOverlayArgs {  scene: string;
   mascotClip: string;
   output: string;
   position: 'right_mid' | 'left_mid';

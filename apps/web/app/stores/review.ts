@@ -63,6 +63,11 @@ export const useReviewStore = defineStore('review', () => {
   const busy = ref(false);
   const savingSceneId = ref<string | null>(null);
   const revisingSceneId = ref<string | null>(null);
+  /** Cảnh đang sinh lại ảnh AI (prompt mới). */
+  const regeneratingSceneId = ref<string | null>(null);
+  /** Version đã yêu cầu worker dựng preview (tránh gọi lặp mỗi lần polling). */
+  const previewRequestedVersion = ref<string | null>(null);
+  const previewRequested = new Set<string>();
   const uploadingSceneId = ref<string | null>(null);
 
   const { watchApproval } = useApprovalWatch();
@@ -398,8 +403,7 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
-  /** Nhờ AI viết lại một cảnh; video tạm rời hộp duyệt rồi tự quay lại khi worker xong. */
-  async function reviseScene(scene: Scene, instruction: string): Promise<boolean> {
+  /** Nhờ AI viết lại một cảnh; video tạm rời hộp duyệt rồi tự quay lại khi worker xong. */  async function reviseScene(scene: Scene, instruction: string): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || busy.value) return false;
     revisingSceneId.value = scene.id;
@@ -420,6 +424,47 @@ export const useReviewStore = defineStore('review', () => {
     } finally {
       revisingSceneId.value = null;
       busy.value = false;
+    }
+  }
+
+  /**
+   * Đổi prompt ảnh AI của một cảnh: backend tạo version mới và sinh ảnh ngay.
+   * Lời thoại + ảnh các cảnh khác không đổi (cache theo prompt), nên giữ được mạch video.
+   */
+  async function regenerateSceneImage(scene: Scene, prompt: string): Promise<boolean> {
+    const version = detail.value?.version;
+    const trimmed = prompt.trim();
+    if (!version || busy.value || trimmed.length < 3) return false;
+    regeneratingSceneId.value = scene.id;
+    busy.value = true;
+    try {
+      await videoApi.generateSceneImage(selectedId.value, scene.id, { versionId: version.id, prompt: trimmed });
+      message.success('Đã tạo ảnh mới cho cảnh này — lời thoại và các cảnh khác giữ nguyên.');
+      await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
+      return true;
+    } catch {
+      // interceptor đã hiện thông báo lỗi
+      return false;
+    } finally {
+      regeneratingSceneId.value = null;
+      busy.value = false;
+    }
+  }
+
+  /**
+   * Nhờ worker dựng preview (mp4) cho bản đang xem nếu chưa có.
+   * Video cũ (tạo trước khi có render) hoặc bản vừa sửa cảnh sẽ tự có mp4 để phát.
+   */
+  async function requestPreview(): Promise<void> {
+    const version = detail.value?.version;
+    if (!version || !selectedId.value) return;
+    if (detail.value?.renders?.preview?.url || previewRequested.has(version.id)) return;
+    previewRequested.add(version.id);
+    previewRequestedVersion.value = version.id;
+    try {
+      await videoApi.requestPreview(selectedId.value, { versionId: version.id });
+    } catch {
+      // Im lặng: lần mở lại video/trang sẽ thử tiếp.
     }
   }
 
@@ -500,6 +545,8 @@ export const useReviewStore = defineStore('review', () => {
     busy,
     savingSceneId,
     revisingSceneId,
+    regeneratingSceneId,
+    previewRequestedVersion,
     uploadingSceneId,
     // giá trị suy ra
     pendingCount,
@@ -532,6 +579,8 @@ export const useReviewStore = defineStore('review', () => {
     clearSelection,
     saveScene,
     reviseScene,
+    regenerateSceneImage,
+    requestPreview,
     uploadSceneImage,
     saveEdit,
     saveOutputSize,

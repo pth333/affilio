@@ -37,7 +37,14 @@ export type SceneChanges = z.infer<typeof sceneChangesSchema>;
 export type ScenePatchOp = z.infer<typeof scenePatchOpSchema>;
 export type ScenePatch = z.infer<typeof scenePatchSchema>;
 
-export type PatchActor = { kind: 'ai'; targetSceneIds: readonly string[] } | { kind: 'user' };
+export type PatchActor =
+  | {
+      kind: 'ai';
+      targetSceneIds: readonly string[];
+      /** Người dùng chủ động gọi AI sửa cảnh này → cho phép ghi đè cảnh đã sửa tay. */
+      allowLocked?: boolean;
+    }
+  | { kind: 'user' };
 
 export function applyScenePatch(spec: VideoSpec, rawPatch: unknown, actor: PatchActor): ValidationResult<VideoSpec> {
   const parsedPatch = scenePatchSchema.safeParse(rawPatch);
@@ -64,7 +71,7 @@ export function applyScenePatch(spec: VideoSpec, rawPatch: unknown, actor: Patch
         errors.push(`cảnh ${op.sceneId} nằm ngoài mục tiêu sửa`);
         continue;
       }
-      if (scene.lock !== null) {
+      if (scene.lock !== null && !actor.allowLocked) {
         errors.push(`cảnh ${op.sceneId} đang khóa (${scene.lock})`);
         continue;
       }

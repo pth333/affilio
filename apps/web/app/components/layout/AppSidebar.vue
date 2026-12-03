@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AI_QUOTA, CURRENT_USER, MAIN_NAV } from '~/data/mock';
 import { useReviewStore } from '~/stores/review';
+import { useVideoCreateStore } from '~/stores/videoCreate';
 
 defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
@@ -8,6 +9,7 @@ const emit = defineEmits<{ close: [] }>();
 const route = useRoute();
 const { isDark, toggleTheme } = useTheme();
 const reviewStore = useReviewStore();
+const videoCreate = useVideoCreateStore();
 
 // Badge "Hộp thư duyệt" lấy số video cần xử lý thật (chờ duyệt + lỗi) từ store.
 onMounted(() => {
@@ -20,6 +22,11 @@ function navCount(item: { to: string; count?: number }): number {
 
 function isNavItemActive(to: string): boolean {
   return to === '/' ? route.path === '/' : route.path.startsWith(to);
+}
+
+function openCreateVideo(): void {
+  videoCreate.show();
+  emit('close');
 }
 
 // Đổi trang trên mobile thì đóng sidebar.
@@ -77,13 +84,14 @@ watch(
         </li>
       </ul>
 
-      <NuxtLink
-        to="/videos"
-        class="mt-4 flex items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 px-3 py-2.5 font-medium text-primary-strong hover:bg-primary-soft"
+      <button
+        type="button"
+        class="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 bg-transparent px-3 py-2.5 font-medium text-primary-strong hover:bg-primary-soft"
+        @click="openCreateVideo"
       >
         <AppIcon name="plus" :size="17" />
         Tạo video mới
-      </NuxtLink>
+      </button>
 
       <!-- Thẻ gói -->
       <div

@@ -78,6 +78,36 @@ Muốn chạy riêng từng service: `pnpm dev:api`, `pnpm dev:web`, `pnpm dev:w
 
 > API dev dùng cổng **3100** để tránh đụng các dự án khác hay dùng 3000. Trong container vẫn là 3000.
 
+## Lưu trữ ảnh/video: local hoặc Cloudflare R2
+
+Mặc định dùng đĩa local (`STORAGE_DRIVER=local`, `STORAGE_DIR=./storage`). Ảnh sản phẩm, ảnh cảnh upload, ảnh AI và file render (khi bật render) đều đi qua cùng một Storage abstraction.
+
+Để lưu trên **Cloudflare R2**:
+
+1. Tạo bucket R2.
+2. Tạo **R2 API token** có quyền `Object Read & Write` cho bucket đó (lấy Access Key ID + Secret Access Key).
+3. Điền `.env`:
+
+```env
+STORAGE_DRIVER=r2
+R2_ACCOUNT_ID=<account_id>
+R2_ACCESS_KEY_ID=<access_key_id>
+R2_SECRET_ACCESS_KEY=<secret_access_key>
+R2_BUCKET=<bucket>
+# Tùy chọn: endpoint S3 khác; mặc định https://<account>.r2.cloudflarestorage.com
+R2_ENDPOINT=
+# Cache local cho ffmpeg; R2 vẫn là nơi lưu chính
+R2_CACHE_DIR=./storage-cache
+```
+
+4. Khởi động lại API + worker.
+
+Ghi chú:
+- R2 dùng S3 API tương thích; `aws4fetch` ký request.
+- `/api/media/*` vẫn là URL phục vụ ảnh: API đọc từ cache local, thiếu thì tải từ R2.
+- Dữ liệu cũ đang nằm ở `STORAGE_DIR` **không tự chuyển** sang R2; cần upload lại hoặc copy thủ công trước khi đổi driver.
+- `R2_CACHE_DIR` đã nằm trong `.gitignore`.
+
 ### Temporal
 
 Dự án **chưa** dùng Temporal — pipeline đang chạy bằng hàng đợi job tự viết trên Postgres (`jobs` + `SELECT … FOR UPDATE SKIP LOCKED`, heartbeat/retry; xem `packages/core/src/queue`). Hai service `temporal` + `temporal-ui` trong compose dev được bật cùng `make dev` để dựng sẵn và thử nghiệm:

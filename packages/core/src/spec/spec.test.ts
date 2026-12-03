@@ -92,6 +92,23 @@ describe('applyScenePatch', () => {
     }
   });
 
+  it('người dùng gọi AI sửa cảnh đã khóa thì AI được ghi đè (allowLocked)', () => {
+    const locked = applyScenePatch(validSpec(), { ops: [{ op: 'lock', sceneId: 's1', lock: 'user' }] }, { kind: 'user' });
+    if (!locked.ok) throw new Error(locked.errors.join('; '));
+
+    const r = applyScenePatch(
+      locked.value,
+      { ops: [{ op: 'update', sceneId: 's1', changes: { narration: 'Bản AI viết lại.' } }] },
+      { kind: 'ai', targetSceneIds: ['s1'], allowLocked: true },
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.scenes[0]?.narration).toBe('Bản AI viết lại.');
+      // Vẫn giữ cờ sửa tay để các lần AI tự động khác không ghi đè.
+      expect(r.value.scenes[0]?.lock).toBe('user');
+    }
+  });
+
   it('move đổi vị trí cảnh; patch sai cấu trúc bị từ chối', () => {
     const r = applyScenePatch(validSpec(), { ops: [{ op: 'move', sceneId: 's3', toIndex: 0 }] }, { kind: 'user' });
     expect(r.ok && r.value.scenes.map((s) => s.id)).toEqual(['s3', 's1', 's2']);

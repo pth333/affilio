@@ -309,7 +309,12 @@ export const GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 /** Groq trả theo chuẩn OpenAI: `choices[0].message.content` + `usage.total_tokens`. */
 const groqCompletionSchema = z.object({
   choices: z
-    .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
+    .array(
+      z.object({
+        message: z.object({ content: z.string().nullable() }),
+        finish_reason: z.string().nullable().optional(),
+      }),
+    )
     .min(1),
   usage: z.object({ total_tokens: z.number().optional() }).optional(),
 });
@@ -347,8 +352,14 @@ async function groqRun(
   const parsed = groqCompletionSchema.safeParse(json);
   if (!parsed.success)
     throw new Error(`Groq trả về sai định dạng (HTTP ${res.status})`);
-  const content = parsed.data.choices[0]?.message.content;
-  if (!content) throw new Error("Groq không trả về nội dung kịch bản");
+  const choice = parsed.data.choices[0];
+  const content = choice?.message.content;
+  if (!content) {
+    // Model reasoning (gpt-oss) có thể tiêu hết max_tokens cho phần suy luận → content rỗng.
+    throw new Error(
+      `Groq không trả về nội dung (finish_reason: ${choice?.finish_reason ?? 'không rõ'}) — thử tăng max_tokens hoặc giảm độ dài yêu cầu`,
+    );
+  }
   return { content, tokens: parsed.data.usage?.total_tokens ?? null };
 }
 

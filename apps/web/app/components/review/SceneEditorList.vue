@@ -14,11 +14,13 @@ const props = defineProps<{
 }>();
 
 const store = useReviewStore();
-const { savingSceneId, revisingSceneId } = storeToRefs(store);
+const { savingSceneId, revisingSceneId, regeneratingSceneId } = storeToRefs(store);
 
 const narrationDraft = ref<Record<string, string>>({});
 const reviseInstruction = ref<Record<string, string>>({});
 const openRevise = ref<Record<string, boolean>>({});
+/** Prompt ảnh AI của từng cảnh (chỉ cảnh `ai_image` mới dùng). */
+const imagePrompt = ref<Record<string, string>>({});
 
 const items = computed(() => buildSceneTimeline(props.scenes));
 
@@ -31,13 +33,16 @@ function sceneImage(scene: Scene): string | null {
 function resetDrafts(): void {
   const drafts: Record<string, string> = {};
   const opens: Record<string, boolean> = {};
+  const prompts: Record<string, string> = {};
   for (const scene of props.scenes) {
     drafts[scene.id] = scene.narration;
     opens[scene.id] = false;
+    prompts[scene.id] = scene.visual.prompt ?? '';
   }
   narrationDraft.value = drafts;
   reviseInstruction.value = {};
   openRevise.value = opens;
+  imagePrompt.value = prompts;
 }
 
 watch(() => props.versionId, resetDrafts, { immediate: true });
@@ -46,8 +51,9 @@ function isDirty(scene: Scene): boolean {
   return (narrationDraft.value[scene.id] ?? '') !== scene.narration;
 }
 
-function canAskAi(scene: Scene): boolean {
-  return props.canReview && scene.lock === null && !props.busy;
+function canAskAi(_scene: Scene): boolean {
+  // Cảnh đã sửa tay vẫn nhờ AI được: người dùng chủ động bấm thì AI mới ghi đè.
+  return props.canReview && !props.busy;
 }
 
 async function save(scene: Scene): Promise<void> {
@@ -57,6 +63,20 @@ async function save(scene: Scene): Promise<void> {
 async function revise(scene: Scene): Promise<void> {
   const ok = await store.reviseScene(scene, reviseInstruction.value[scene.id] ?? '');
   if (ok) openRevise.value[scene.id] = false;
+}
+
+/** Sinh lại ảnh AI của riêng cảnh này từ prompt mới; lời thoại và cảnh khác giữ nguyên. */
+async function regenerateImage(scene: Scene): Promise<void> {
+  await store.regenerateSceneImage(scene, imagePrompt.value[scene.id] ?? '');
+}
+
+function canRegenerateImage(scene: Scene): boolean {
+  return (
+    props.canReview &&
+    !props.busy &&
+    scene.visual.type === 'ai_image' &&
+    (imagePrompt.value[scene.id] ?? '').trim().length >= 3
+  );
 }
 </script>
 
@@ -102,7 +122,9 @@ async function revise(scene: Scene): Promise<void> {
         <button class="btn btn-sm" :disabled="!canAskAi(item.scene)" @click="openRevise[item.scene.id] = !openRevise[item.scene.id]">
           <AppIcon name="sparkles" :size="15" /> Nhờ AI sửa
         </button>
-        <span v-if="item.scene.lock" class="text-[0.8rem] text-muted">Cảnh đã sửa tay nên AI không ghi đè.</span>
+        <span v-if="item.scene.lock" class="text-[0.8rem] text-muted">
+          Cảnh đã sửa tay — AI chỉ ghi đè khi bạn bấm “Nhờ AI sửa”.
+        </span>
       </div>
 
       <div v-if="openRevise[item.scene.id]" class="mt-2 flex flex-wrap gap-2">
@@ -120,6 +142,31 @@ async function revise(scene: Scene): Promise<void> {
           />
           Gửi AI
         </button>
+      </div>
+
+      <div v-if="item.scene.visual.type === 'ai_image'" class="mt-2 space-y-2 rounded-lg bg-hover/60 p-2.5">
+        <label class="block text-[0.78rem] font-semibold text-muted" :for="`prompt-${item.scene.id}`">
+          Prompt ảnh AI
+        </label>
+        <textarea
+          :id="`prompt-${item.scene.id}`"
+          v-model="imagePrompt[item.scene.id]"
+          rows="2"
+          maxlength="1024"
+          class="field h-auto w-full py-2 text-[0.85rem] leading-snug"
+          :disabled="!canReview || busy"
+        />
+        <div class="flex flex-wrap items-center gap-2">
+          <button class="btn btn-sm btn-primary" :disabled="!canRegenerateImage(item.scene)" @click="regenerateImage(item.scene)">
+            <AppIcon
+              :name="regeneratingSceneId === item.scene.id ? 'rotate-ccw' : 'sparkles'"
+              :size="15"
+              :class="regeneratingSceneId === item.scene.id ? 'animate-spin' : ''"
+            />
+            Tạo lại ảnh
+          </button>
+          <span class="text-[0.78rem] text-muted">Chỉ ảnh cảnh này đổi; lời thoại và cảnh khác giữ nguyên.</span>
+        </div>
       </div>
     </li>
   </ul>

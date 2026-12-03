@@ -5,6 +5,7 @@
 import type { TableColumn } from '@nuxt/ui';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { useReviewStore } from '~/stores/review';
+import { useVideoCreateStore } from '~/stores/videoCreate';
 import { STATUS_LABEL, VIDEO_STATUSES, type VideoListItem, type VideoStatus } from '~/types';
 
 definePageMeta({ title: 'Video' });
@@ -32,11 +33,11 @@ const statusVideo = ref<VideoStatus | ''>(statusFromQuery(route.query.status));
 const items = ref<VideoListItem[]>([]);
 const cursor = ref<string | null>(null);
 const loading = ref(false);
-const showCreateDialog = ref(false);
 const retryingId = ref<string | null>(null);
 
 const { watchApproval } = useApprovalWatch();
 const reviewStore = useReviewStore();
+const videoCreate = useVideoCreateStore();
 
 /** Ẩn video đang duyệt/render khỏi mục Video; chúng vẫn hiện trong Hộp thư duyệt tới khi ready. */
 const visibleItems = computed(() => items.value.filter((video) => !HIDDEN_IN_VIDEO.includes(video.status)));
@@ -122,6 +123,14 @@ watch(
   },
 );
 
+// Popup tạo video dùng chung toàn app: khi tạo xong thì tải lại/bỏ lọc để thấy video mới.
+watch(
+  () => videoCreate.createdCount,
+  (count, previous) => {
+    if (count > previous) handleVideoCreated();
+  },
+);
+
 // Tự làm mới khi còn video đang xử lý.
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
@@ -139,7 +148,7 @@ onBeforeUnmount(() => clearInterval(timer));
     description="Tạo video từ kịch bản có sẵn (hoặc giao AI viết mới) và theo dõi trạng thái xử lý. Video đang render nằm trong Hộp thư duyệt tới khi xong."
   >
     <template #actions>
-      <button class="btn btn-primary" @click="showCreateDialog = true">
+      <button class="btn btn-primary" @click="videoCreate.show()">
         <AppIcon name="plus" :size="17" /> Tạo video
       </button>
     </template>
@@ -234,7 +243,7 @@ onBeforeUnmount(() => clearInterval(timer));
             <p class="font-semibold text-fg">Chưa có video nào ở đây</p>
             <p class="mt-1 text-[0.9rem] text-muted">Chọn kịch bản có sẵn, hoặc giao AI viết kịch bản mới cho sản phẩm.</p>
           </div>
-          <button class="btn btn-primary btn-sm" @click="showCreateDialog = true">
+          <button class="btn btn-primary btn-sm" @click="videoCreate.show()">
             <AppIcon name="sparkles" :size="15" /> Tạo video
           </button>
         </div>
@@ -245,6 +254,4 @@ onBeforeUnmount(() => clearInterval(timer));
       <button class="btn btn-sm" :disabled="loading" @click="loadVideos(false)">Xem thêm</button>
     </div>
   </section>
-
-  <CreateVideoDialog :open="showCreateDialog" @close="showCreateDialog = false" @created="handleVideoCreated" />
 </template>

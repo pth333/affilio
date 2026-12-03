@@ -39,7 +39,7 @@ export type ReviseWorkflowResult =
   | { outcome: 'pending_review'; versionId: string }
   | { outcome: 'preview_skipped'; versionId: string; reason: string };
 
-export type RenderFinalWorkflowResult = { outcome: 'ready' } | { outcome: 'skipped'; reason: string };
+export type RenderFinalWorkflowResult = { outcome: 'ready' } | { outcome: 'pending_review' } | { outcome: 'skipped'; reason: string };
 
 function failureMessage(err: unknown): string {
   if (err instanceof ActivityFailure && err.cause) return err.cause.message;
@@ -106,6 +106,17 @@ export async function videoRenderFinalWorkflow(input: VideoRenderFinalInput): Pr
     return result.kind === 'done' ? { outcome: 'ready' } : { outcome: 'skipped', reason: result.reason };
   } catch (err) {
     await failVideo(input.videoId, 'rendering', err);
+    throw err;
+  }
+}
+
+/** Dựng preview cho một phiên bản chưa có mp4 (video cũ hoặc vừa sửa cảnh); xong thì về chờ duyệt. */
+export async function videoPreviewWorkflow(input: VideoRenderFinalInput): Promise<RenderFinalWorkflowResult> {
+  try {
+    const result = await render.renderPreview(input);
+    return result.kind === 'done' ? { outcome: 'pending_review' } : { outcome: 'skipped', reason: result.reason };
+  } catch (err) {
+    await failVideo(input.videoId, 'previewing', err);
     throw err;
   }
 }

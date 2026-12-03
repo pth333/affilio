@@ -141,6 +141,13 @@ export const uploadSceneImageSchema = z.object({
 });
 export type UploadSceneImageInput = z.infer<typeof uploadSceneImageSchema>;
 
+/** Đổi prompt ảnh AI của một cảnh rồi sinh lại ảnh (lời thoại giữ nguyên). */
+export const generateSceneImageSchema = z.object({
+  versionId: idSchema,
+  prompt: z.string().trim().min(3, 'Prompt ảnh tối thiểu 3 ký tự').max(1024),
+});
+export type GenerateSceneImageInput = z.infer<typeof generateSceneImageSchema>;
+
 /** Lớp chữ/nhạc tuỳ chọn; mảng rỗng = không chèn. */
 export const updateVideoEditSchema = z.object({
   versionId: idSchema,
@@ -158,6 +165,10 @@ export type UpdateOutputSizeInput = z.infer<typeof updateOutputSizeSchema>;
 /** Khôi phục một phiên bản cũ thành version mới. */
 export const restoreVideoSchema = z.object({ versionId: idSchema });
 export type RestoreVideoInput = z.infer<typeof restoreVideoSchema>;
+
+/** Dựng preview (mp4) cho phiên bản đang xem khi chưa có render. */
+export const previewVideoSchema = z.object({ versionId: idSchema });
+export type PreviewVideoInput = z.infer<typeof previewVideoSchema>;
 
 /** Nhờ AI viết lại một cảnh, kèm chỉ dẫn tuỳ chọn. */
 export const reviseSceneSchema = z.object({

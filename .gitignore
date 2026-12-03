@@ -5,6 +5,7 @@ node_modules/
 !\.env.example
 # Thư mục dữ liệu ở gốc repo (ảnh/video render). Chỉ ở gốc, không khớp packages/core/src/storage.
 /storage/
+/storage-cache/
 backups/
 .nuxt/
 .output/

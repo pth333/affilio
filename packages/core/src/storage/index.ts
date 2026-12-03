@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { AwsClient } from 'aws4fetch';
 import type { AppConfig } from '#src/config/index.ts';
 
 /**
@@ -33,6 +34,8 @@ export interface Storage {
   putFile(key: string, sourcePath: string): Promise<StoredObject>;
   /** Đọc toàn bộ nội dung; null nếu chưa có. */
   get(key: string): Promise<Buffer | null>;
+  /** Bảo đảm tệp có sẵn trên đĩa (tải từ R2 về cache nếu cần) và trả đường dẫn tuyệt đối. */
+  materialize(key: string): Promise<string>;
   exists(key: string): Promise<boolean>;
   /** Xoá; trả false nếu không có tệp. */
   remove(key: string): Promise<boolean>;
@@ -150,6 +153,10 @@ export function createLocalStorage(dir: string): Storage {
       }
     },
 
+    async materialize(key) {
+      return targetOf(key).target;
+    },
+
     async exists(key) {
       return existsAt(targetOf(key).target);
     },
@@ -172,6 +179,168 @@ export function createLocalStorage(dir: string): Storage {
 /** Gốc monorepo (packages/core/src/storage → ../../../..) để mọi tiến trình dùng chung một STORAGE_DIR. */
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 
+const CONTENT_TYPE_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+};
+
+function contentTypeForKey(key: string): string {
+  return CONTENT_TYPE_BY_EXT[key.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+
+function sha256Buffer(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+function decodeXml(value: string): string {
+  return value
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'");
+}
+
+export interface R2StorageOptions {
+  accountId: string | undefined;
+  endpoint: string | undefined;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  cacheDir: string;
+}
+
+/**
+ * Cloudflare R2 (S3-compatible) là nơi lưu chính; giữ một cache local để ffmpeg/tiến trình khác
+ * đọc trực tiếp. Ghi xong lên R2 mới ghi cache; đọc cache trước, thiếu thì tải từ R2.
+ */
+export function createR2Storage(options: R2StorageOptions): Storage {
+  const root = resolve(options.cacheDir);
+  const endpoint = (options.endpoint ?? `https://${options.accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
+  const bucketBase = `${endpoint}/${encodeURIComponent(options.bucket)}`;
+  const client = new AwsClient({
+    accessKeyId: options.accessKeyId,
+    secretAccessKey: options.secretAccessKey,
+    service: 's3',
+    region: 'auto',
+  });
+
+  const targetOf = (key: string): { key: string; target: string } => {
+    const normalized = normalizeStorageKey(key);
+    return { key: normalized, target: join(root, ...normalized.split('/')) };
+  };
+
+  const objectUrl = (key: string): string => `${bucketBase}/${key.split('/').map(encodeURIComponent).join('/')}`;
+
+  const readCache = async (target: string): Promise<Buffer | null> => {
+    try {
+      return await readFile(target);
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
+    }
+  };
+
+  const writeCache = async (target: string, bytes: Buffer): Promise<void> => {
+    await writeAtomic(target, (tmpPath) => writeFile(tmpPath, bytes));
+  };
+
+  const getObject = async (key: string): Promise<Buffer | null> => {
+    const { key: normalized, target } = targetOf(key);
+    const cached = await readCache(target);
+    if (cached) return cached;
+
+    const res = await client.fetch(objectUrl(normalized), { method: 'GET' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`R2 GET ${normalized} lỗi ${res.status}: ${await res.text()}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    await writeCache(target, bytes);
+    return bytes;
+  };
+
+  const putObject = async (key: string, data: Buffer | Uint8Array | string): Promise<StoredObject> => {
+    const { key: normalized, target } = targetOf(key);
+    const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const res = await client.fetch(objectUrl(normalized), {
+      method: 'PUT',
+      body: new Uint8Array(bytes),
+      headers: { 'content-type': contentTypeForKey(normalized) },
+    });
+    if (!res.ok) throw new Error(`R2 PUT ${normalized} lỗi ${res.status}: ${await res.text()}`);
+    await writeCache(target, bytes);
+    return { key: normalized, path: target, size: bytes.byteLength, sha256: sha256Buffer(bytes) };
+  };
+
+  return {
+    root,
+
+    path(key) {
+      return targetOf(key).target;
+    },
+
+    put: putObject,
+
+    async putFile(key, sourcePath) {
+      return putObject(key, await readFile(sourcePath));
+    },
+
+    get: getObject,
+
+    async materialize(key) {
+      const data = await getObject(key);
+      if (!data) throw new Error(`không tìm thấy tệp trên R2: ${key}`);
+      return targetOf(key).target;
+    },
+
+    async exists(key) {
+      const { key: normalized } = targetOf(key);
+      const res = await client.fetch(objectUrl(normalized), { method: 'HEAD' });
+      if (res.status === 404) return false;
+      if (!res.ok) throw new Error(`R2 HEAD ${normalized} lỗi ${res.status}`);
+      return true;
+    },
+
+    async remove(key) {
+      const { key: normalized, target } = targetOf(key);
+      const res = await client.fetch(objectUrl(normalized), { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(`R2 DELETE ${normalized} lỗi ${res.status}`);
+      const existed = Boolean(await readCache(target));
+      await rm(target, { force: true });
+      return existed || res.ok;
+    },
+
+    async list(prefix) {
+      const wanted = prefix ? normalizeStorageKey(prefix) : '';
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const params = new URLSearchParams({ 'list-type': '2' });
+        if (wanted) params.set('prefix', wanted);
+        if (token) params.set('continuation-token', token);
+        const res = await client.fetch(`${bucketBase}?${params.toString()}`, { method: 'GET' });
+        if (!res.ok) throw new Error(`R2 LIST lỗi ${res.status}: ${await res.text()}`);
+        const xml = await res.text();
+        for (const match of xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)) {
+          const key = decodeXml(match[1] ?? '');
+          if (key) keys.push(key);
+        }
+        const next = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1];
+        token = next ? decodeXml(next) : undefined;
+      } while (token);
+      return keys
+        .filter((key) => (wanted ? key === wanted || key.startsWith(`${wanted}/`) : true))
+        .sort();
+    },
+  };
+}
+
 export function createStorage(config: AppConfig): Storage {
   switch (config.STORAGE_DRIVER) {
     case 'local':
@@ -180,6 +349,18 @@ export function createStorage(config: AppConfig): Storage {
       return createLocalStorage(
         isAbsolute(config.STORAGE_DIR) ? config.STORAGE_DIR : resolve(REPO_ROOT, config.STORAGE_DIR),
       );
+    case 'r2':
+      if (!config.R2_ACCESS_KEY_ID || !config.R2_SECRET_ACCESS_KEY || !config.R2_BUCKET) {
+        throw new Error('thiếu cấu hình R2');
+      }
+      return createR2Storage({
+        accountId: config.R2_ACCOUNT_ID,
+        endpoint: config.R2_ENDPOINT,
+        bucket: config.R2_BUCKET,
+        accessKeyId: config.R2_ACCESS_KEY_ID,
+        secretAccessKey: config.R2_SECRET_ACCESS_KEY,
+        cacheDir: isAbsolute(config.R2_CACHE_DIR) ? config.R2_CACHE_DIR : resolve(REPO_ROOT, config.R2_CACHE_DIR),
+      });
     default:
       throw new Error(`storage driver chưa hỗ trợ: ${String(config.STORAGE_DRIVER)}`);
   }

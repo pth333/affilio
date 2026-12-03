@@ -153,6 +153,18 @@ watch(
   },
   { immediate: true },
 );
+
+// Bản đang xem chưa có mp4 (video cũ hoặc vừa sửa cảnh) → nhờ worker dựng preview một lần.
+watch(
+  () => [detail.value?.version?.id, detail.value?.renders?.preview?.url] as const,
+  () => {
+    const current = detail.value;
+    if (!current?.version || current.video.status !== 'pending_review') return;
+    if (current.renders?.preview?.url) return;
+    void store.requestPreview();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -255,12 +267,19 @@ watch(
           }}
         </span>
       </div>
+      <p
+        v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
+        class="mb-2 flex items-center gap-1.5 text-[0.78rem] text-muted"
+      >
+        <AppIcon name="rotate-ccw" :size="13" class="animate-spin" /> Đang dựng preview cho bản này…
+      </p>
       <ReviewVideoPreview
         :product-name="productName"
         :scenes="scenes"
         :scene-images="detail.sceneImages ?? {}"
         :output-size="previewSize"
         :active-scene-id="activeSceneId"
+        :video-url="detail.renders?.preview?.url ?? detail.renders?.final?.url ?? null"
       >
         <template #timeline>
           <SceneTimeline

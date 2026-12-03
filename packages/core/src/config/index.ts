@@ -28,8 +28,20 @@ const envSchema = z.object({
   TEMPORAL_ADDRESS: z.string().default('localhost:7233'),
   TEMPORAL_NAMESPACE: z.string().default('default'),
 
-  STORAGE_DRIVER: z.enum(['local']).default('local'),
+  STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),
   STORAGE_DIR: z.string().default('./storage'),
+  /** Cloudflare R2 (S3-compatible). Bắt buộc khi STORAGE_DRIVER=r2. */
+  R2_ACCOUNT_ID: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalString,
+  R2_BUCKET: optionalString,
+  /** Mặc định https://<account>.r2.cloudflarestorage.com; đặt nếu dùng endpoint S3 khác. */
+  R2_ENDPOINT: optionalString,
+  /** Cache local để ffmpeg/tiến trình khác đọc tệp; R2 vẫn là nơi lưu chính. */
+  R2_CACHE_DIR: z.string().default('./storage-cache'),
+
+  /** Đường dẫn/binary FFmpeg; đổi nếu không nằm trong PATH. */
+  FFMPEG_BIN: z.string().default('ffmpeg'),
 
   SEED_WORKSPACE_NAME: z.string().default('My Channel'),
   SEED_USER_EMAIL: z.string().email().default('admin@gmail.com'),
@@ -66,6 +78,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     // Token là bắt buộc để xác thực; account id có thể bỏ trống nếu dùng CF_WORKER_AI_URL (proxy/worker riêng).
     cloudflareEnabled: Boolean(parsed.data.CF_API_TOKEN && (parsed.data.CF_ACCOUNT_ID || parsed.data.CF_WORKER_AI_URL)),
   };
+  if (config.STORAGE_DRIVER === 'r2') {
+    const missing = [
+      config.R2_ACCESS_KEY_ID ? null : 'R2_ACCESS_KEY_ID',
+      config.R2_SECRET_ACCESS_KEY ? null : 'R2_SECRET_ACCESS_KEY',
+      config.R2_BUCKET ? null : 'R2_BUCKET',
+      config.R2_ACCOUNT_ID || config.R2_ENDPOINT ? null : 'R2_ACCOUNT_ID hoặc R2_ENDPOINT',
+    ].filter((item): item is string => Boolean(item));
+    if (missing.length > 0) throw new Error(`Thiếu cấu hình R2: ${missing.join(', ')}`);
+  }
   if (env === process.env) cached = config;
   return config;
 }

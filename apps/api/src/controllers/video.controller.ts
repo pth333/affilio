@@ -2,7 +2,9 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   addReviewNoteSchema,
   createVideoSchema,
+  generateSceneImageSchema,
   idParamsSchema,
+  previewVideoSchema,
   reviseSceneSchema,
   restoreVideoSchema,
   reviewVideoSchema,
@@ -18,10 +20,12 @@ import {
   addSceneNote,
   createDraftVideo,
   editVideoScene,
+  generateSceneImage,
   getVersionDetail,
   getVideoDetail,
   listVersions,
   listVideoPage,
+  requestVideoPreview,
   requestVideoSceneRevision,
   restoreVideo,
   submitReview,
@@ -182,8 +186,37 @@ export const videoController = {
     return reply.status(201).send(result);
   },
 
-  /** Nhờ AI viết lại một cảnh; workflow trên worker xử lý rồi đưa video về hộp duyệt. */
-  async reviseScene(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+  /** Dựng preview (mp4) cho phiên bản đang xem khi chưa có render. */
+  async requestPreview(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const body = validate(previewVideoSchema, req.body);
+    const { db, temporal, session } = req.server.deps;
+    const result = await requestVideoPreview(db, temporal, {
+      workspaceId: session.workspaceId,
+      videoId: id,
+      versionId: body.versionId,
+    });
+    req.log.info({ videoId: id, versionId: body.versionId }, 'người dùng yêu cầu dựng preview');
+    return reply.status(202).send(result);
+  },
+
+  /** Đổi prompt ảnh AI của một cảnh rồi sinh lại ảnh ngay; lời thoại và các cảnh khác giữ nguyên. */
+  async regenerateSceneImage(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const body = validate(generateSceneImageSchema, req.body);
+    const { db, storage, providers, session } = req.server.deps;
+    const result = await generateSceneImage(db, storage, providers, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      sceneId,
+      ...body,
+    });
+    req.log.info({ videoId: id, sceneId, versionId: result.versionId }, 'người dùng đổi prompt ảnh cảnh');
+    return reply.status(200).send(result);
+  },
+
+  /** Nhờ AI viết lại một cảnh; workflow trên worker xử lý rồi đưa video về hộp duyệt. */  async reviseScene(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id, sceneId } = validate(sceneParamsSchema, req.params);
     const body = validate(reviseSceneSchema, req.body);
     const { db, temporal, session } = req.server.deps;

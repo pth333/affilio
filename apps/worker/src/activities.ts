@@ -1,16 +1,25 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Context } from '@temporalio/activity';
 import {
+  and,
   applyScenePatch,
+  asset,
+  buildColorSceneArgs,
+  buildConcatArgs,
   buildDraftPrompt,
   buildDraftSpec,
   buildDraftSystemPrompt,
+  buildImageSceneArgs,
   callProvider,
   canFinalRender,
   checkHardRules,
   createScriptVersion,
   createVersion,
-  eq,
   ensureSceneImages,
+  eq,
+  estimateSceneDuration,
   extractJson,
   loadScript,
   markScriptFailed,
@@ -18,12 +27,19 @@ import {
   newId,
   product,
   productImageIds,
+  RENDER_PRESET_VERSION,
+  RENDER_PRESETS,
+  render,
+  runFfmpeg,
   templateContentFor,
   transitionScript,
   transitionVideo,
   video,
   videoCheck,
   videoVersion,
+  writeConcatList,
+  type RenderPreset,
+  type SceneImageAsset,
   type ScriptWriteInput,
   type TemplateContent,
   type VideoDraftInput,
@@ -91,10 +107,105 @@ function buildRevisePrompt(input: RevisePromptInput): string {
  */
 export function createActivities(deps: WorkerDeps) {
   const { db, providers, storage } = deps;
+  const ffmpegBin = deps.config.FFMPEG_BIN;
 
   function activityLog() {
     const info = Context.current().info;
     return deps.logger.child({ workflowId: info.workflowExecution?.workflowId, activity: info.activityType, attempt: info.attempt });
+  }
+
+  /**
+   * Dựng mp4 từ spec: mỗi cảnh → clip (ảnh + zoompan) rồi ghép bằng concat demuxer (không re-encode).
+   * Chạy lại được (activity retry): asset render dedupe theo sha256, dòng `render` được cập nhật thay vì nhân đôi.
+   */
+  async function renderSpecVideo(params: {
+    workspaceId: string;
+    videoId: string;
+    versionId: string;
+    spec: VideoSpec;
+    images: readonly SceneImageAsset[];
+    preset: RenderPreset;
+    signal?: AbortSignal;
+  }): Promise<{ assetId: string; storageKey: string; durationSec: number }> {
+    const { workspaceId, videoId, versionId, spec, images, preset } = params;
+    const ctx = Context.current();
+    const dir = await mkdtemp(join(tmpdir(), `affilio-${preset.name}-`));
+    try {
+      const clips: string[] = [];
+      let total = 0;
+
+      for (const [index, scene] of spec.scenes.entries()) {
+        const durationSec = estimateSceneDuration(scene);
+        const output = join(dir, `scene-${index + 1}.mp4`);
+        const image = images.find((item) => item.sceneId === scene.id);
+        const args = image?.path
+          ? buildImageSceneArgs({ image: image.path, output, durationSec, motion: scene.visual.motion, preset })
+          : // ai_clip chưa có provider sinh clip → dùng nền màu để video vẫn ra được.
+            buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset });
+
+        await runFfmpeg(args, { bin: ffmpegBin, signal: params.signal });
+        clips.push(output);
+        total += durationSec;
+        ctx.heartbeat({ stage: 'scene', index: index + 1, total: spec.scenes.length });
+      }
+
+      const listPath = join(dir, 'clips.txt');
+      await writeConcatList(listPath, clips);
+      const outputPath = join(dir, `${preset.name}.mp4`);
+      await runFfmpeg(buildConcatArgs({ listPath, output: outputPath }), { bin: ffmpegBin, signal: params.signal });
+
+      const storageKey = `ws/${workspaceId}/renders/${videoId}/${versionId}-${preset.name}.mp4`;
+      const stored = await storage.putFile(storageKey, outputPath);
+
+      const [existing] = await db
+        .select()
+        .from(asset)
+        .where(and(eq(asset.workspaceId, workspaceId), eq(asset.sha256, stored.sha256)));
+      const created =
+        existing ??
+        (
+          await db
+            .insert(asset)
+            .values({
+              id: newId('asset'),
+              workspaceId,
+              kind: 'render',
+              storageKey: stored.key,
+              sha256: stored.sha256,
+              mime: 'video/mp4',
+              productId: spec.product_id,
+              source: 'self',
+              meta: { w: preset.width, h: preset.height, duration: Math.round(total * 100) / 100 },
+            })
+            .returning()
+        )[0];
+      if (!created) throw new Error('không lưu được asset của video render');
+
+      const [current] = await db
+        .select()
+        .from(render)
+        .where(and(eq(render.videoVersionId, versionId), eq(render.kind, preset.name)));
+      if (current) {
+        await db
+          .update(render)
+          .set({ status: 'done', assetId: created.id, presetVersion: RENDER_PRESET_VERSION, error: null, finishedAt: new Date() })
+          .where(eq(render.id, current.id));
+      } else {
+        await db.insert(render).values({
+          id: newId('render'),
+          videoVersionId: versionId,
+          kind: preset.name,
+          status: 'done',
+          assetId: created.id,
+          presetVersion: RENDER_PRESET_VERSION,
+          finishedAt: new Date(),
+        });
+      }
+
+      return { assetId: created.id, storageKey: stored.key, durationSec: total };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   /**
@@ -332,7 +443,8 @@ export function createActivities(deps: WorkerDeps) {
           next: nextScene ? { role: nextScene.role, narration: nextScene.narration } : undefined,
           instruction,
         }),
-        maxTokens: 300,
+        // gpt-oss là model reasoning: để 300 token là hết chỗ cho phần suy luận, content rỗng.
+        maxTokens: 900,
         // Cao hơn chút để phương án mới thật sự khác bản cũ.
         temperature: 0.8,
       };
@@ -363,7 +475,8 @@ export function createActivities(deps: WorkerDeps) {
       const patched = applyScenePatch(
         version.spec,
         { ops: [{ op: 'update', sceneId, changes: { narration: parsed.data.narration } }] },
-        { kind: 'ai', targetSceneIds: [sceneId] },
+        // Người dùng bấm gọi AI cho cảnh này → được phép ghi đè cảnh đã sửa tay.
+        { kind: 'ai', targetSceneIds: [sceneId], allowLocked: true },
       );
       if (!patched.ok) throw new Error(`cảnh AI sửa không hợp lệ: ${patched.errors.join('; ')}`);
 
@@ -389,16 +502,15 @@ export function createActivities(deps: WorkerDeps) {
       return { kind: 'revised', versionId: newVersionId };
     },
 
-    /**
-     * Bộ khung: mới chuyển trạng thái. Render thật bằng FFmpeg (ảnh + zoompan + TTS + mascot,
-     * cache theo sceneHash) làm ở M1 với các helper trong @affilio/core/render — nhớ gọi heartbeat theo tiến độ.
-     */
+    /** Dựng bản preview 540p từ ảnh từng cảnh (ảnh AI sinh/dùng lại trước), rồi về chờ duyệt. */
     async renderPreview({ videoId, versionId }: RenderPreviewInput): Promise<RenderResult> {
       const ctx = Context.current();
-      ctx.heartbeat();
+      ctx.heartbeat({ stage: 'start' });
       const log = activityLog();
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
-      if (!v || v.status !== 'previewing' || v.currentVersionId !== versionId) {
+      // Cho phép render lại từ `pending_review` (version chưa có mp4 hoặc vừa sửa cảnh).
+      const renderable = v?.status === 'previewing' || v?.status === 'pending_review';
+      if (!v || !renderable || v.currentVersionId !== versionId) {
         return { kind: 'skipped', reason: `preview không còn cần (trạng thái ${v?.status ?? 'không còn video'})` };
       }
 
@@ -414,15 +526,25 @@ export function createActivities(deps: WorkerDeps) {
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho cảnh AI');
 
-      // TODO(M1): render preview 540p vào storage, ghi bảng render + asset.
-      await transitionVideo(db, { videoId, from: ['previewing'], to: 'pending_review' });
-      log.info({ versionId }, 'preview xong (stub), chờ duyệt');
+      const rendered = await renderSpecVideo({
+        workspaceId: v.workspaceId,
+        videoId,
+        versionId,
+        spec: version.spec,
+        images: images.images,
+        preset: RENDER_PRESETS.preview,
+        signal: ctx.cancellationSignal,
+      });
+
+      await transitionVideo(db, { videoId, from: [v.status], to: 'pending_review' });
+      log.info({ versionId, assetId: rendered.assetId, storageKey: rendered.storageKey, durationSec: rendered.durationSec }, 'preview xong, chờ duyệt');
       return { kind: 'done' };
     },
 
+    /** Dựng bản cuối 1080p (dùng lại ảnh đã sinh cho preview) rồi chuyển `ready`. */
     async renderFinal({ videoId, versionId }: VideoRenderFinalInput): Promise<RenderResult> {
       const ctx = Context.current();
-      ctx.heartbeat();
+      ctx.heartbeat({ stage: 'start' });
       const log = activityLog();
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
       if (!v) return { kind: 'skipped', reason: 'video không còn tồn tại' };
@@ -447,9 +569,18 @@ export function createActivities(deps: WorkerDeps) {
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho bản cuối');
 
-      // TODO(M1): render bản cuối 1080p, ghi asset kind=render.
+      const rendered = await renderSpecVideo({
+        workspaceId: v.workspaceId,
+        videoId,
+        versionId,
+        spec: version.spec,
+        images: images.images,
+        preset: RENDER_PRESETS.final,
+        signal: ctx.cancellationSignal,
+      });
+
       await transitionVideo(db, { videoId, from: ['rendering'], to: 'ready' });
-      log.info({ versionId }, 'render cuối xong (stub)');
+      log.info({ versionId, assetId: rendered.assetId, storageKey: rendered.storageKey, durationSec: rendered.durationSec }, 'render cuối xong');
       return { kind: 'done' };
     },
 

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   AI_IMAGE_SIZE,
   editScene,
+  ensureSceneImages,
   findTemplate,
   imageKey,
   newId,
@@ -11,11 +12,14 @@ import {
   restoreVideoVersion as restoreVersion,
   SCENE_IMAGE_STATUSES,
   setSceneImage as applySceneImage,
+  setSceneImagePrompt,
   startRenderFinalWorkflow,
+  startPreviewWorkflow,
   updateVideoEdit as applyVideoEdit,
   updateVideoOutputSize as applyOutputSize,
   type Db,
   type OutputSize,
+  type ProviderSet,
   type ReviewDecision,
   type SceneWriteFailure,
   type Storage,
@@ -24,6 +28,7 @@ import {
   type VideoSpec,
 } from '@affilio/core';
 import { findAssetBySha, insertAsset, listAssetMedia, listAssetMediaByCacheKeys } from '#src/repositories/asset.repository.ts';
+import { listVersionRenders } from '#src/repositories/render.repository.ts';
 import {
   findOwnedVersion,
   findVersionBundle,
@@ -43,7 +48,7 @@ import {
 } from '#src/repositories/video.repository.ts';
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
 import { mediaUrl } from '#src/services/product-image.service.ts';
-import { badRequest, conflict, notFound, toPage, type Page } from '#src/shared.ts';
+import { badRequest, conflict, notFound, toPage, tooManyRequests, type Page } from '#src/shared.ts';
 
 /**
  * Tầng nghiệp vụ của video. Nhận tham số đã validate từ controller, phối hợp repository với
@@ -51,10 +56,35 @@ import { badRequest, conflict, notFound, toPage, type Page } from '#src/shared.t
  * vi phạm quy tắc. Không biết gì về HTTP.
  */
 
+export interface VideoRenderOutput {
+  status: string;
+  /** URL media của mp4; null khi chưa render xong. */
+  url: string | null;
+  finishedAt: string | null;
+}
+
 export type VideoDetail = VideoWithProduct & VersionBundle & {
   /** sceneId → URL media của ảnh cảnh đó (spec chỉ lưu asset_id/prompt, không lưu URL). */
   sceneImages: Record<string, string>;
+  /** Bản render của version đang xem để UI phát lại. */
+  renders: { preview: VideoRenderOutput | null; final: VideoRenderOutput | null };
 };
+
+/** Bản render (preview/final) của version hiện tại, kèm URL media để phát. */
+async function versionRenders(
+  db: Db,
+  { videoId, versionId }: { videoId: string; versionId: string },
+): Promise<VideoDetail['renders']> {
+  const rows = await listVersionRenders(db, { videoId, versionId });
+  const toOutput = (row: (typeof rows)[number]): VideoRenderOutput => ({
+    status: row.status,
+    url: row.storageKey ? mediaUrl(row.storageKey) : null,
+    finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+  });
+  const preview = rows.find((row) => row.kind === 'preview');
+  const final = rows.find((row) => row.kind === 'final');
+  return { preview: preview ? toOutput(preview) : null, final: final ? toOutput(final) : null };
+}
 
 export interface ListVideosParams extends VideoListQuery {
   workspaceId: string;
@@ -124,6 +154,9 @@ export async function getVideoDetail(
     ...row,
     ...bundle,
     sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
+    renders: bundle.version
+      ? await versionRenders(db, { videoId: params.videoId, versionId: bundle.version.id })
+      : { preview: null, final: null },
   };
 }
 
@@ -335,6 +368,83 @@ export async function requestVideoSceneRevision(
   const result = await requestSceneRevision(db, temporal, params);
   if (!result.ok) throw sceneWriteError(result.reason, result.message);
   return { workflowId: result.workflowId };
+}
+
+/** Dựng preview cho phiên bản đang chờ duyệt mà chưa có mp4 (video cũ hoặc vừa sửa cảnh). */
+export async function requestVideoPreview(
+  db: Db,
+  temporal: TemporalClient,
+  params: { workspaceId: string; videoId: string; versionId: string },
+): Promise<{ workflowId: string; runId: string | null }> {
+  const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
+  if (!found) throw notFound('Không tìm thấy video');
+  if (found.video.currentVersionId !== params.versionId) {
+    throw conflict('Video đã có phiên bản mới hơn, tải lại để xem');
+  }
+  if (found.video.status !== 'pending_review' && found.video.status !== 'previewing') {
+    throw conflict(`Chỉ dựng preview khi video đang chờ duyệt (hiện ${found.video.status})`);
+  }
+  return startPreviewWorkflow(temporal, {
+    workspaceId: params.workspaceId,
+    videoId: params.videoId,
+    versionId: params.versionId,
+  });
+}
+
+export interface GenerateSceneImageParams {  workspaceId: string;
+  userId: string;
+  videoId: string;
+  sceneId: string;
+  versionId: string;
+  prompt: string;
+}
+
+export interface GeneratedSceneImage {
+  versionId: string;
+  versionNo: number;
+  url: string | null;
+  sceneImages: Record<string, string>;
+}
+
+/**
+ * Đổi prompt ảnh AI của một cảnh rồi sinh ảnh mới ngay (chỉ cảnh đó; ảnh các cảnh khác đã cache).
+ * Kịch bản/lời thoại không đổi — đúng ý "giữ mạch video, chỉ đổi ảnh".
+ */
+export async function generateSceneImage(
+  db: Db,
+  storage: Storage,
+  providers: ProviderSet,
+  params: GenerateSceneImageParams,
+): Promise<GeneratedSceneImage> {
+  const result = await setSceneImagePrompt(db, params);
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+
+  const version = await findVideoVersion(db, {
+    workspaceId: params.workspaceId,
+    videoId: params.videoId,
+    versionId: result.versionId,
+  });
+  if (!version) throw notFound('Không tìm thấy phiên bản video vừa tạo');
+
+  try {
+    await ensureSceneImages(db, storage, providers, {
+      workspaceId: params.workspaceId,
+      spec: version.spec,
+      videoId: params.videoId,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : 'không sinh được ảnh AI';
+    if (detail.includes('hạn mức')) throw tooManyRequests(detail);
+    throw err;
+  }
+
+  const sceneImages = await sceneImageUrls(db, params.workspaceId, version.spec, providers.image.model);
+  return {
+    versionId: result.versionId,
+    versionNo: result.versionNo,
+    url: sceneImages[params.sceneId] ?? null,
+    sceneImages,
+  };
 }
 
 export interface VideoVersionList {

@@ -1,6 +1,7 @@
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import {
   draftWorkflowId,
+  previewWorkflowId,
   renderFinalWorkflowId,
   reviseWorkflowId,
   scriptWriteWorkflowId,
@@ -60,6 +61,10 @@ export function startDraftWorkflow(client: Client, input: VideoDraftInput): Prom
 
 export function startRenderFinalWorkflow(client: Client, input: VideoRenderFinalInput): Promise<StartedWorkflow> {
   return startOnce(client, WORKFLOW_TYPES.renderFinal, renderFinalWorkflowId(input.versionId), input);
+}
+
+export function startPreviewWorkflow(client: Client, input: VideoRenderFinalInput): Promise<StartedWorkflow> {
+  return startOnce(client, WORKFLOW_TYPES.preview, previewWorkflowId(input.versionId), input);
 }
 
 export function startReviseWorkflow(client: Client, input: VideoReviseInput): Promise<StartedWorkflow> {

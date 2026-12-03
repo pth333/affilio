@@ -395,6 +395,88 @@ export async function setSceneImage(db: Db, input: SetSceneImageInput): Promise<
   });
 }
 
+export interface SetSceneImagePromptInput extends SceneGateInput {
+  userId: string;
+  /** Prompt mới cho ảnh AI của cảnh. */
+  prompt: string;
+}
+
+/**
+ * Đổi prompt ảnh AI của một cảnh: tạo version mới, video về chờ duyệt.
+ * Lời thoại và các cảnh khác giữ nguyên; ảnh mới chỉ được sinh ở bước render (ảnh cũ vẫn cache).
+ */
+export async function setSceneImagePrompt(db: Db, input: SetSceneImagePromptInput): Promise<SceneEditResult> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select()
+      .from(video)
+      .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
+      .for('update');
+    if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
+    if (!SCENE_IMAGE_STATUSES.includes(v.status)) {
+      return {
+        ok: false,
+        reason: 'not_reviewable',
+        message: `video đang ở trạng thái ${v.status}, chưa đổi ảnh được`,
+      };
+    }
+    if (v.currentVersionId !== input.versionId) {
+      return { ok: false, reason: 'stale_version', message: 'video đã có phiên bản mới hơn, tải lại để xem' };
+    }
+
+    const [version] = await tx.select().from(videoVersion).where(eq(videoVersion.id, input.versionId));
+    if (!version) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản video' };
+    const scene = version.spec.scenes.find((item) => item.id === input.sceneId);
+    if (!scene) return { ok: false, reason: 'scene_not_found', message: `không có cảnh ${input.sceneId}` };
+    if (scene.visual.type !== 'ai_image') {
+      return { ok: false, reason: 'invalid', message: 'chỉ cảnh ảnh AI mới đổi prompt được' };
+    }
+
+    const patched = applyScenePatch(
+      version.spec,
+      {
+        ops: [
+          {
+            op: 'update',
+            sceneId: input.sceneId,
+            changes: {
+              visual: { type: 'ai_image', prompt: input.prompt, asset_id: null, motion: scene.visual.motion },
+            },
+          },
+        ],
+      },
+      { kind: 'user' },
+    );
+    if (!patched.ok) return { ok: false, reason: 'invalid', message: patched.errors.join('; ') };
+
+    const moved = await transitionVideo(tx, {
+      videoId: v.id,
+      from: [v.status],
+      to: 'pending_review',
+      set: { approvedVersionId: null, failedReason: null, failedStep: null },
+    });
+    if (!moved) return { ok: false, reason: 'not_reviewable', message: 'trạng thái video vừa thay đổi' };
+
+    const created = await createVersion(tx, {
+      videoId: v.id,
+      spec: patched.value,
+      source: 'user_edit',
+      authorUserId: input.userId,
+      parentVersionId: input.versionId,
+      changeSummary: `đổi prompt ảnh cảnh ${input.sceneId}`,
+    });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.scene_image_prompt',
+      targetType: 'video',
+      targetId: v.id,
+      data: { versionId: input.versionId, newVersionId: created.id, sceneId: input.sceneId },
+    });
+    return { ok: true, versionId: created.id, versionNo: created.versionNo };
+  });
+}
+
 export interface UpdateVideoEditInput extends VersionGateInput {
   userId: string;
   /** Lớp chữ/nhạc; mảng rỗng = không chèn. */
@@ -631,9 +713,6 @@ export async function requestSceneRevision(db: Db, temporal: TemporalClient, inp
     const found = await findReviewableScene(tx, input);
     if (!found.ok) return found;
     const { gate } = found;
-    if (gate.scene.lock !== null) {
-      return { ok: false, reason: 'locked', message: `cảnh ${input.sceneId} đã khóa do sửa tay, bỏ khóa trước khi nhờ AI` };
-    }
 
     const moved = await transitionVideo(tx, { videoId: gate.video.id, from: ['pending_review'], to: 'needs_changes' });
     if (!moved) return { ok: false, reason: 'not_reviewable', message: 'trạng thái video vừa thay đổi, tải lại để xem' };

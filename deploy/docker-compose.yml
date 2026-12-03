@@ -18,6 +18,7 @@ x-app-env: &app-env
   NODE_ENV: production
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
   STORAGE_DIR: /data/storage
+  R2_CACHE_DIR: /data/storage
   TEMPORAL_ADDRESS: temporal:7233
   TEMPORAL_NAMESPACE: default
 

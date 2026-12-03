@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@temporalio/client": "^1.26.0",
+    "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "pino": "^10.4.0",
     "postgres": "^4.1.1",

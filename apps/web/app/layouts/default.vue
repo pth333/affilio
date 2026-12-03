@@ -1,5 +1,15 @@
 <script setup lang="ts">
+import { useReviewStore } from '~/stores/review';
+import { useVideoCreateStore } from '~/stores/videoCreate';
+
 const sidebarOpen = ref(false);
+const videoCreate = useVideoCreateStore();
+const reviewStore = useReviewStore();
+
+function handleVideoCreated(count: number): void {
+  videoCreate.markCreated(count);
+  void reviewStore.refreshInbox();
+}
 </script>
 
 <template>
@@ -11,5 +21,7 @@ const sidebarOpen = ref(false);
         <slot />
       </main>
     </div>
+
+    <CreateVideoDialog :open="videoCreate.open" @close="videoCreate.hide" @created="handleVideoCreated" />
   </div>
 </template>

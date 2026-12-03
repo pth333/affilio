@@ -14,6 +14,7 @@ export const TASK_QUEUES = {
 export const WORKFLOW_TYPES = {
   draft: 'videoDraftWorkflow',
   renderFinal: 'videoRenderFinalWorkflow',
+  preview: 'videoPreviewWorkflow',
   revise: 'videoReviseWorkflow',
   scriptWrite: 'scriptWriteWorkflow',
 } as const;
@@ -56,6 +57,11 @@ export function draftWorkflowId(videoId: string): string {
 
 export function renderFinalWorkflowId(versionId: string): string {
   return `video.render_final:${versionId}`;
+}
+
+/** Render preview cho một phiên bản (dùng khi version chưa có mp4 — video cũ, hoặc sau khi sửa cảnh). */
+export function previewWorkflowId(versionId: string): string {
+  return `video.preview:${versionId}`;
 }
 
 /**
