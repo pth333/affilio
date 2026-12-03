@@ -12,7 +12,13 @@ import {
 } from '#src/db/schema.ts';
 import { specHash } from '#src/spec/hash.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
-import type { Scene, VideoSpec } from '#src/spec/schema.ts';
+import {
+  validateSpec,
+  type OutputSize,
+  type Scene,
+  type VideoEdit,
+  type VideoSpec,
+} from '#src/spec/schema.ts';
 import { startReviseWorkflow, type TemporalClient } from '#src/temporal/index.ts';
 
 export type Video = typeof video.$inferSelect;
@@ -33,8 +39,11 @@ export const VIDEO_TRANSITIONS: Record<VideoStatus, readonly VideoStatus[]> = {
   rejected: [],
   needs_changes: ['revising', 'pending_review'],
   revising: ['auto_check', 'failed'],
-  failed: ['queued', 'drafting', 'previewing', 'rendering', 'approved'],
+  failed: ['queued', 'drafting', 'previewing', 'rendering', 'approved', 'pending_review'],
 };
+
+/** Các trạng thái cho phép khôi phục một phiên bản cũ (video chưa/không còn render dở). */
+export const RESTORABLE_VIDEO_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
 
 export function canTransition(from: VideoStatus, to: VideoStatus): boolean {
   return VIDEO_TRANSITIONS[from].includes(to);
@@ -208,23 +217,33 @@ export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOut
 /** Lý do không ghi được cảnh — tầng service API đổi thành mã HTTP tương ứng. */
 export type SceneWriteFailure = 'not_found' | 'not_reviewable' | 'stale_version' | 'scene_not_found' | 'locked' | 'invalid';
 
-export interface SceneGateInput {
+export interface VersionGateInput {
   workspaceId: string;
   videoId: string;
   versionId: string;
+}
+
+export interface SceneGateInput extends VersionGateInput {
   sceneId: string;
 }
 
-interface SceneGate {
+interface VersionGate {
   video: Video;
   version: VideoVersion;
+}
+
+interface SceneGate extends VersionGate {
   scene: Scene;
 }
 
+type VersionGateResult = { ok: true; gate: VersionGate } | { ok: false; reason: SceneWriteFailure; message: string };
 type SceneGateResult = { ok: true; gate: SceneGate } | { ok: false; reason: SceneWriteFailure; message: string };
 
-/** Khóa dòng video rồi kiểm tra: đúng workspace, đang chờ duyệt, đúng phiên bản đang xem, có cảnh. */
-async function findReviewableScene(tx: Tx, input: SceneGateInput): Promise<SceneGateResult> {
+/**
+ * Khóa dòng video rồi kiểm tra: đúng workspace, đang chờ duyệt, đúng phiên bản đang xem.
+ * Dùng chung cho sửa cảnh và đổi lớp chữ/nhạc.
+ */
+async function findReviewableVersion(tx: Tx, input: VersionGateInput): Promise<VersionGateResult> {
   const [v] = await tx
     .select()
     .from(video)
@@ -239,9 +258,16 @@ async function findReviewableScene(tx: Tx, input: SceneGateInput): Promise<Scene
   }
   const [version] = await tx.select().from(videoVersion).where(eq(videoVersion.id, input.versionId));
   if (!version) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản video' };
-  const scene = version.spec.scenes.find((item) => item.id === input.sceneId);
+  return { ok: true, gate: { video: v, version } };
+}
+
+/** Như trên, kèm kiểm tra cảnh có thật trong phiên bản. */
+async function findReviewableScene(tx: Tx, input: SceneGateInput): Promise<SceneGateResult> {
+  const found = await findReviewableVersion(tx, input);
+  if (!found.ok) return found;
+  const scene = found.gate.version.spec.scenes.find((item) => item.id === input.sceneId);
   if (!scene) return { ok: false, reason: 'scene_not_found', message: `không có cảnh ${input.sceneId}` };
-  return { ok: true, gate: { video: v, version, scene } };
+  return { ok: true, gate: { ...found.gate, scene } };
 }
 
 export interface EditSceneInput extends SceneGateInput {
@@ -286,6 +312,303 @@ export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEdi
       data: { versionId: input.versionId, sceneId: input.sceneId, newVersionId: version.id },
     });
     return { ok: true, versionId: version.id, versionNo: version.versionNo };
+  });
+}
+
+export interface SetSceneImageInput extends SceneGateInput {
+  userId: string;
+  /** Asset ảnh đã upload, thuộc cùng workspace. */
+  assetId: string;
+}
+
+/** Gắn ảnh thật vào một cảnh: tạo version mới, video về chờ duyệt (kể cả bản ready/failed). */
+export async function setSceneImage(db: Db, input: SetSceneImageInput): Promise<SceneEditResult> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select()
+      .from(video)
+      .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
+      .for('update');
+    if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
+    if (!SCENE_IMAGE_STATUSES.includes(v.status)) {
+      return {
+        ok: false,
+        reason: 'not_reviewable',
+        message: `video đang ở trạng thái ${v.status}, chưa đổi ảnh được`,
+      };
+    }
+    if (v.currentVersionId !== input.versionId) {
+      return { ok: false, reason: 'stale_version', message: 'video đã có phiên bản mới hơn, tải lại để xem' };
+    }
+
+    const [version] = await tx.select().from(videoVersion).where(eq(videoVersion.id, input.versionId));
+    if (!version) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản video' };
+    const scene = version.spec.scenes.find((item) => item.id === input.sceneId);
+    if (!scene) return { ok: false, reason: 'scene_not_found', message: `không có cảnh ${input.sceneId}` };
+
+    const patched = applyScenePatch(
+      version.spec,
+      {
+        ops: [
+          {
+            op: 'update',
+            sceneId: input.sceneId,
+            changes: {
+              visual: {
+                type: 'image',
+                asset_id: input.assetId,
+                motion: scene.visual.motion,
+              },
+            },
+          },
+        ],
+      },
+      { kind: 'user' },
+    );
+    if (!patched.ok) return { ok: false, reason: 'invalid', message: patched.errors.join('; ') };
+
+    const moved = await transitionVideo(tx, {
+      videoId: v.id,
+      from: [v.status],
+      to: 'pending_review',
+      set: { approvedVersionId: null, failedReason: null, failedStep: null },
+    });
+    if (!moved) return { ok: false, reason: 'not_reviewable', message: 'trạng thái video vừa thay đổi' };
+
+    const created = await createVersion(tx, {
+      videoId: v.id,
+      spec: patched.value,
+      source: 'user_edit',
+      authorUserId: input.userId,
+      parentVersionId: input.versionId,
+      changeSummary: `đổi ảnh cảnh ${input.sceneId}`,
+    });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.scene_image',
+      targetType: 'video',
+      targetId: v.id,
+      data: { versionId: input.versionId, newVersionId: created.id, sceneId: input.sceneId, assetId: input.assetId },
+    });
+    return { ok: true, versionId: created.id, versionNo: created.versionNo };
+  });
+}
+
+export interface UpdateVideoEditInput extends VersionGateInput {
+  userId: string;
+  /** Lớp chữ/nhạc; mảng rỗng = không chèn. */
+  edit: VideoEdit;
+}
+
+export type VideoEditResult = SceneEditResult;
+
+/**
+ * Đổi lớp chữ/nhạc của bản đang chờ duyệt: tạo phiên bản mới, giữ video trong hộp duyệt.
+ * Video chính vẫn dựa trên kịch bản + AI; đây chỉ là các lớp phủ tuỳ chọn.
+ */
+export async function updateVideoEdit(db: Db, input: UpdateVideoEditInput): Promise<VideoEditResult> {
+  return db.transaction(async (tx) => {
+    const found = await findReviewableVersion(tx, input);
+    if (!found.ok) return found;
+    const { gate } = found;
+
+    const nextSpec: VideoSpec = { ...gate.version.spec, edit: input.edit };
+    const validated = validateSpec(nextSpec);
+    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
+
+    const version = await createVersion(tx, {
+      videoId: gate.video.id,
+      spec: validated.value,
+      source: 'user_edit',
+      authorUserId: input.userId,
+      parentVersionId: input.versionId,
+      changeSummary: 'cập nhật lớp chữ/nhạc & kích thước',
+    });
+    // Ở lại hộp duyệt với phiên bản mới; người duyệt quyết định trên bản này.
+    await transitionVideo(tx, { videoId: gate.video.id, from: ['pending_review'], to: 'pending_review' });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.edit',
+      targetType: 'video',
+      targetId: gate.video.id,
+      data: {
+        versionId: input.versionId,
+        newVersionId: version.id,
+        textLayers: input.edit.textLayers.length,
+        audioTracks: input.edit.audioTracks.length,
+      },
+    });
+    return { ok: true, versionId: version.id, versionNo: version.versionNo };
+  });
+}
+
+export type RestoreFailure = 'not_found' | 'not_restorable' | 'invalid' | 'same_version';
+
+export interface RestoreVideoInput {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  /** Phiên bản cũ muốn khôi phục (không cần là bản hiện tại). */
+  versionId: string;
+}
+
+export type RestoreVideoResult =
+  | { ok: true; versionId: string; versionNo: number }
+  | { ok: false; reason: RestoreFailure; message: string };
+
+/**
+ * Khôi phục một phiên bản cũ: tạo version mới từ spec cũ (append-only), đưa video về chờ duyệt.
+ * Không copy check/notes/reviews/approval của bản cũ; người dùng phải duyệt lại trước khi render.
+ */
+export async function restoreVideoVersion(db: Db, input: RestoreVideoInput): Promise<RestoreVideoResult> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select()
+      .from(video)
+      .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
+      .for('update');
+    if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
+    if (!RESTORABLE_VIDEO_STATUSES.includes(v.status)) {
+      return {
+        ok: false,
+        reason: 'not_restorable',
+        message: `video đang ở trạng thái ${v.status}, chưa khôi phục được`,
+      };
+    }
+
+    const [target] = await tx
+      .select()
+      .from(videoVersion)
+      .where(and(eq(videoVersion.id, input.versionId), eq(videoVersion.videoId, v.id)));
+    if (!target) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản cần khôi phục' };
+
+    if (v.currentVersionId) {
+      const [current] = await tx
+        .select({ specHash: videoVersion.specHash })
+        .from(videoVersion)
+        .where(eq(videoVersion.id, v.currentVersionId));
+      if (current?.specHash === target.specHash) {
+        return { ok: false, reason: 'same_version', message: 'video đang ở đúng phiên bản này' };
+      }
+    }
+
+    const validated = validateSpec(target.spec);
+    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
+
+    // Chuyển trạng thái trước khi tạo version; nếu insert lỗi thì transaction rollback cả hai.
+    const moved = await transitionVideo(tx, {
+      videoId: v.id,
+      from: [v.status],
+      to: 'pending_review',
+      set: { approvedVersionId: null, failedReason: null, failedStep: null },
+    });
+    if (!moved) return { ok: false, reason: 'not_restorable', message: 'trạng thái video vừa thay đổi, tải lại để xem' };
+
+    const version = await createVersion(tx, {
+      videoId: v.id,
+      spec: validated.value,
+      source: 'restore',
+      authorUserId: input.userId,
+      parentVersionId: v.currentVersionId,
+      changeSummary: `Khôi phục từ v${target.versionNo}`,
+    });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.restore',
+      targetType: 'video',
+      targetId: v.id,
+      data: {
+        previousVersionId: v.currentVersionId,
+        targetVersionId: target.id,
+        targetVersionNo: target.versionNo,
+        newVersionId: version.id,
+      },
+    });
+    return { ok: true, versionId: version.id, versionNo: version.versionNo };
+  });
+}
+
+/** Các trạng thái cho phép đổi kích thước xuất; ready/failed sẽ quay về chờ duyệt. */
+export const OUTPUT_SIZE_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
+
+/** Các trạng thái cho phép thay ảnh cảnh; ready/failed sẽ quay về chờ duyệt. */
+export const SCENE_IMAGE_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
+
+export interface UpdateOutputSizeInput {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  versionId: string;
+  size: OutputSize;
+}
+
+/**
+ * Đổi kích thước xuất: tạo version mới từ spec hiện tại, đưa video về chờ duyệt.
+ * Video đã ready/failed cũng đổi được nhưng phải duyệt lại trước khi render.
+ */
+export async function updateVideoOutputSize(db: Db, input: UpdateOutputSizeInput): Promise<SceneEditResult> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select()
+      .from(video)
+      .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
+      .for('update');
+    if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
+    if (!OUTPUT_SIZE_STATUSES.includes(v.status)) {
+      return {
+        ok: false,
+        reason: 'not_reviewable',
+        message: `video đang ở trạng thái ${v.status}, chưa đổi kích thước xuất được`,
+      };
+    }
+    if (v.currentVersionId !== input.versionId) {
+      return { ok: false, reason: 'stale_version', message: 'video đã có phiên bản mới hơn, tải lại để xem' };
+    }
+
+    const [version] = await tx.select().from(videoVersion).where(eq(videoVersion.id, input.versionId));
+    if (!version) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản video' };
+
+    const currentEdit = version.spec.edit;
+    const nextSpec: VideoSpec = {
+      ...version.spec,
+      edit: {
+        ...(currentEdit ?? {}),
+        textLayers: currentEdit?.textLayers ?? [],
+        audioTracks: currentEdit?.audioTracks ?? [],
+        outputSize: input.size,
+      },
+    };
+    const validated = validateSpec(nextSpec);
+    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
+
+    const moved = await transitionVideo(tx, {
+      videoId: v.id,
+      from: [v.status],
+      to: 'pending_review',
+      set: { approvedVersionId: null, failedReason: null, failedStep: null },
+    });
+    if (!moved) return { ok: false, reason: 'not_reviewable', message: 'trạng thái video vừa thay đổi, tải lại để xem' };
+
+    const created = await createVersion(tx, {
+      videoId: v.id,
+      spec: validated.value,
+      source: 'user_edit',
+      authorUserId: input.userId,
+      parentVersionId: input.versionId,
+      changeSummary: `đổi kích thước xuất sang ${input.size}`,
+    });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.output_size',
+      targetType: 'video',
+      targetId: v.id,
+      data: { versionId: input.versionId, newVersionId: created.id, size: input.size },
+    });
+    return { ok: true, versionId: created.id, versionNo: created.versionNo };
   });
 }
 

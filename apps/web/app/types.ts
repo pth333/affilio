@@ -46,13 +46,106 @@ export interface Scene {
   visual: { type: 'image' | 'ai_image' | 'ai_clip'; prompt?: string; asset_id: string | null; motion: string };
 }
 
+/** Font hỗ trợ tiếng Việt; key khớp packages/core/src/spec/schema.ts. */
+export const TEXT_FONTS = ['be-vietnam', 'montserrat', 'nunito', 'oswald', 'playfair', 'lora', 'dancing'] as const;
+export type TextFont = (typeof TEXT_FONTS)[number];
+export const TEXT_POSITIONS = ['top', 'center', 'bottom'] as const;
+export type TextPosition = (typeof TEXT_POSITIONS)[number];
+
+export interface TextLayer {
+  id: string;
+  content: string;
+  font: TextFont;
+  /** Cỡ chữ theo px ở canvas 1080×1920. */
+  size: number;
+  color: string;
+  position: TextPosition;
+  background: boolean;
+}
+
+/** Thư viện nhạc nền Phase 1; key khớp packages/core/src/spec/schema.ts. */
+export const MUSIC_TRACK_IDS = [
+  'lofi-sunset',
+  'lofi-rain',
+  'edm-pulse',
+  'edm-night',
+  'cinematic-rise',
+  'cinematic-soft',
+  'acoustic-morning',
+  'acoustic-drive',
+] as const;
+export type MusicTrackId = (typeof MUSIC_TRACK_IDS)[number];
+
+export interface AudioLayer {
+  id: string;
+  track: MusicTrackId;
+  /** 0..1 */
+  volume: number;
+}
+
+/** Kích thước xuất video; khớp packages/core/src/spec/schema.ts. */
+export const OUTPUT_SIZES = ['9:16', '16:9', '1:1', '4:5'] as const;
+export type OutputSize = (typeof OUTPUT_SIZES)[number];
+
+/** Lớp chỉnh sửa; Phase 1 mới có chữ + nhạc, timeline sẽ mở rộng thêm. */
+export interface VideoEdit {
+  textLayers: TextLayer[];
+  audioTracks: AudioLayer[];
+  /** Kích thước xuất; bản cũ có thể chưa có → mặc định 9:16. */
+  outputSize?: OutputSize;
+}
+
+export interface VideoVersionSummary {
+  id: string;
+  versionNo: number;
+  source: string;
+  changeSummary: string | null;
+  createdAt: string;
+}
+
+export interface VideoVersionList {
+  currentVersionId: string | null;
+  versions: VideoVersionSummary[];
+}
+
+export interface VideoVersionDetail {
+  version: {
+    id: string;
+    versionNo: number;
+    source: string;
+    changeSummary: string | null;
+    createdAt: string;
+    spec: { scenes: Scene[]; edit?: VideoEdit | null };
+  };
+  check: VideoDetail['check'];
+  isCurrent: boolean;
+  /** sceneId → URL media để hiển thị ảnh của cảnh. */
+  sceneImages?: Record<string, string>;
+}
+
+export const VERSION_SOURCE_LABEL: Record<string, string> = {
+  ai_draft: 'AI viết',
+  ai_revise: 'AI sửa',
+  user_edit: 'Sửa tay',
+  restore: 'Khôi phục',
+  from_script: 'Từ kịch bản',
+};
+
 export interface VideoDetail {
   video: { id: string; status: VideoStatus; currentVersionId: string | null; failedReason: string | null; failedStep: string | null; updatedAt: string };
   product: Product;
-  version: { id: string; versionNo: number; source: string; spec: { scenes: Scene[] }; createdAt: string } | null;
+  version: {
+    id: string;
+    versionNo: number;
+    source: string;
+    spec: { scenes: Scene[]; edit?: VideoEdit | null };
+    createdAt: string;
+  } | null;
   check: { passed: boolean; rules: { rule: string; passed: boolean; message?: string }[] } | null;
   notes: { id: string; sceneId: string; text: string; status: string; createdAt: string }[];
   reviews: { id: string; decision: ReviewDecision; createdAt: string }[];
+  /** sceneId → URL media (`/api/media/...`) để UI hiển thị ảnh từng cảnh. */
+  sceneImages?: Record<string, string>;
 }
 
 export const STATUS_LABEL: Record<VideoStatus, string> = {

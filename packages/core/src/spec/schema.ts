@@ -17,6 +17,56 @@ export const AI_CLIP_ROLES: readonly SceneRole[] = ['hook', 'intro', 'problem'];
 export const MOTIONS = ['static', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right'] as const;
 export type Motion = (typeof MOTIONS)[number];
 
+/** Font hỗ trợ tiếng Việt; key lưu trong spec, CSS/render ánh xạ riêng. */
+export const TEXT_FONTS = ['be-vietnam', 'montserrat', 'nunito', 'oswald', 'playfair', 'lora', 'dancing'] as const;
+export type TextFont = (typeof TEXT_FONTS)[number];
+export const TEXT_POSITIONS = ['top', 'center', 'bottom'] as const;
+export type TextPosition = (typeof TEXT_POSITIONS)[number];
+
+/** Kích thước xuất video; độ phân giải tương ứng để render. */
+export const OUTPUT_SIZES = ['9:16', '16:9', '1:1', '4:5'] as const;
+export type OutputSize = (typeof OUTPUT_SIZES)[number];
+
+/** Thư viện nhạc nền (Phase 1 dùng preset; upload/track thật sẽ bổ sung sau). */
+export const MUSIC_TRACK_IDS = [
+  'lofi-sunset',
+  'lofi-rain',
+  'edm-pulse',
+  'edm-night',
+  'cinematic-rise',
+  'cinematic-soft',
+  'acoustic-morning',
+  'acoustic-drive',
+] as const;
+export type MusicTrackId = (typeof MUSIC_TRACK_IDS)[number];
+
+export const textLayerSchema = z.object({
+  id: z.string().min(1).max(64),
+  content: z.string().trim().min(1).max(200),
+  font: z.enum(TEXT_FONTS),
+  size: z.number().int().min(12).max(120).default(40),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'màu phải dạng #RRGGBB'),
+  position: z.enum(TEXT_POSITIONS).default('bottom'),
+  background: z.boolean().default(false),
+});
+
+export const audioLayerSchema = z.object({
+  id: z.string().min(1).max(64),
+  track: z.enum(MUSIC_TRACK_IDS),
+  volume: z.number().min(0).max(1).default(0.3),
+});
+
+/** Lớp chỉnh sửa (Phase 1: chữ + nhạc; timeline nhiều track sẽ mở rộng thêm). */
+export const editSchema = z.object({
+  textLayers: z.array(textLayerSchema).max(10).default([]),
+  audioTracks: z.array(audioLayerSchema).max(5).default([]),
+  /** Kích thước xuất; mặc định dọc 9:16. */
+  outputSize: z.enum(OUTPUT_SIZES).default('9:16'),
+});
+export type TextLayer = z.infer<typeof textLayerSchema>;
+export type AudioLayer = z.infer<typeof audioLayerSchema>;
+export type VideoEdit = z.infer<typeof editSchema>;
+
 export const VISUAL_TYPES = ['image', 'ai_image', 'ai_clip'] as const;
 export const SCENE_LOCKS = ['user', 'user_edit'] as const;
 export const MASCOT_ACTIONS = ['enter', 'wave', 'point', 'surprised', 'think', 'happy', 'shake_head', 'idle'] as const;
@@ -69,6 +119,8 @@ export const videoSpecSchema = z
       angle: z.string().optional(),
     }),
     cta: z.object({ enabled: z.boolean() }),
+    /** Lớp chữ/nhạc tuỳ chọn, tách khỏi nội dung kịch bản + AI. */
+    edit: editSchema.optional(),
     music: z.object({ asset_id: z.string().min(1), volume: z.number().min(0).max(1) }).nullable().optional(),
     scenes: z.array(sceneSchema).min(1).max(20),
   })

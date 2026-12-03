@@ -45,19 +45,43 @@ import type {
 
 const REVISE_SYSTEM_PROMPT = [
   'Bạn viết lại đúng MỘT cảnh trong kịch bản video ngắn bán hàng affiliate tiếng Việt.',
-  'Giữ nguyên vai trò cảnh, chỉ sửa lời thoại cho tự nhiên, đúng chỉ dẫn và không cam kết quá đà.',
-  'Trả về DUY NHẤT JSON: {"narration":"..."} — 1 đến 2 câu, tối đa 400 ký tự.',
+  'Cảnh mới phải khớp mạch với cảnh TRƯỚC và cảnh SAU: không lặp ý/câu chữ, câu mở phải nối được với cảnh trước.',
+  'Giữ nguyên vai trò cảnh, độ dài tương đương bản cũ (1–2 câu, tối đa 400 ký tự).',
+  'Không cam kết tuyệt đối, không thêm thông tin sản phẩm ngoài dữ liệu được cung cấp.',
+  'Trả về DUY NHẤT JSON: {"narration":"..."}',
 ].join('\n');
 
 const revisedSceneSchema = z.object({ narration: z.string().trim().min(1).max(400) });
 
-/** Gợi ý cho LLM: sản phẩm, vai trò cảnh, lời thoại hiện tại và chỉ dẫn của người duyệt. */
-function buildRevisePrompt(input: { productName: string; role: string; narration: string; instruction: string | null }): string {
+/** Dữ liệu ghép prompt sửa cảnh: phải đủ ngữ cảnh để cảnh mới khớp các cảnh còn lại. */
+interface RevisePromptInput {
+  productName: string;
+  tone: string;
+  totalScenes: number;
+  /** Vị trí cảnh trong kịch bản (1-based) để AI biết đang ở đầu/giữa/cuối. */
+  sceneIndex: number;
+  role: string;
+  /** Gợi ý nội dung của template cho cảnh này. */
+  brief?: string | undefined;
+  narration: string;
+  prev?: { role: string; narration: string } | undefined;
+  next?: { role: string; narration: string } | undefined;
+  instruction: string | null;
+}
+
+/** Gợi ý cho LLM: sản phẩm, vị trí cảnh, hai cảnh kề, lời thoại hiện tại và chỉ dẫn của người duyệt. */
+function buildRevisePrompt(input: RevisePromptInput): string {
   return [
     `Sản phẩm: ${input.productName}`,
-    `Vai trò cảnh: ${input.role}`,
-    `Lời thoại hiện tại: ${input.narration}`,
-    input.instruction ? `Yêu cầu của người duyệt: ${input.instruction}` : 'Yêu cầu: viết lại tự nhiên và hấp dẫn hơn, giữ nguyên ý.',
+    `Giọng điệu kênh: ${input.tone}`,
+    `Cảnh ${input.sceneIndex}/${input.totalScenes} — vai trò: ${input.role}${input.brief ? ` (định dạng gợi ý: ${input.brief})` : ''}`,
+    input.prev ? `Cảnh trước (${input.prev.role}): "${input.prev.narration}"` : 'Đây là cảnh đầu tiên, không có cảnh trước.',
+    input.next ? `Cảnh sau (${input.next.role}): "${input.next.narration}"` : 'Đây là cảnh cuối, không có cảnh sau.',
+    `Lời thoại hiện tại của cảnh này: "${input.narration}"`,
+    input.instruction
+      ? `Yêu cầu của người duyệt: ${input.instruction}`
+      : 'Yêu cầu: viết một phương án KHÁC cho cảnh này — tự nhiên và hấp dẫn hơn bản hiện tại, giữ nguyên ý chính và vai trò cảnh.',
+    'Ràng buộc: không lặp lại câu chữ hoặc ý của cảnh trước và cảnh sau; phải chuyển ý mượt từ cảnh trước sang cảnh sau.',
   ].join('\n');
 }
 
@@ -289,11 +313,28 @@ export function createActivities(deps: WorkerDeps) {
         if (!moved) return { kind: 'skipped', reason: 'trạng thái video vừa đổi' };
       }
 
+      const sceneIndex = version.spec.scenes.findIndex((item) => item.id === sceneId);
+      const prevScene = sceneIndex > 0 ? version.spec.scenes[sceneIndex - 1] : undefined;
+      const nextScene = sceneIndex >= 0 ? version.spec.scenes[sceneIndex + 1] : undefined;
+      const content = await templateContentFor(db, workspaceId, row.video.templateId);
+
       const request = {
         system: REVISE_SYSTEM_PROMPT,
-        prompt: buildRevisePrompt({ productName: row.product.name, role: scene.role, narration: scene.narration, instruction }),
+        prompt: buildRevisePrompt({
+          productName: row.product.name,
+          tone: content.tone,
+          totalScenes: version.spec.scenes.length,
+          sceneIndex: sceneIndex + 1,
+          role: scene.role,
+          brief: content.scenes[sceneIndex]?.brief,
+          narration: scene.narration,
+          prev: prevScene ? { role: prevScene.role, narration: prevScene.narration } : undefined,
+          next: nextScene ? { role: nextScene.role, narration: nextScene.narration } : undefined,
+          instruction,
+        }),
         maxTokens: 300,
-        temperature: 0.5,
+        // Cao hơn chút để phương án mới thật sự khác bản cũ.
+        temperature: 0.8,
       };
       const llm = providers.llm;
       const outcome = await callProvider(

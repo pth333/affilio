@@ -4,19 +4,30 @@ import {
   createVideoSchema,
   idParamsSchema,
   reviseSceneSchema,
+  restoreVideoSchema,
   reviewVideoSchema,
   sceneParamsSchema,
   updateSceneSchema,
+  uploadSceneImageSchema,
+  updateVideoEditSchema,
+  updateOutputSizeSchema,
+  versionParamsSchema,
   videoListQuerySchema,
 } from '#src/schemas.ts';
 import {
   addSceneNote,
   createDraftVideo,
   editVideoScene,
+  getVersionDetail,
   getVideoDetail,
+  listVersions,
   listVideoPage,
   requestVideoSceneRevision,
+  restoreVideo,
   submitReview,
+  updateOutputSize,
+  updateVideoEdit as saveVideoEdit,
+  uploadSceneImage,
 } from '#src/services/video.service.ts';
 import { validate } from '#src/shared.ts';
 
@@ -35,9 +46,49 @@ export const videoController = {
 
   async detail(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id } = validate(idParamsSchema, req.params);
-    const { db, session } = req.server.deps;
-    const detail = await getVideoDetail(db, { workspaceId: session.workspaceId, videoId: id });
+    const { db, session, providers } = req.server.deps;
+    const detail = await getVideoDetail(db, {
+      workspaceId: session.workspaceId,
+      videoId: id,
+      imageModel: providers.image.model,
+    });
     return reply.status(200).send(detail);
+  },
+
+  /** Lịch sử version để xem/khôi phục. */
+  async versions(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const { db, session } = req.server.deps;
+    const result = await listVersions(db, { workspaceId: session.workspaceId, videoId: id });
+    return reply.status(200).send(result);
+  },
+
+  /** Chi tiết một version cụ thể (spec + kiểm tra). */
+  async versionDetail(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, versionId } = validate(versionParamsSchema, req.params);
+    const { db, session, providers } = req.server.deps;
+    const result = await getVersionDetail(db, {
+      workspaceId: session.workspaceId,
+      videoId: id,
+      versionId,
+      imageModel: providers.image.model,
+    });
+    return reply.status(200).send(result);
+  },
+
+  /** Khôi phục một version cũ thành version mới rồi đưa video về chờ duyệt. */
+  async restore(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const body = validate(restoreVideoSchema, req.body);
+    const { db, session } = req.server.deps;
+    const result = await restoreVideo(db, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      ...body,
+    });
+    req.log.info({ videoId: id, versionId: result.versionId }, 'người dùng khôi phục phiên bản video');
+    return reply.status(200).send(result);
   },
 
   async create(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
@@ -83,6 +134,52 @@ export const videoController = {
     });
     req.log.info({ videoId: id, sceneId, versionId: result.versionId }, 'người dùng sửa cảnh');
     return reply.status(200).send(result);
+  },
+
+  /** Đổi lớp chữ/nhạc tuỳ chọn của bản đang chờ duyệt. */
+  async updateEdit(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const body = validate(updateVideoEditSchema, req.body);
+    const { db, session } = req.server.deps;
+    const result = await saveVideoEdit(db, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      ...body,
+    });
+    req.log.info({ videoId: id, versionId: result.versionId }, 'người dùng đổi lớp chữ/nhạc');
+    return reply.status(200).send(result);
+  },
+
+  /** Đổi kích thước xuất; ready/failed quay về chờ duyệt. */
+  async updateOutputSize(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const body = validate(updateOutputSizeSchema, req.body);
+    const { db, session } = req.server.deps;
+    const result = await updateOutputSize(db, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      ...body,
+    });
+    req.log.info({ videoId: id, versionId: result.versionId, size: body.size }, 'người dùng đổi kích thước xuất');
+    return reply.status(200).send(result);
+  },
+
+  /** Upload ảnh thật cho một cảnh trong video đang chờ duyệt. */
+  async uploadSceneImage(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const body = validate(uploadSceneImageSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await uploadSceneImage(db, storage, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      sceneId,
+      ...body,
+    });
+    req.log.info({ videoId: id, sceneId, assetId: result.assetId }, 'người dùng upload ảnh cảnh');
+    return reply.status(201).send(result);
   },
 
   /** Nhờ AI viết lại một cảnh; workflow trên worker xử lý rồi đưa video về hộp duyệt. */

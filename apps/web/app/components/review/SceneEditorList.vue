@@ -4,7 +4,14 @@ import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
 import type { Scene } from '~/types';
 
-const props = defineProps<{ versionId: string; scenes: Scene[]; canReview: boolean; busy: boolean }>();
+const props = defineProps<{
+  versionId: string;
+  scenes: Scene[];
+  canReview: boolean;
+  busy: boolean;
+  /** sceneId → URL media để hiện ảnh của cảnh. */
+  sceneImages?: Record<string, string>;
+}>();
 
 const store = useReviewStore();
 const { savingSceneId, revisingSceneId } = storeToRefs(store);
@@ -14,6 +21,11 @@ const reviseInstruction = ref<Record<string, string>>({});
 const openRevise = ref<Record<string, boolean>>({});
 
 const items = computed(() => buildSceneTimeline(props.scenes));
+
+/** Ảnh của cảnh (ảnh sản phẩm thật hoặc ảnh AI đã sinh), null nếu chưa có. */
+function sceneImage(scene: Scene): string | null {
+  return props.sceneImages?.[scene.id] ?? null;
+}
 
 /** Nạp lại bản nháp khi sang phiên bản mới; cùng phiên bản thì giữ nguyên chữ người dùng đang gõ. */
 function resetDrafts(): void {
@@ -61,13 +73,22 @@ async function revise(scene: Scene): Promise<void> {
         </span>
       </div>
 
-      <textarea
-        v-model="narrationDraft[item.scene.id]"
-        rows="2"
-        maxlength="400"
-        class="field h-auto w-full py-2 leading-snug"
-        :disabled="!canReview || busy"
-      />
+      <div class="flex gap-3">
+        <img
+          v-if="sceneImage(item.scene)"
+          :src="sceneImage(item.scene) ?? ''"
+          :alt="`Ảnh cảnh ${item.index + 1}`"
+          class="size-16 shrink-0 rounded-lg border border-line object-cover"
+          loading="lazy"
+        />
+        <textarea
+          v-model="narrationDraft[item.scene.id]"
+          rows="2"
+          maxlength="400"
+          class="field h-auto min-w-0 flex-1 py-2 leading-snug"
+          :disabled="!canReview || busy"
+        />
+      </div>
 
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <button class="btn btn-sm btn-primary" :disabled="!canReview || busy || !isDirty(item.scene)" @click="save(item.scene)">

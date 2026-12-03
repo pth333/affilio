@@ -27,7 +27,7 @@ export default defineNuxtConfig({
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
         {
           rel: 'stylesheet',
-          href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap',
+          href: 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400..700&family=Dancing+Script:wght@400..700&family=Inter:wght@400..800&family=Lora:wght@400..700&family=Montserrat:wght@400..700&family=Nunito:wght@400..700&family=Oswald:wght@400..700&family=Playfair+Display:wght@400..700&display=swap',
         },
       ],
     },

@@ -3,7 +3,8 @@
 // Trang chỉ điều phối; state dùng chung nằm ở stores/review.ts, giao diện tách thành các component review/*.
 import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
-import { STATUS_LABEL, type ReviewDecision } from '~/types';
+import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
+import { EMPTY_EDIT, OUTPUT_SIZE_LABEL } from '~/utils/editor';
 
 definePageMeta({ title: 'Hộp thư duyệt' });
 
@@ -17,17 +18,34 @@ const {
   failedCount,
   renderingVideos,
   renderingCount,
-  inboxCount,
+  otherVideos,
+  otherCount,
+  totalCount,
   detail,
   selectedId,
+  selectedForApproval,
+  bulkApproving,
+  selectedForApprovalCount,
+  allSelectableSelected,
   loadingInbox,
   loadingDetail,
   busy,
   canReview,
   canApprove,
+  canChangeOutputSize,
+  canUploadSceneImage,
+  uploadingSceneId,
   status,
   scenes,
 } = storeToRefs(store);
+
+const showVersions = ref(false);
+/** Bộ lọc mục "Trạng thái khác" lấy từ URL (?otherStatus=...) để mở lại link là giữ đúng bộ lọc. */
+const otherStatus = ref<VideoStatus | ''>(parseVideoStatusQuery(route.query.otherStatus));
+/** Tỉ lệ đang xem; đổi select sẽ cập nhật ngay, lưu khi bấm Lưu chỉnh sửa. */
+const previewSize = ref<OutputSize>('9:16');
+/** Cảnh đang xem trên preview; bấm timeline chỉ đổi cảnh, không nhảy tới editor. */
+const activeSceneId = ref('');
 
 const statusLabel = computed(() => (status.value ? STATUS_LABEL[status.value] : ''));
 const productName = computed(() => detail.value?.product.name ?? '');
@@ -51,27 +69,53 @@ function selectVideo(id: string): void {
   void router.replace({ query });
 }
 
-function focusScene(sceneId: string): void {
-  document.getElementById(`scene-${sceneId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+/** Đổi bộ lọc chỉ ghi lên URL; watcher `route.query.otherStatus` bên dưới là nơi áp lại bộ lọc. */
+function selectOtherStatus(value: VideoStatus | ''): void {
+  const query = { ...route.query };
+  if (value) query.otherStatus = value;
+  else delete query.otherStatus;
+  void router.replace({ query });
+}
+
+function selectScene(sceneId: string): void {
+  activeSceneId.value = sceneId;
+}
+
+async function uploadSceneImage(sceneId: string, file: File): Promise<void> {
+  activeSceneId.value = sceneId;
+  await store.uploadSceneImage(sceneId, file);
 }
 
 async function decide(decision: ReviewDecision): Promise<void> {
   await store.submitDecision(decision);
 }
 
+/** Đổi tỉ lệ khung: preview đổi ngay, lưu version mới để render dùng đúng kích thước. */
+async function changePreviewSize(event: Event): Promise<void> {
+  const next = (event.target as HTMLSelectElement).value as OutputSize;
+  if (next === previewSize.value || !canChangeOutputSize.value || busy.value) return;
+  const previous = previewSize.value;
+  previewSize.value = next;
+  const saved = await store.saveOutputSize(next);
+  if (!saved) previewSize.value = previous;
+}
+
 /** Tự làm mới danh sách + chi tiết để bắt video vừa xử lý xong quay lại hộp thư. */
 function pollInbox(): void {
   if (document.hidden) return;
   void store.refreshInbox();
-  if (store.selectedId) void store.loadDetail(store.selectedId);
+  if (store.selectedId) {
+    void store.loadDetail(store.selectedId);
+    void store.loadVersions(store.selectedId);
+  }
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(async () => {
   await store.refreshInbox();
   const hasQuery = typeof route.query.video === 'string' && route.query.video.length > 0;
-  // Ưu tiên video chờ duyệt; chỉ còn video lỗi/đang render thì mở video đầu tiên trong các nhóm đó.
-  const first = store.pendingVideos[0] ?? store.failedVideos[0] ?? store.renderingVideos[0];
+  // Ưu tiên video chờ duyệt; chỉ còn video lỗi/đang render/trạng thái khác thì mở video đầu tiên.
+  const first = store.pendingVideos[0] ?? store.failedVideos[0] ?? store.renderingVideos[0] ?? store.otherVideos[0];
   if (!hasQuery && first) selectVideo(first.id);
   timer = setInterval(pollInbox, 6000);
 });
@@ -89,32 +133,65 @@ watch(
   },
   { immediate: true },
 );
+
+// URL cũng là nguồn của bộ lọc "Trạng thái khác": back/forward hoặc link ngoài đổi query thì áp lại.
+watch(
+  () => route.query.otherStatus,
+  (value) => {
+    otherStatus.value = parseVideoStatusQuery(value);
+  },
+);
+
+// Đổi video/version thì lấy đúng tỉ lệ đã lưu; khi đang chỉnh thì giữ preview tức thì.
+watch(
+  () => detail.value?.version?.id,
+  () => {
+    previewSize.value = detail.value?.version?.spec.edit?.outputSize ?? '9:16';
+    if (!scenes.value.some((scene) => scene.id === activeSceneId.value)) {
+      activeSceneId.value = scenes.value[0]?.id ?? '';
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <PageHeader
     title="Hộp thư duyệt"
-    :description="`${pendingCount} chờ duyệt${failedCount ? ` · ${failedCount} lỗi cần duyệt lại` : ''}${renderingCount ? ` · ${renderingCount} đang render` : ''}. Video chỉ rời hộp thư khi render xong.`"
+    :description="`${pendingCount} chờ duyệt${failedCount ? ` · ${failedCount} lỗi cần duyệt lại` : ''}${renderingCount ? ` · ${renderingCount} đang render` : ''}${otherCount ? ` · ${otherCount} video khác` : ''}. Tất cả video đều xem lại được tại đây.`"
   >
     <template #actions>
       <button class="btn" :disabled="loadingInbox" @click="store.refreshInbox()">
         <AppIcon name="rotate-ccw" :size="16" :class="loadingInbox ? 'animate-spin' : ''" /> Làm mới
       </button>
+      <button class="btn" :disabled="!selectedId" @click="showVersions = true">
+        <AppIcon name="history" :size="16" /> Phiên bản
+      </button>
       <NuxtLink to="/videos" class="btn"><AppIcon name="film" :size="16" /> Danh sách video</NuxtLink>
     </template>
   </PageHeader>
 
-  <ReviewEmptyState v-if="!selectedId && !detail" />
+  <ReviewEmptyState v-if="!selectedId && !detail && totalCount === 0" />
 
   <div v-else class="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)_360px]">
     <ReviewInboxList
       :videos="pendingVideos"
       :failed-videos="failedVideos"
       :rendering-videos="renderingVideos"
+      :other-videos="otherVideos"
+      :other-status="otherStatus"
       :selected-id="selectedId"
-      :count="inboxCount"
+      :count="totalCount"
       :loading="loadingInbox"
+      :selected-ids="selectedForApproval"
+      :all-selected="allSelectableSelected"
+      :selected-count="selectedForApprovalCount"
+      :bulk-busy="bulkApproving"
       @select="selectVideo"
+      @toggle="store.toggleForApproval"
+      @toggle-all="store.toggleAllForApproval"
+      @approve-selected="store.approveSelected"
+      @other-status-change="selectOtherStatus"
     />
 
     <section v-if="detail" class="card p-5">
@@ -127,20 +204,19 @@ watch(
 
       <p
         v-if="status === 'approved' || status === 'rendering'"
-        class="mb-4 flex items-center gap-2 rounded-lg bg-primary-soft px-4 py-3 text-[0.9rem] text-primary-strong"
+        class="mb-4 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-[0.9rem] text-primary-strong"
       >
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Video đã duyệt — đang render bản cuối. Video sẽ rời hộp thư và chuyển sang mục Video khi render xong — trang
+        Video đã duyệt - đang render bản cuối. Video sẽ rời hộp thư và chuyển sang mục Video khi render xong - trang
         tự cập nhật.
       </p>
-      <p
+      <div
         v-else-if="status === 'ready' || status === 'published'"
-        class="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-ok-soft px-4 py-3 text-[0.9rem] text-ok"
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-ok/20 bg-ok-soft/60 px-4 py-3 text-[0.9rem] text-ok"
       >
-        <AppIcon name="circle-check" :size="16" />
-        Video đã render xong và đã chuyển sang mục Video.
-        <NuxtLink to="/videos" class="btn btn-sm ml-auto">Mở mục Video</NuxtLink>
-      </p>
+        <AppIcon name="circle-check" :size="16" class="shrink-0" />
+        <p class="min-w-0 flex-1">Video đã render xong - bạn có thể xem lại tại đây hoặc mở mục Video.</p>
+      </div>
       <p v-else-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
         Worker đang xử lý ({{ statusLabel }}). Video sẽ tự quay lại hộp thư khi xong — trang tự cập nhật.
@@ -156,28 +232,81 @@ watch(
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
       </p>
 
-      <ReviewVideoPreview :product-name="productName" :scenes="scenes" />
-      <SceneTimeline class="mt-5" :scenes="scenes" @focus="focusScene" />
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-hover/20 px-3 py-2">
+        <div class="flex items-center gap-2">
+          <AppIcon name="layout-grid" :size="15" class="text-muted" />
+          <span class="text-[0.82rem] font-medium">Khung hình</span>
+          <select
+            :value="previewSize"
+            class="field h-8 w-auto py-0 text-[0.82rem]"
+            :disabled="!canChangeOutputSize || busy"
+            @change="changePreviewSize"
+          >
+            <option v-for="sizeOption in OUTPUT_SIZES" :key="sizeOption" :value="sizeOption">
+              {{ OUTPUT_SIZE_LABEL[sizeOption] }}
+            </option>
+          </select>
+        </div>
+        <span class="text-[0.78rem] text-muted">
+          {{
+            canChangeOutputSize
+              ? 'Đổi tỉ lệ để thay đổi vùng xem trước'
+              : 'Chỉ đổi được khi video chờ duyệt, cần sửa, sẵn sàng hoặc lỗi'
+          }}
+        </span>
+      </div>
+      <ReviewVideoPreview
+        :product-name="productName"
+        :scenes="scenes"
+        :scene-images="detail.sceneImages ?? {}"
+        :output-size="previewSize"
+        :active-scene-id="activeSceneId"
+      >
+        <template #timeline>
+          <SceneTimeline
+            :scenes="scenes"
+            :scene-images="detail.sceneImages ?? {}"
+            :active-scene-id="activeSceneId"
+            :can-upload="canUploadSceneImage"
+            :uploading-scene-id="uploadingSceneId"
+            @select="selectScene"
+            @upload="uploadSceneImage"
+          />
+        </template>
+      </ReviewVideoPreview>
 
       <SceneEditorList
         :version-id="detail.version?.id ?? ''"
         :scenes="scenes"
         :can-review="canReview"
         :busy="busy"
+        :scene-images="detail.sceneImages ?? {}"
       />
     </section>
 
     <aside v-if="detail" class="flex flex-col gap-5">
-      <ReviewCheckPanel :check="detail.check" :notes="detail.notes" :reviews="detail.reviews" />
-      <ReviewDecisionPanel
-        :can-approve="canApprove"
-        :can-reject="canReview"
+      <ReviewOverlayPanel
+        v-if="detail.version"
+        :version-id="detail.version.id"
+        :edit="detail.version.spec.edit ?? EMPTY_EDIT"
+        :default-text="scenes[0]?.narration ?? ''"
+        :can-review="canReview"
         :busy="busy"
-        :retrying="status === 'failed'"
-        :rendering="status === 'approved' || status === 'rendering'"
-        @approve="decide('approve')"
-        @reject="decide('reject')"
       />
+      <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
+      <!-- Giữ đúng vị trí cuối cột; chỉ thêm sticky đáy trên desktop. -->
+      <div class="xl:sticky xl:bottom-0 xl:z-10 xl:-mx-2 xl:border-t xl:border-line/60 xl:bg-bg/95 xl:px-2 xl:pt-3 xl:pb-4 xl:backdrop-blur-sm">
+        <ReviewDecisionPanel
+          class="shadow-sm"
+          :can-approve="canApprove"
+          :can-reject="canReview"
+          :busy="busy"
+          :retrying="status === 'failed'"
+          :rendering="status === 'approved' || status === 'rendering'"
+          @approve="decide('approve')"
+          @reject="decide('reject')"
+        />
+      </div>
     </aside>
 
     <p v-if="!detail && selectedId" class="card p-5 text-muted">
@@ -185,4 +314,6 @@ watch(
       {{ loadingDetail ? 'Đang tải video…' : 'Không tải được video này. Thử làm mới hoặc chọn video khác.' }}
     </p>
   </div>
+
+  <ReviewVersionHistory :open="showVersions" @close="showVersions = false" />
 </template>

@@ -31,6 +31,20 @@ export interface SceneImagesResult {
 
 type AssetRow = typeof asset.$inferSelect;
 
+/** Nhận dạng ảnh theo magic bytes: flux-1 trả PNG, dòng flux-2 trả JPEG. */
+function detectImageFormat(bytes: Buffer): { ext: string; mime: string } {
+  if (bytes.length > 3 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { ext: "png", mime: "image/png" };
+  }
+  if (bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+  if (bytes.length > 11 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") {
+    return { ext: "webp", mime: "image/webp" };
+  }
+  return { ext: "png", mime: "image/png" };
+}
+
 async function findAssetBy(db: Db, where: SQL | undefined): Promise<AssetRow | undefined> {
   const [row] = await db.select().from(asset).where(where);
   return row;
@@ -100,7 +114,8 @@ export async function ensureSceneImages(
 
     const bytes = outcome.value;
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const storageKey = `ws/${workspaceId}/ai-images/${cacheKey}.png`;
+    const format = detectImageFormat(bytes);
+    const storageKey = `ws/${workspaceId}/ai-images/${cacheKey}.${format.ext}`;
     await storage.put(storageKey, bytes);
 
     const [inserted] = await db
@@ -111,7 +126,7 @@ export async function ensureSceneImages(
         kind: 'ai_image',
         storageKey,
         sha256,
-        mime: 'image/png',
+        mime: format.mime,
         productId: spec.product_id,
         source: 'ai',
         prompt,

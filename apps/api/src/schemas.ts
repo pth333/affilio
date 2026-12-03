@@ -1,4 +1,4 @@
-import { REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES } from '@affilio/core';
+import { OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
 import { z } from 'zod';
 
 /**
@@ -15,6 +15,9 @@ export const idParamsSchema = z.object({ id: idSchema });
 
 /** Tham số đường dẫn của một cảnh trong video. */
 export const sceneParamsSchema = z.object({ id: idSchema, sceneId: idSchema });
+
+/** Tham số đường dẫn của một version trong video. */
+export const versionParamsSchema = z.object({ id: idSchema, versionId: idSchema });
 
 /** Phân trang theo con trỏ, dùng chung cho các endpoint danh sách. */
 export const pageQuerySchema = z.object({
@@ -127,6 +130,34 @@ export const updateSceneSchema = z.object({
   narration: z.string().trim().min(1).max(400),
 });
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
+
+/** Upload ảnh thật cho một cảnh trong video đang chờ duyệt. */
+export const uploadSceneImageSchema = z.object({
+  versionId: idSchema,
+  dataUrl: z
+    .string()
+    .max(8_000_000, 'Ảnh tối đa 5 MB')
+    .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Ảnh phải là data URL base64 (png, jpeg hoặc webp)'),
+});
+export type UploadSceneImageInput = z.infer<typeof uploadSceneImageSchema>;
+
+/** Lớp chữ/nhạc tuỳ chọn; mảng rỗng = không chèn. */
+export const updateVideoEditSchema = z.object({
+  versionId: idSchema,
+  edit: editSchema,
+});
+export type UpdateVideoEditInput = z.infer<typeof updateVideoEditSchema>;
+
+/** Đổi kích thước xuất; ready/failed sẽ quay về chờ duyệt. */
+export const updateOutputSizeSchema = z.object({
+  versionId: idSchema,
+  size: z.enum(OUTPUT_SIZES),
+});
+export type UpdateOutputSizeInput = z.infer<typeof updateOutputSizeSchema>;
+
+/** Khôi phục một phiên bản cũ thành version mới. */
+export const restoreVideoSchema = z.object({ versionId: idSchema });
+export type RestoreVideoInput = z.infer<typeof restoreVideoSchema>;
 
 /** Nhờ AI viết lại một cảnh, kèm chỉ dẫn tuỳ chọn. */
 export const reviseSceneSchema = z.object({

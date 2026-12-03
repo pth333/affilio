@@ -101,8 +101,53 @@ export async function findVersionBundle(db: Executor, versionId: string): Promis
   return { version: version ?? null, check: check ?? null, notes, reviews };
 }
 
-export interface OwnedVersion {
+export interface VideoVersionSummary {
   id: string;
+  versionNo: number;
+  source: string;
+  changeSummary: string | null;
+  createdAt: Date;
+}
+
+/** Lịch sử version của một video, mới nhất trước; chỉ trong workspace hiện tại. */
+export async function listVideoVersions(
+  db: Executor,
+  { workspaceId, videoId }: { workspaceId: string; videoId: string },
+): Promise<VideoVersionSummary[]> {
+  return db
+    .select({
+      id: videoVersion.id,
+      versionNo: videoVersion.versionNo,
+      source: videoVersion.source,
+      changeSummary: videoVersion.changeSummary,
+      createdAt: videoVersion.createdAt,
+    })
+    .from(videoVersion)
+    .innerJoin(video, eq(video.id, videoVersion.videoId))
+    .where(and(eq(videoVersion.videoId, videoId), eq(video.workspaceId, workspaceId)))
+    .orderBy(desc(videoVersion.versionNo));
+}
+
+/** Một version cụ thể của video, kèm kiểm tra workspace qua bảng video. */
+export async function findVideoVersion(
+  db: Executor,
+  { workspaceId, videoId, versionId }: { workspaceId: string; videoId: string; versionId: string },
+): Promise<VideoVersion | undefined> {
+  const [row] = await db
+    .select({ version: videoVersion })
+    .from(videoVersion)
+    .innerJoin(video, eq(video.id, videoVersion.videoId))
+    .where(
+      and(
+        eq(videoVersion.id, versionId),
+        eq(videoVersion.videoId, videoId),
+        eq(video.workspaceId, workspaceId),
+      ),
+    );
+  return row?.version;
+}
+
+export interface OwnedVersion {  id: string;
   spec: VideoSpec;
 }
 

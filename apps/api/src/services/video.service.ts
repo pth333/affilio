@@ -1,28 +1,48 @@
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  AI_IMAGE_SIZE,
   editScene,
   findTemplate,
+  imageKey,
+  newId,
   requestDraft,
   requestSceneRevision,
   reviewVideo,
+  restoreVideoVersion as restoreVersion,
+  SCENE_IMAGE_STATUSES,
+  setSceneImage as applySceneImage,
   startRenderFinalWorkflow,
+  updateVideoEdit as applyVideoEdit,
+  updateVideoOutputSize as applyOutputSize,
   type Db,
+  type OutputSize,
   type ReviewDecision,
   type SceneWriteFailure,
+  type Storage,
   type TemporalClient,
+  type VideoEdit,
+  type VideoSpec,
 } from '@affilio/core';
+import { findAssetBySha, insertAsset, listAssetMedia, listAssetMediaByCacheKeys } from '#src/repositories/asset.repository.ts';
 import {
   findOwnedVersion,
   findVersionBundle,
+  findVideoVersion,
   findVideoWithProduct,
   insertReviewNote,
+  listVideoVersions,
   listVideos,
   type ReviewNote,
   type VersionBundle,
   type Video,
+  type VideoCheck,
   type VideoListItem,
+  type VideoVersion,
+  type VideoVersionSummary,
   type VideoWithProduct,
 } from '#src/repositories/video.repository.ts';
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
+import { mediaUrl } from '#src/services/product-image.service.ts';
 import { badRequest, conflict, notFound, toPage, type Page } from '#src/shared.ts';
 
 /**
@@ -31,7 +51,10 @@ import { badRequest, conflict, notFound, toPage, type Page } from '#src/shared.t
  * vi phạm quy tắc. Không biết gì về HTTP.
  */
 
-export type VideoDetail = VideoWithProduct & VersionBundle;
+export type VideoDetail = VideoWithProduct & VersionBundle & {
+  /** sceneId → URL media của ảnh cảnh đó (spec chỉ lưu asset_id/prompt, không lưu URL). */
+  sceneImages: Record<string, string>;
+};
 
 export interface ListVideosParams extends VideoListQuery {
   workspaceId: string;
@@ -43,16 +66,65 @@ export async function listVideoPage(db: Db, params: ListVideosParams): Promise<P
   return toPage(rows, limit);
 }
 
+/**
+ * URL ảnh cho từng cảnh:
+ * - cảnh `image` (ảnh thật): tra theo `visual.asset_id`
+ * - cảnh `ai_image`: spec chỉ có `prompt` (không ghi asset vào version vì append-only) nên tra
+ *   `asset.cacheKey` = `imageKey(prompt, model, kích thước)` — đúng khoá mà worker dùng khi sinh ảnh.
+ */
+async function sceneImageUrls(
+  db: Db,
+  workspaceId: string,
+  spec: VideoSpec | undefined,
+  imageModel: string,
+): Promise<Record<string, string>> {
+  const scenes = spec?.scenes ?? [];
+  if (scenes.length === 0) return {};
+
+  const assetIds = [...new Set(scenes.map((scene) => scene.visual.asset_id).filter((id): id is string => Boolean(id)))];
+  const cacheKeys = [
+    ...new Set(
+      scenes
+        .filter((scene) => scene.visual.type === 'ai_image' && scene.visual.prompt)
+        .map((scene) => imageKey({ model: imageModel, prompt: scene.visual.prompt ?? '', ...AI_IMAGE_SIZE })),
+    ),
+  ];
+
+  const [byId, byCacheKey] = await Promise.all([
+    listAssetMedia(db, { workspaceId, assetIds }),
+    listAssetMediaByCacheKeys(db, { workspaceId, cacheKeys }),
+  ]);
+  const idUrls = new Map(byId.map((item) => [item.id, `/api/media/${item.storageKey}`]));
+  const keyUrls = new Map(byCacheKey.map((item) => [item.cacheKey, `/api/media/${item.storageKey}`]));
+
+  const result: Record<string, string> = {};
+  for (const scene of scenes) {
+    const url = scene.visual.asset_id
+      ? idUrls.get(scene.visual.asset_id)
+      : scene.visual.type === 'ai_image' && scene.visual.prompt
+        ? keyUrls.get(imageKey({ model: imageModel, prompt: scene.visual.prompt, ...AI_IMAGE_SIZE }))
+        : undefined;
+    if (url) result[scene.id] = url;
+  }
+  return result;
+}
+
 export async function getVideoDetail(
   db: Db,
-  params: { workspaceId: string; videoId: string },
+  params: { workspaceId: string; videoId: string; imageModel: string },
 ): Promise<VideoDetail> {
   const row = await findVideoWithProduct(db, params);
   if (!row) throw notFound('Không tìm thấy video');
 
   const versionId = row.video.currentVersionId;
-  if (!versionId) return { ...row, version: null, check: null, notes: [], reviews: [] };
-  return { ...row, ...(await findVersionBundle(db, versionId)) };
+  const bundle: VersionBundle = versionId
+    ? await findVersionBundle(db, versionId)
+    : { version: null, check: null, notes: [], reviews: [] };
+  return {
+    ...row,
+    ...bundle,
+    sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
+  };
 }
 
 export interface DraftCreated {
@@ -118,6 +190,133 @@ export async function editVideoScene(db: Db, params: EditVideoSceneParams): Prom
   return { versionId: result.versionId, versionNo: result.versionNo };
 }
 
+export interface UpdateVideoEditParams {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  versionId: string;
+  edit: VideoEdit;
+}
+
+/** Đổi lớp chữ/nhạc tuỳ chọn; tạo phiên bản mới và giữ video trong hộp duyệt. */
+export async function updateVideoEdit(db: Db, params: UpdateVideoEditParams): Promise<{ versionId: string; versionNo: number }> {
+  const result = await applyVideoEdit(db, params);
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return { versionId: result.versionId, versionNo: result.versionNo };
+}
+
+export interface UpdateOutputSizeParams {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  versionId: string;
+  size: OutputSize;
+}
+
+/** Đổi kích thước xuất; video ready/failed quay về chờ duyệt. */
+export async function updateOutputSize(db: Db, params: UpdateOutputSizeParams): Promise<{ versionId: string; versionNo: number }> {
+  const result = await applyOutputSize(db, params);
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return { versionId: result.versionId, versionNo: result.versionNo };
+}
+
+const SCENE_IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
+const SCENE_IMAGE_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+const SCENE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+export interface UploadSceneImageParams {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  sceneId: string;
+  versionId: string;
+  dataUrl: string;
+}
+
+export interface UploadedSceneImage {
+  assetId: string;
+  url: string;
+  versionId: string;
+  versionNo: number;
+}
+
+/** Upload ảnh thật cho một cảnh; gắn asset vào spec bằng version mới. */
+export async function uploadSceneImage(
+  db: Db,
+  storage: Storage,
+  params: UploadSceneImageParams,
+): Promise<UploadedSceneImage> {
+  const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
+  if (!found) throw notFound('Không tìm thấy video');
+  if (!SCENE_IMAGE_STATUSES.includes(found.video.status)) {
+    throw conflict('Chỉ đổi ảnh được khi video chờ duyệt, cần sửa, sẵn sàng hoặc lỗi');
+  }
+
+  const version = await findOwnedVersion(db, {
+    workspaceId: params.workspaceId,
+    videoId: params.videoId,
+    versionId: params.versionId,
+  });
+  if (!version) throw notFound('Không tìm thấy phiên bản video');
+  if (!version.spec.scenes.some((scene) => scene.id === params.sceneId)) throw badRequest(`Không có cảnh ${params.sceneId}`);
+
+  const match = SCENE_IMAGE_DATA_URL.exec(params.dataUrl);
+  const mime = match?.[1];
+  const base64 = match?.[2];
+  if (!mime || !base64) throw badRequest('Ảnh phải là data URL base64 (png, jpeg hoặc webp)');
+  const ext = SCENE_IMAGE_EXT[mime];
+  if (!ext) throw badRequest(`Định dạng ảnh chưa hỗ trợ: ${mime}`);
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.byteLength === 0) throw badRequest('Ảnh rỗng');
+  if (bytes.byteLength > SCENE_IMAGE_MAX_BYTES) throw badRequest('Ảnh tối đa 5 MB');
+
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let asset = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+  if (!asset) {
+    const assetId = newId('asset');
+    const storageKey = `ws/${params.workspaceId}/videos/${params.videoId}/scenes/${randomUUID()}.${ext}`;
+    const stored = await storage.put(storageKey, bytes);
+    try {
+      asset = await insertAsset(db, {
+        id: assetId,
+        workspaceId: params.workspaceId,
+        kind: 'scene_image',
+        storageKey: stored.key,
+        sha256,
+        mime,
+        productId: found.product.id,
+        source: 'self',
+      });
+    } catch (err) {
+      // Upload đồng thời cùng nội dung: unique (workspace_id, sha256) chặn, dùng bản đã có.
+      const raced = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+      if (!raced) throw err;
+      asset = raced;
+    }
+  }
+
+  if (!asset) throw new Error('không tạo được asset ảnh cảnh');
+  const result = await applySceneImage(db, {
+    workspaceId: params.workspaceId,
+    userId: params.userId,
+    videoId: params.videoId,
+    sceneId: params.sceneId,
+    versionId: params.versionId,
+    assetId: asset.id,
+  });
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return {
+    assetId: asset.id,
+    url: mediaUrl(asset.storageKey),
+    versionId: result.versionId,
+    versionNo: result.versionNo,
+  };
+}
+
 export interface ReviseVideoSceneParams {
   workspaceId: string;
   userId: string;
@@ -136,6 +335,66 @@ export async function requestVideoSceneRevision(
   const result = await requestSceneRevision(db, temporal, params);
   if (!result.ok) throw sceneWriteError(result.reason, result.message);
   return { workflowId: result.workflowId };
+}
+
+export interface VideoVersionList {
+  currentVersionId: string | null;
+  versions: VideoVersionSummary[];
+}
+
+/** Lịch sử version để review/khôi phục; video phải thuộc workspace hiện tại. */
+export async function listVersions(
+  db: Db,
+  params: { workspaceId: string; videoId: string },
+): Promise<VideoVersionList> {
+  const found = await findVideoWithProduct(db, params);
+  if (!found) throw notFound('Không tìm thấy video');
+  const versions = await listVideoVersions(db, params);
+  return { currentVersionId: found.video.currentVersionId, versions };
+}
+
+export interface RestoreVideoParams {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  versionId: string;
+}
+
+export interface VideoVersionDetail {
+  version: VideoVersion;
+  check: VideoCheck | null;
+  isCurrent: boolean;
+  /** sceneId → URL media để tab lịch sử hiển thị được ảnh của cảnh. */
+  sceneImages: Record<string, string>;
+}
+
+/** Chi tiết một version (spec + kiểm tra) để xem trong tab lịch sử. */
+export async function getVersionDetail(
+  db: Db,
+  params: { workspaceId: string; videoId: string; versionId: string; imageModel: string },
+): Promise<VideoVersionDetail> {
+  const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
+  if (!found) throw notFound('Không tìm thấy video');
+  const version = await findVideoVersion(db, params);
+  if (!version) throw notFound('Không tìm thấy phiên bản video');
+  const bundle = await findVersionBundle(db, version.id);
+  return {
+    version,
+    check: bundle.check,
+    isCurrent: found.video.currentVersionId === version.id,
+    sceneImages: await sceneImageUrls(db, params.workspaceId, version.spec, params.imageModel),
+  };
+}
+
+/** Khôi phục version cũ thành version mới, đưa video về trạng thái chờ duyệt. */
+export async function restoreVideo(db: Db, params: RestoreVideoParams): Promise<{ versionId: string; versionNo: number }> {
+  const result = await restoreVersion(db, params);
+  if (!result.ok) {
+    if (result.reason === 'not_found') throw notFound(result.message);
+    if (result.reason === 'invalid') throw badRequest(result.message);
+    throw conflict(result.message);
+  }
+  return { versionId: result.versionId, versionNo: result.versionNo };
 }
 
 export interface SubmitReviewParams {

@@ -1,7 +1,17 @@
 // Endpoint video — đổi đường dẫn chỉ cần sửa ở file này. Nuxt tự import `videoApi`.
 // Lỗi tự hiện bằng message.error; truyền config { silent: true } nếu muốn tự xử lý ở chỗ gọi.
 import type { AxiosRequestConfig } from 'axios';
-import type { Page, ReviewDecision, VideoDetail, VideoListItem, VideoStatus } from '~/types';
+import type {
+  Page,
+  ReviewDecision,
+  VideoDetail,
+  VideoEdit,
+  VideoListItem,
+  VideoStatus,
+  VideoVersionDetail,
+  VideoVersionList,
+  OutputSize,
+} from '~/types';
 import { http } from '~/utils/http';
 
 export interface VideoListParams {
@@ -22,6 +32,14 @@ export interface CreateVideoBody {
 export const videoApi = {
   getVideos: (params: VideoListParams = {}, config?: AxiosRequestConfig) => http.get<Page<VideoListItem>>(VIDEOS, { ...config, params }),
   getVideoDetail: (id: string, config?: AxiosRequestConfig) => http.get<VideoDetail>(buildVideoPath(id), config),
+  /** Lịch sử version (mới nhất trước) để xem/khôi phục. */
+  getVersions: (id: string, config?: AxiosRequestConfig) => http.get<VideoVersionList>(`${buildVideoPath(id)}/versions`, config),
+  /** Chi tiết spec/check của một version để xem trong tab lịch sử. */
+  getVersionDetail: (id: string, versionId: string, config?: AxiosRequestConfig) =>
+    http.get<VideoVersionDetail>(`${buildVideoPath(id)}/versions/${encodeURIComponent(versionId)}`, config),
+  /** Khôi phục version cũ thành version mới; video quay về chờ duyệt. */
+  restoreVersion: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
+    http.post<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/restore`, body, config),
   /** Tạo video từ kịch bản đã duyệt (có `spec`) hoặc để AI viết trong workflow. */
   createVideo: (body: CreateVideoBody, config?: AxiosRequestConfig) =>
     http.post<{ video: { id: string }; workflowId: string }>(VIDEOS, body, config),
@@ -40,4 +58,22 @@ export const videoApi = {
   /** Nhờ AI viết lại một cảnh; video tạm rời hộp duyệt rồi tự quay lại khi worker xong. */
   reviseScene: (id: string, sceneId: string, body: { versionId: string; instruction?: string }, config?: AxiosRequestConfig) =>
     http.post<{ workflowId: string }>(`${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/revise`, body, config),
+  /** Upload ảnh thật cho một cảnh; trả URL media mới. */
+  uploadSceneImage: (
+    id: string,
+    sceneId: string,
+    body: { versionId: string; dataUrl: string },
+    config?: AxiosRequestConfig,
+  ) =>
+    http.post<{ assetId: string; url: string; versionId: string; versionNo: number }>(
+      `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/image`,
+      body,
+      config,
+    ),
+  /** Đổi lớp chữ/nhạc tuỳ chọn; tạo phiên bản mới và vẫn giữ video trong hộp duyệt. */
+  updateEdit: (id: string, body: { versionId: string; edit: VideoEdit }, config?: AxiosRequestConfig) =>
+    http.patch<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/edit`, body, config),
+  /** Đổi kích thước xuất; video ready/failed sẽ quay về chờ duyệt. */
+  updateOutputSize: (id: string, body: { versionId: string; size: OutputSize }, config?: AxiosRequestConfig) =>
+    http.patch<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/output-size`, body, config),
 };

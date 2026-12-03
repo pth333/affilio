@@ -81,6 +81,7 @@ export const product = pgTable(
 
 export const ASSET_KINDS = [
   'product_image',
+  'scene_image',
   'ai_image',
   'ai_clip',
   'music',

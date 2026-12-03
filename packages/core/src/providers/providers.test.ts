@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { buildCloudflareUrl, createProviders, nextUtcMidnight, StubLlm, utcDay } from '#src/providers/index.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildCloudflareUrl,
+  CloudflareImageGen,
+  createProviders,
+  nextUtcMidnight,
+  StubLlm,
+  utcDay,
+} from '#src/providers/index.ts';
 
 describe('mốc hạn mức theo ngày UTC', () => {
   it('nextUtcMidnight là 00:00 UTC hôm sau', () => {
@@ -53,5 +60,48 @@ describe('createProviders — chọn LLM theo biến môi trường', () => {
     expect(buildCloudflareUrl({ accountId: 'acc' }, 'model-x')).toBe(
       'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/model-x',
     );
+  });
+});
+
+describe('CloudflareImageGen — định dạng body theo dòng model', () => {
+  const captured: RequestInit[] = [];
+  const imageB64 = Buffer.from('png-bytes').toString('base64');
+
+  function mockFetch(): void {
+    captured.length = 0;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      captured.push(init);
+      return { ok: true, status: 200, json: async () => ({ success: true, result: { image: imageB64 } }) };
+    });
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('flux-2 gửi multipart/form-data (không đặt content-type JSON)', async () => {
+    mockFetch();
+    const gen = new CloudflareImageGen({ accountId: 'acc', apiToken: 'tok', model: '@cf/black-forest-labs/flux-2-klein-9b' });
+
+    const out = await gen.generate({ prompt: 'desk lamp', width: 768, height: 1344, steps: 4 });
+
+    expect(out.value.toString()).toBe('png-bytes');
+    expect(captured).toHaveLength(1);
+    const init = captured[0];
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect((init?.body as FormData).get('prompt')).toBe('desk lamp');
+    expect((init?.headers as Record<string, string>)['content-type']).toBeUndefined();
+  });
+
+  it('flux-1-schnell vẫn gửi JSON', async () => {
+    mockFetch();
+    const gen = new CloudflareImageGen({ accountId: 'acc', apiToken: 'tok', model: '@cf/black-forest-labs/flux-1-schnell' });
+
+    await gen.generate({ prompt: 'desk lamp', width: 768, height: 1344, steps: 4 });
+
+    const init = captured[0];
+    expect(typeof init?.body).toBe('string');
+    expect((init?.headers as Record<string, string>)['content-type']).toBe('application/json');
+    expect(JSON.parse(String(init?.body))).toEqual({ prompt: 'desk lamp', steps: 4 });
   });
 });

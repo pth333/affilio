@@ -1,31 +1,122 @@
 <script setup lang="ts">
 // Cột trái Hộp thư duyệt: video chờ duyệt + video lỗi (để duyệt lại), chọn để xem/sửa.
-import type { VideoListItem } from '~/types';
+import { STATUS_LABEL, type VideoListItem, type VideoStatus } from '~/types';
 
-defineProps<{
+const props = defineProps<{
   videos: VideoListItem[];
   failedVideos: VideoListItem[];
   renderingVideos: VideoListItem[];
+  otherVideos: VideoListItem[];
+  /** Bộ lọc mục "Trạng thái khác" (do trang giữ trong URL). */
+  otherStatus: VideoStatus | '';
   selectedId: string;
   count: number;
   loading: boolean;
+  selectedIds: string[];
+  allSelected: boolean;
+  selectedCount: number;
+  bulkBusy: boolean;
 }>();
-const emit = defineEmits<{ select: [id: string] }>();
+const emit = defineEmits<{
+  select: [id: string];
+  toggle: [id: string];
+  'toggle-all': [];
+  'approve-selected': [];
+  'other-status-change': [status: VideoStatus | ''];
+}>();
+
+const selectableCount = computed(
+  () => [...props.videos, ...props.failedVideos].filter((video) => video.currentVersionId).length,
+);
+
+/** Chỉ gợi ý những trạng thái đang thật sự có trong danh sách để chọn không ra rỗng. */
+const otherStatusOptions = computed(() => {
+  const seen = new Set<VideoStatus>();
+  for (const video of props.otherVideos) seen.add(video.status);
+  // Giữ lựa chọn hiện tại trong danh sách kể cả khi trạng thái đó vừa hết video.
+  if (props.otherStatus) seen.add(props.otherStatus);
+  return [...seen].sort((a, b) => STATUS_LABEL[a].localeCompare(STATUS_LABEL[b], 'vi'));
+});
+
+const filteredOtherVideos = computed(() =>
+  props.otherStatus ? props.otherVideos.filter((video) => video.status === props.otherStatus) : props.otherVideos,
+);
+
+function onOtherStatusChange(event: Event): void {
+  emit('other-status-change', parseVideoStatusQuery((event.target as HTMLSelectElement).value));
+}
+
+/** Duyệt hàng loạt là thao tác nặng: xác nhận trước khi gửi. */
+function askApproveSelected(): void {
+  if (props.selectedCount === 0 || props.bulkBusy) return;
+  const label = props.allSelected ? `tất cả ${props.selectedCount}` : `${props.selectedCount}`;
+  if (
+    window.confirm(
+      `Duyệt ${label} video đang chọn? Video chờ duyệt sẽ render bản cuối, video lỗi sẽ được duyệt lại.`,
+    )
+  ) {
+    emit('approve-selected');
+  }
+}
 </script>
 
 <template>
-  <aside class="card flex flex-col overflow-hidden">
+  <aside class="card flex flex-col self-start overflow-hidden">
     <div class="flex items-center justify-between border-b border-line px-4 py-3">
       <p class="font-semibold">Hộp thư</p>
       <span class="badge bg-primary-soft text-primary-strong">{{ count }}</span>
     </div>
 
-    <div class="max-h-[640px] overflow-y-auto">
+    <div v-if="selectableCount > 0" class="flex flex-col gap-2 border-b border-line bg-hover/30 px-4 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <label class="flex cursor-pointer items-center gap-2 text-[0.82rem] font-medium">
+          <input
+            type="checkbox"
+            class="size-4 accent-primary"
+            :checked="allSelected"
+            :indeterminate="selectedCount > 0 && !allSelected"
+            :disabled="bulkBusy || selectableCount === 0"
+            @change="emit('toggle-all')"
+          />
+          Chọn tất cả cần duyệt
+        </label>
+        <span class="text-[0.78rem] text-muted tabular-nums">{{ selectedCount }}/{{ selectableCount }}</span>
+      </div>
+      <button
+        v-if="selectedCount > 0"
+        class="btn btn-sm btn-primary w-full"
+        :disabled="bulkBusy"
+        @click="askApproveSelected"
+      >
+        <AppIcon :name="bulkBusy ? 'rotate-ccw' : 'check'" :size="15" :class="bulkBusy ? 'animate-spin' : ''" />
+        {{ allSelected ? 'Duyệt tất cả' : 'Duyệt đã chọn' }} ({{ selectedCount }})
+      </button>
+    </div>
+
+    <div>
       <ul>
-        <li v-for="video in videos" :key="video.id">
+        <li
+          v-for="video in videos"
+          :key="video.id"
+          class="flex items-start gap-2 border-b border-line"
+          :class="
+            video.id === selectedId
+              ? 'bg-primary-soft'
+              : selectedIds.includes(video.id)
+                ? 'bg-primary-soft/30'
+                : ''
+          "
+        >
+          <input
+            type="checkbox"
+            class="mt-4 ml-4 size-4 shrink-0 accent-primary"
+            :checked="selectedIds.includes(video.id)"
+            :disabled="!video.currentVersionId || bulkBusy"
+            :aria-label="`Chọn ${video.productName} để duyệt`"
+            @change="emit('toggle', video.id)"
+          />
           <button
-            class="flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left transition-colors"
-            :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
+            class="flex min-w-0 flex-1 items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-hover"
             @click="emit('select', video.id)"
           >
             <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
@@ -49,7 +140,7 @@ const emit = defineEmits<{ select: [id: string] }>();
         <ul>
           <li v-for="video in renderingVideos" :key="video.id">
             <button
-              class="flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left transition-colors"
+              class="flex w-full items-start gap-3 border-b border-line py-3 pr-4 pl-12 text-left transition-colors"
               :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
               @click="emit('select', video.id)"
             >
@@ -70,10 +161,29 @@ const emit = defineEmits<{ select: [id: string] }>();
           <span class="badge ml-auto bg-bad-soft text-bad">{{ failedVideos.length }}</span>
         </div>
         <ul>
-          <li v-for="video in failedVideos" :key="video.id">
+          <li
+            v-for="video in failedVideos"
+            :key="video.id"
+            class="flex items-start gap-2 border-b border-line"
+            :class="
+              video.id === selectedId
+                ? 'bg-primary-soft'
+                : selectedIds.includes(video.id)
+                  ? 'bg-primary-soft/30'
+                  : ''
+            "
+          >
+            <input
+              type="checkbox"
+              class="mt-4 ml-4 size-4 shrink-0 accent-primary"
+              :checked="selectedIds.includes(video.id)"
+              :disabled="!video.currentVersionId || bulkBusy"
+              :title="video.currentVersionId ? 'Chọn để duyệt lại' : 'Video lỗi chưa có phiên bản để duyệt lại'"
+              :aria-label="`Chọn ${video.productName} để duyệt lại`"
+              @change="emit('toggle', video.id)"
+            />
             <button
-              class="flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left transition-colors"
-              :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
+              class="flex min-w-0 flex-1 items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-hover"
               @click="emit('select', video.id)"
             >
               <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
@@ -84,6 +194,48 @@ const emit = defineEmits<{ select: [id: string] }>();
                 </span>
               </span>
             </button>
+          </li>
+        </ul>
+      </template>
+
+      <template v-if="otherVideos.length">
+        <div class="flex items-center gap-2 border-y border-line bg-hover/50 px-4 py-2">
+          <AppIcon name="film" :size="14" class="text-muted" />
+          <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-muted uppercase">Trạng thái khác</p>
+          <span class="badge ml-auto bg-hover text-muted">
+            {{ filteredOtherVideos.length }}<template v-if="otherStatus">/{{ otherVideos.length }}</template>
+          </span>
+        </div>
+        <div class="border-b border-line bg-hover/20 px-4 py-2">
+          <select
+            :value="otherStatus"
+            class="field h-8 w-full py-0 text-[0.8rem]"
+            aria-label="Lọc video theo trạng thái"
+            @change="onOtherStatusChange"
+          >
+            <option value="">Tất cả trạng thái</option>
+            <option v-for="status in otherStatusOptions" :key="status" :value="status">{{ STATUS_LABEL[status] }}</option>
+          </select>
+        </div>
+        <ul class="max-h-80 overflow-y-auto">
+          <li v-for="video in filteredOtherVideos" :key="video.id">
+            <button
+              class="flex w-full items-start gap-3 border-b border-line py-3 pr-4 pl-4 text-left transition-colors"
+              :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
+              @click="emit('select', video.id)"
+            >
+              <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate font-medium">{{ video.productName }}</span>
+                <span class="mt-1 flex flex-wrap items-center gap-1.5">
+                  <StatusBadge :status="video.status" />
+                  <span class="text-[0.78rem] text-muted">{{ formatDateTime(video.updatedAt) }}</span>
+                </span>
+              </span>
+            </button>
+          </li>
+          <li v-if="filteredOtherVideos.length === 0" class="p-4 text-center text-[0.85rem] text-muted">
+            Không có video ở trạng thái này.
           </li>
         </ul>
       </template>

@@ -201,20 +201,41 @@ export function buildCloudflareUrl(
   return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`;
 }
 
+/**
+ * Body gửi Cloudflare: JSON cho hầu hết model, `multipart/form-data` cho dòng FLUX.2
+ * (flux-2-klein chỉ nhận multipart, gửi JSON sẽ bị "required properties at '/' are 'multipart'").
+ */
+type CfBody = { json: unknown } | { form: FormData };
+
+/** Model ảnh chỉ nhận multipart/form-data (dòng FLUX.2 trở lên). */
+const CF_MULTIPART_IMAGE_MODEL = /flux-2/i;
+
+function imageForm(req: ImageRequest): FormData {
+  const form = new FormData();
+  form.append("prompt", req.prompt);
+  return form;
+}
+
+function isMultipartError(err: unknown): boolean {
+  return err instanceof Error && /multipart/i.test(err.message);
+}
+
 async function cfRun(
   opts: CloudflareOptions,
-  body: unknown,
+  body: CfBody,
   signal?: AbortSignal,
 ): Promise<unknown> {
   const url = buildCloudflareUrl(opts, opts.model);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
+  const isForm = "form" in body;
   const res = await fetch(url, {
     method: "POST",
     headers: {
       authorization: `Bearer ${opts.apiToken}`,
-      "content-type": "application/json",
+      // FormData tự đặt content-type kèm boundary; đặt tay sẽ làm hỏng request.
+      ...(isForm ? {} : { "content-type": "application/json" }),
     },
-    body: JSON.stringify(body),
+    body: isForm ? body.form : JSON.stringify(body.json),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   const json: unknown = await res.json().catch((err: unknown) => {
@@ -258,12 +279,14 @@ export class CloudflareLlm implements LlmProvider {
     const result = await cfRun(
       this.opts,
       {
-        messages: [
-          { role: "system", content: req.system },
-          { role: "user", content: req.prompt },
-        ],
-        max_tokens: req.maxTokens ?? 800,
-        temperature: req.temperature ?? 0.7,
+        json: {
+          messages: [
+            { role: "system", content: req.system },
+            { role: "user", content: req.prompt },
+          ],
+          max_tokens: req.maxTokens ?? 800,
+          temperature: req.temperature ?? 0.7,
+        },
       },
       signal,
     );
@@ -387,11 +410,23 @@ export class CloudflareImageGen implements ImageGenProvider {
     req: ImageRequest,
     signal?: AbortSignal,
   ): Promise<ProviderResult<Buffer>> {
-    const result = await cfRun(
-      this.opts,
-      { prompt: req.prompt, steps: req.steps },
-      signal,
-    );
+    const json: CfBody = { json: { prompt: req.prompt, steps: req.steps } };
+    const form: CfBody = { form: imageForm(req) };
+
+    // FLUX.2 chỉ nhận multipart; các model cũ (flux-1-schnell, SDXL) nhận JSON.
+    // Nếu model lạ báo cần multipart thì gửi lại dạng form đúng một lần.
+    let result: unknown;
+    if (CF_MULTIPART_IMAGE_MODEL.test(this.model)) {
+      result = await cfRun(this.opts, form, signal);
+    } else {
+      try {
+        result = await cfRun(this.opts, json, signal);
+      } catch (err) {
+        if (!isMultipartError(err)) throw err;
+        result = await cfRun(this.opts, form, signal);
+      }
+    }
+
     const parsed = cfImageResult.safeParse(result);
     if (!parsed.success)
       throw new Error("Cloudflare image không trả về trường image");

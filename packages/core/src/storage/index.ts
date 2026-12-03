@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, type Dirent } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
 import type { AppConfig } from '#src/config/index.ts';
 
 /**
@@ -168,10 +169,17 @@ export function createLocalStorage(dir: string): Storage {
   };
 }
 
+/** Gốc monorepo (packages/core/src/storage → ../../../..) để mọi tiến trình dùng chung một STORAGE_DIR. */
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
 export function createStorage(config: AppConfig): Storage {
   switch (config.STORAGE_DRIVER) {
     case 'local':
-      return createLocalStorage(config.STORAGE_DIR);
+      // `STORAGE_DIR` tương đối phải tính từ gốc repo, không phải cwd: api chạy ở apps/api còn worker ở
+      // apps/worker, nếu tính theo cwd thì ảnh worker ghi ra API không đọc được.
+      return createLocalStorage(
+        isAbsolute(config.STORAGE_DIR) ? config.STORAGE_DIR : resolve(REPO_ROOT, config.STORAGE_DIR),
+      );
     default:
       throw new Error(`storage driver chưa hỗ trợ: ${String(config.STORAGE_DRIVER)}`);
   }
