@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from '@affilio/core';
+import { and, asc, eq, inArray, sql } from '@affilio/core';
 import type { Executor } from '@affilio/core';
 import { asset, productImage } from '@affilio/core';
 
@@ -8,6 +8,15 @@ import { asset, productImage } from '@affilio/core';
  */
 
 export type ProductImage = typeof productImage.$inferSelect;
+
+/** Ảnh chính + số ảnh của nhiều sản phẩm trong một query (tránh N+1 ở màn thư viện). */
+export interface ProductImageSummaryRow {
+  productId: string;
+  imageId: string;
+  storageKey: string;
+  isPrimary: boolean;
+  position: number;
+}
 
 /** Dòng ảnh kèm thông tin tệp để trả về client. */
 export interface ProductImageRow {
@@ -40,6 +49,26 @@ export async function listProductImages(
     .innerJoin(asset, eq(asset.id, productImage.assetId))
     .where(and(eq(productImage.workspaceId, workspaceId), eq(productImage.productId, productId)))
     .orderBy(asc(productImage.position), asc(productImage.id));
+}
+
+/** Ảnh của nhiều sản phẩm, sắp theo thứ tự để service chọn ảnh chính/đếm số ảnh. */
+export async function listProductImageSummaries(
+  db: Executor,
+  { workspaceId, productIds }: { workspaceId: string; productIds: string[] },
+): Promise<ProductImageSummaryRow[]> {
+  if (productIds.length === 0) return [];
+  return db
+    .select({
+      productId: productImage.productId,
+      imageId: productImage.id,
+      storageKey: asset.storageKey,
+      isPrimary: productImage.isPrimary,
+      position: productImage.position,
+    })
+    .from(productImage)
+    .innerJoin(asset, eq(asset.id, productImage.assetId))
+    .where(and(eq(productImage.workspaceId, workspaceId), inArray(productImage.productId, productIds)))
+    .orderBy(asc(productImage.productId), asc(productImage.position), asc(productImage.id));
 }
 
 export async function findProductImageRow(db: Executor, imageId: string): Promise<ProductImageRow | undefined> {

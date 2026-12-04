@@ -5,4 +5,6 @@ import { productController } from '#src/controllers/product.controller.ts';
 export const productRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', productController.list);
   app.post('/', productController.create);
+  app.patch('/:id', productController.update);
+  app.delete('/:id', productController.archive);
 };

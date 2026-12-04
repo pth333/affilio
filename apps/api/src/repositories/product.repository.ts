@@ -60,3 +60,37 @@ export async function insertProduct(db: Executor, input: NewProductInput): Promi
   if (!row) throw new Error('không tạo được product');
   return row;
 }
+
+export interface UpdateProductValues {
+  name?: string;
+  affiliateUrl?: string;
+  sourceUrl?: string | null;
+  description?: string | null;
+  category?: string | null;
+}
+
+/** Cập nhật thông tin cơ bản; không đụng ảnh (ảnh có endpoint riêng). */
+export async function updateProduct(
+  db: Executor,
+  { workspaceId, productId, values }: { workspaceId: string; productId: string; values: UpdateProductValues },
+): Promise<Product | undefined> {
+  const [row] = await db
+    .update(product)
+    .set(values)
+    .where(and(eq(product.id, productId), eq(product.workspaceId, workspaceId), isNull(product.archivedAt)))
+    .returning();
+  return row;
+}
+
+/** Lưu trữ mềm: giữ dữ liệu và ảnh, chỉ ẩn khỏi thư viện. */
+export async function archiveProduct(
+  db: Executor,
+  { workspaceId, productId }: { workspaceId: string; productId: string },
+): Promise<Product | undefined> {
+  const [row] = await db
+    .update(product)
+    .set({ archivedAt: new Date() })
+    .where(and(eq(product.id, productId), eq(product.workspaceId, workspaceId), isNull(product.archivedAt)))
+    .returning();
+  return row;
+}
