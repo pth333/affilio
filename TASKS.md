@@ -17,6 +17,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 |---|---|---|
 | Nền tảng monorepo, Postgres, Temporal | ✅ Done | core/api/worker/cli/web chạy được |
 | Thư viện kịch bản + tạo video từ kịch bản | ✅ Done | AI viết, sửa tay, archive, tạo video |
+| Định dạng & mẫu (template riêng) | ✅ Done | Đọc API thật, tạo mẫu riêng, dùng định dạng để AI viết kịch bản |
 | Hộp thư duyệt | ✅ Done | Đa trạng thái, sửa cảnh, duyệt, duyệt lại |
 | Quản lý version + khôi phục | ✅ Done | Lịch sử, xem chi tiết, restore |
 | Editor preview (Phase 1) | ✅ Done | Khung hình, timeline, text/music, upload ảnh cảnh |
@@ -36,6 +37,9 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Pinia setup store, dùng `ref` (không dùng `reactive`).
 - [x] Makefile + `scripts/dev-all.mjs` chạy api/web/worker.
 - [x] Bộ lọc trang lấy từ route query.
+- [x] Màn Định dạng & mẫu đọc template thật từ `GET /api/templates` (kèm cờ `system`), tab lọc lấy từ `?tab=`.
+- [x] Tạo định dạng riêng của workspace: `POST /api/templates` + `createTemplate` ở core (id `tpl_`, version 1, active) với popup khung cảnh/giọng điệu/giọng đọc/hiệu ứng.
+- [x] Nút **Dùng định dạng này** mở popup AI viết kịch bản với định dạng chọn sẵn (`initialTemplateId`).
 
 #### Storage & media
 - [x] Storage abstraction `local` / `r2`; chọn bằng `STORAGE_DRIVER`.
@@ -126,7 +130,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [ ] Timeline nâng cao: kéo/thả, trim, split, nhiều text layer, track nhạc.
 - [ ] Thư viện nhạc có file audio thật + nghe thử; upload nhạc riêng.
 - [ ] So sánh version; chính sách restore cho `rejected_auto`/`published`.
-- [ ] Kênh đăng bài, xuất bản, đo hiệu quả, template do người dùng tạo.
+- [ ] Kênh đăng bài, xuất bản, đo hiệu quả.
 - [ ] Chạy `pnpm test` + `pnpm build` trong CI/môi trường có quyền ghi.
 
 ### 0.4 Hạn chế hiện tại
@@ -410,7 +414,7 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 | Lịch sử/khôi phục version | Đã có tab phiên bản và restore append-only; chưa hỗ trợ `rejected_auto`/`published` |
 | Kênh (channel) | Web dùng mock `CHANNELS`; chưa có bảng `channel`, `video` chưa có `channel_id` |
 | Lô, thử nghiệm, xuất bản, đo lường, hook template | Có bảng, **chưa có luồng/API** |
-| Template do người dùng tạo | Chỉ đọc + seed 4 bản hệ thống; chưa có API tạo/sửa |
+| Template do người dùng tạo | ✅ Đã có API tạo bản riêng (`POST /api/templates`, append-only, version 1); **chưa có sửa/xoá** mẫu đã tạo |
 | `jobs` (hàng đợi Postgres) | Còn code + bảng nhưng đã thay bằng Temporal (`@deprecated`) |
 
 ## 12. Checklist khi thêm một tính năng
