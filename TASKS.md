@@ -32,7 +32,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 #### Nền tảng & UI chung
 - [x] Nuxt 4 SPA, Tailwind 4, Nuxt UI; theme đỏ + kem.
 - [x] Màn Sản phẩm, Video, Kịch bản, Templates, Hộp thư duyệt.
-- [x] Dialog tạo sản phẩm (ảnh, affiliate URL, clip điện thoại kéo-thả).
+- [x] Dialog tạo sản phẩm (ảnh, affiliate URL, thương hiệu, giá, mô tả, clip điện thoại kéo-thả).
 - [x] Dialog tạo video từ kịch bản; `UTable` cho danh sách.
 - [x] Nút **Tạo video mới** ở sidebar, Tổng quan, Hộp thư và nút **Tạo video** ở màn Video dùng chung một popup.
 - [x] Pinia setup store, dùng `ref` (không dùng `reactive`).
