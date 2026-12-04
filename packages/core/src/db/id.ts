@@ -25,6 +25,7 @@ export const ID_PREFIX = {
   experiment: 'exp',
   audit: 'aud',
   scene: 's',
+  template: 'tpl',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIX;

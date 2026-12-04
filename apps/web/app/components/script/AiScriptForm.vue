@@ -4,6 +4,8 @@
 // "AI viết kịch bản mới" của CreateVideoDialog. Component được mount lại mỗi lần popup mở nên state tự reset.
 import type { ScriptTemplate } from '~/types';
 
+/** initialTemplateId: mở từ màn Định dạng & mẫu thì chọn sẵn định dạng vừa bấm. */
+const props = defineProps<{ initialTemplateId?: string }>();
 const emit = defineEmits<{ cancel: []; submitted: [number]; 'update:busy': [boolean] }>();
 
 const { products, ensureApiProductId } = useProductLibrary();
@@ -40,7 +42,9 @@ async function loadTemplates(): Promise<void> {
   try {
     const { items } = await templateApi.getTemplates();
     templates.value = items;
-    templateId.value = items[0]?.id ?? '';
+    templateId.value = items.some((item) => item.id === props.initialTemplateId)
+      ? (props.initialTemplateId ?? '')
+      : (items[0]?.id ?? '');
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {

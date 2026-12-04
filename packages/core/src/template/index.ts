@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '#src/db/index.ts';
+import { newId } from '#src/db/id.ts';
 import { template } from '#src/db/schema.ts';
 import { MOTIONS, SCENE_ROLES, type Motion } from '#src/spec/schema.ts';
 
@@ -155,6 +156,19 @@ export async function listTemplates(db: Db, workspaceId: string): Promise<Templa
     .from(template)
     .where(and(eq(template.status, 'active'), or(isNull(template.workspaceId), eq(template.workspaceId, workspaceId))))
     .orderBy(asc(template.name), desc(template.version));
+}
+
+/** Tạo định dạng riêng của workspace (version 1, active); hệ thống dùng `workspace_id = null`. */
+export async function createTemplate(
+  db: Db,
+  { workspaceId, name, content }: { workspaceId: string; name: string; content: TemplateContent },
+): Promise<Template> {
+  const [row] = await db
+    .insert(template)
+    .values({ id: newId('template'), version: 1, workspaceId, name, status: 'active', content })
+    .returning();
+  if (!row) throw new Error('Không tạo được định dạng kịch bản');
+  return row;
 }
 
 /** Template theo id, lấy version cao nhất đang active. */

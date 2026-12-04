@@ -1,6 +1,3 @@
-<<<<<<< Updated upstream
-import { MOTIONS, OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
-=======
 import {
   MOTIONS,
   OUTPUT_SIZES,
@@ -12,7 +9,6 @@ import {
   editSchema,
   templateContentSchema,
 } from '@affilio/core';
->>>>>>> Stashed changes
 import { z } from 'zod';
 
 /**
@@ -192,8 +188,6 @@ export const reviseSceneSchema = z.object({
   instruction: z.string().trim().max(1000).optional(),
 });
 export type ReviseSceneInput = z.infer<typeof reviseSceneSchema>;
-<<<<<<< Updated upstream
-=======
 
 // ───────────────────────── Định dạng kịch bản ─────────────────────────
 
@@ -239,4 +233,3 @@ export type ConfirmPublicationInput = z.infer<typeof confirmPublicationSchema>;
 /** Tham số đường dẫn của một kênh/bản ghi đăng. */
 export const channelParamsSchema = z.object({ id: idSchema });
 export const publicationParamsSchema = z.object({ id: idSchema });
->>>>>>> Stashed changes
