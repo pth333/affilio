@@ -16,6 +16,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 | Mảng | Trạng thái | Ghi chú |
 |---|---|---|
 | Nền tảng monorepo, Postgres, Temporal | ✅ Done | core/api/worker/cli/web chạy được |
+| Thư viện sản phẩm (CRUD + ảnh) | ✅ Done | API thật, sửa/lưu trữ mềm, ảnh chính, lọc `?q=`/`?category=` |
 | Thư viện kịch bản + tạo video từ kịch bản | ✅ Done | AI viết, sửa tay, archive, tạo video |
 | Định dạng & mẫu (template riêng) | ✅ Done | Đọc API thật, tạo mẫu riêng, dùng định dạng để AI viết kịch bản |
 | Hộp thư duyệt | ✅ Done | Đa trạng thái, sửa cảnh, duyệt, duyệt lại |
@@ -40,6 +41,11 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Màn Định dạng & mẫu đọc template thật từ `GET /api/templates` (kèm cờ `system`), tab lọc lấy từ `?tab=`.
 - [x] Tạo định dạng riêng của workspace: `POST /api/templates` + `createTemplate` ở core (id `tpl_`, version 1, active) với popup khung cảnh/giọng điệu/giọng đọc/hiệu ứng.
 - [x] Nút **Dùng định dạng này** mở popup AI viết kịch bản với định dạng chọn sẵn (`initialTemplateId`).
+- [x] Thư viện sản phẩm đọc từ `GET /api/products` (kèm `imageUrl` ảnh chính), không còn dùng mock.
+- [x] Sửa sản phẩm `PATCH /api/products/:id`, lưu trữ mềm `DELETE /api/products/:id` (`archived_at`) + nút lưu trữ trong bảng.
+- [x] Ảnh sản phẩm: upload/xoá qua `/api/products/:id/images`, thumbnail trong bảng và popup sửa.
+- [x] Thêm cột `brand`, `price` cho bảng `product` (migration `0004`) và trả trong API.
+- [x] Tìm kiếm/danh mục lấy từ `?q=`/`?category=`; clip sản phẩm vẫn tạm giữ ở client (chưa có backend).
 
 #### Storage & media
 - [x] Storage abstraction `local` / `r2`; chọn bằng `STORAGE_DRIVER`.
