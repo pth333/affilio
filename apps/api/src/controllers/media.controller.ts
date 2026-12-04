@@ -42,6 +42,51 @@ export const mediaController = {
     const ext = key.split('.').pop()?.toLowerCase() ?? '';
     const mime = MIME_BY_EXT[ext] ?? 'application/octet-stream';
     // Khóa chứa ULID/uuid nên nội dung của một khóa là bất biến → cache dài hạn ở client/CDN.
-    return reply.header('cache-control', 'public, max-age=31536000, immutable').type(mime).send(data);
+    const cacheHeaders = {
+      'accept-ranges': 'bytes',
+      'cache-control': 'public, max-age=31536000, immutable',
+    } as const;
+
+    // Video mp4 cần Range để tua tới cảnh khi bấm timeline; chỉ hỗ trợ một khoảng mỗi request.
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      const size = data.byteLength;
+      if (!match) {
+        return reply.code(416).header('content-range', `bytes */${size}`).send();
+      }
+      const [, startText = '', endText = ''] = match;
+      if (!startText && !endText) {
+        return reply.code(416).header('content-range', `bytes */${size}`).send();
+      }
+
+      let start: number;
+      let end: number;
+      if (!startText) {
+        // Dạng `bytes=-N`: N byte cuối tệp.
+        const suffix = Number(endText);
+        start = Math.max(0, size - suffix);
+        end = size - 1;
+      } else {
+        start = Number(startText);
+        end = endText ? Math.min(Number(endText), size - 1) : size - 1;
+      }
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= size || start > end) {
+        return reply.code(416).header('content-range', `bytes */${size}`).send();
+      }
+
+      const chunk = data.subarray(start, end + 1);
+      return reply
+        .code(206)
+        .headers({
+          ...cacheHeaders,
+          'content-range': `bytes ${start}-${end}/${size}`,
+          'content-length': chunk.byteLength,
+        })
+        .type(mime)
+        .send(chunk);
+    }
+
+    return reply.headers({ ...cacheHeaders, 'content-length': data.byteLength }).type(mime).send(data);
   },
 };

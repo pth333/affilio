@@ -25,6 +25,7 @@ import {
   estimateSceneDuration,
   extractJson,
   failPublication,
+  findReusableRender,
   loadPublicationForWorker,
   loadScript,
   markScriptFailed,
@@ -33,8 +34,9 @@ import {
   product,
   productImageIds,
   RENDER_PRESET_VERSION,
-  RENDER_PRESETS,
   render,
+  renderPreset,
+  renderSpecHash,
   renderVideoKey,
   runFfmpeg,
   templateContentFor,
@@ -122,8 +124,43 @@ export function createActivities(deps: WorkerDeps) {
   }
 
   /**
+   * Ghi/cập nhật dòng `render` cho (version, kind) — dùng chung cho cả render mới và dùng lại
+   * bản render đã có trong cache (`spec_hash`).
+   */
+  async function saveRenderResult(params: {
+    versionId: string;
+    kind: RenderPreset['name'];
+    assetId: string;
+    specHash: string;
+  }): Promise<void> {
+    const { versionId, kind, assetId, specHash } = params;
+    const [current] = await db
+      .select()
+      .from(render)
+      .where(and(eq(render.videoVersionId, versionId), eq(render.kind, kind)));
+    if (current) {
+      await db
+        .update(render)
+        .set({ status: 'done', assetId, presetVersion: RENDER_PRESET_VERSION, specHash, error: null, finishedAt: new Date() })
+        .where(eq(render.id, current.id));
+      return;
+    }
+    await db.insert(render).values({
+      id: newId('render'),
+      videoVersionId: versionId,
+      kind,
+      status: 'done',
+      assetId,
+      presetVersion: RENDER_PRESET_VERSION,
+      specHash,
+      finishedAt: new Date(),
+    });
+  }
+
+  /**
    * Dựng mp4 từ spec: mỗi cảnh → clip (ảnh + zoompan) rồi ghép bằng concat demuxer (không re-encode).
-   * Chạy lại được (activity retry): asset render dedupe theo sha256, dòng `render` được cập nhật thay vì nhân đôi.
+   * Trước khi render, tra cache theo `renderSpecHash` (spec + tỉ lệ xuất + preset): đổi khung hình rồi
+   * quay lại khung cũ sẽ dùng lại đúng mp4 cũ, không tốn thêm lần ffmpeg nào và URL không đổi.
    */
   async function renderSpecVideo(params: {
     workspaceId: string;
@@ -135,6 +172,20 @@ export function createActivities(deps: WorkerDeps) {
     signal?: AbortSignal;
   }): Promise<{ assetId: string; storageKey: string; durationSec: number }> {
     const { workspaceId, videoId, versionId, spec, images, preset } = params;
+    const specHash = renderSpecHash(spec, preset);
+    const estimatedTotal = spec.scenes.reduce((sum, scene) => sum + estimateSceneDuration(scene), 0);
+    const reusable = await findReusableRender(db, storage, {
+      workspaceId,
+      kind: preset.name,
+      specHash,
+      presetVersion: RENDER_PRESET_VERSION,
+    });
+    if (reusable) {
+      await saveRenderResult({ versionId, kind: preset.name, assetId: reusable.assetId, specHash });
+      activityLog().info({ versionId, kind: preset.name, specHash }, 'dùng lại bản render đã có (cache khung hình)');
+      return { assetId: reusable.assetId, storageKey: reusable.storageKey, durationSec: estimatedTotal };
+    }
+
     const ctx = Context.current();
     const dir = await mkdtemp(join(tmpdir(), `affilio-${preset.name}-`));
     try {
@@ -188,27 +239,7 @@ export function createActivities(deps: WorkerDeps) {
         )[0];
       if (!created) throw new Error('không lưu được asset của video render');
 
-      const [current] = await db
-        .select()
-        .from(render)
-        .where(and(eq(render.videoVersionId, versionId), eq(render.kind, preset.name)));
-      if (current) {
-        await db
-          .update(render)
-          .set({ status: 'done', assetId: created.id, presetVersion: RENDER_PRESET_VERSION, error: null, finishedAt: new Date() })
-          .where(eq(render.id, current.id));
-      } else {
-        await db.insert(render).values({
-          id: newId('render'),
-          videoVersionId: versionId,
-          kind: preset.name,
-          status: 'done',
-          assetId: created.id,
-          presetVersion: RENDER_PRESET_VERSION,
-          finishedAt: new Date(),
-        });
-      }
-
+      await saveRenderResult({ versionId, kind: preset.name, assetId: created.id, specHash });
       return { assetId: created.id, storageKey: stored.key, durationSec: total };
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -540,7 +571,7 @@ export function createActivities(deps: WorkerDeps) {
         versionId,
         spec: version.spec,
         images: images.images,
-        preset: RENDER_PRESETS.preview,
+        preset: renderPreset('preview', version.spec.edit?.outputSize ?? '9:16'),
         signal: ctx.cancellationSignal,
       });
 
@@ -583,7 +614,7 @@ export function createActivities(deps: WorkerDeps) {
         versionId,
         spec: version.spec,
         images: images.images,
-        preset: RENDER_PRESETS.final,
+        preset: renderPreset('final', version.spec.edit?.outputSize ?? '9:16'),
         signal: ctx.cancellationSignal,
       });
 

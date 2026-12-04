@@ -235,9 +235,10 @@ export const REVIEW_DECISION_LABEL: Record<string, string> = {
 };
 
 /** Ước tính thời lượng cảnh (giây) khi chưa có TTS — khớp 15 ký tự/giây bên @affilio/core. */
-export function estimateSceneSeconds(scene: Pick<Scene, 'narration' | 'duration'>): number {
-  if (scene.duration) return scene.duration;
-  return Math.max(1.5, scene.narration.length / 15);
+export function estimateSceneSeconds(scene: Pick<Scene, 'narration' | 'duration' | 'voice'>): number {
+  if (scene.duration != null) return scene.duration;
+  const rate = scene.voice?.rate && scene.voice.rate > 0 ? scene.voice.rate : 1;
+  return Math.max(1.5, scene.narration.length / 15 / rate);
 }
 
 /** 76 → "1:16"; 3.4 → "0:03". */

@@ -7,6 +7,10 @@ const route = useRoute();
 // Tiêu đề lấy từ definePageMeta({ title }) của từng trang.
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : ''));
 const channelOptions = CHANNELS.filter((c) => c.status === 'active');
+const channelSelectOptions = [
+  { value: 'all', label: 'Tất cả kênh' },
+  ...channelOptions.map((channel) => ({ value: channel.id, label: channel.name })),
+];
 const selectedChannel = ref('all');
 </script>
 
@@ -23,12 +27,8 @@ const selectedChannel = ref('all');
     </nav>
 
     <div class="ml-auto flex items-center gap-2">
-      <div class="relative hidden md:block">
-        <select v-model="selectedChannel" class="field h-9 cursor-pointer appearance-none pr-8 font-medium" aria-label="Lọc theo kênh">
-          <option value="all">Tất cả kênh</option>
-          <option v-for="c in channelOptions" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-        <AppIcon name="chevron-down" :size="15" class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted" />
+      <div class="relative hidden w-44 md:block">
+        <AppSelect v-model="selectedChannel" :options="channelSelectOptions" class="w-full" aria-label="Lọc theo kênh" />
       </div>
 
       <span class="flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 font-medium" title="Lượt AI đã dùng hôm nay">

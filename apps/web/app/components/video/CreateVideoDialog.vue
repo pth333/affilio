@@ -2,8 +2,9 @@
 // Popup tạo video, hai cách:
 //   - "Từ kịch bản có sẵn": chọn một hoặc nhiều kịch bản đã sẵn sàng → dựng video ngay (server kiểm luật lại).
 //   - "AI viết kịch bản mới": giao AI viết ở nền (AiScriptForm); xong người dùng xem ở mục Kịch bản rồi mới tạo video.
+import type { ScriptListItemView } from '~/api/script';
 import { CHANNELS } from '~/data/mock';
-import type { Channel, ScriptListItem } from '~/types';
+import type { Channel } from '~/types';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; created: [number] }>();
@@ -14,9 +15,10 @@ type Tab = 'existing' | 'ai';
 const MAX_SCRIPTS = 20;
 
 const channels = CHANNELS.filter((channel) => channel.status === 'active');
+const channelOptions = channels.map((channel) => ({ value: channel.id, label: `${channel.name} · ${channel.handle}` }));
 const channelId = ref(channels[0]?.id ?? '');
 const tab = ref<Tab>('existing');
-const scripts = ref<ScriptListItem[]>([]);
+const scripts = ref<ScriptListItemView[]>([]);
 const loadingScripts = ref(false);
 const keyword = ref('');
 const selectedIds = ref<string[]>([]);
@@ -116,9 +118,14 @@ function handleAiSubmitted(): void {
       <section>
         <label class="form-label" for="video-channel">Kênh sáng tạo</label>
         <div class="relative">
-          <select id="video-channel" v-model="channelId" class="field h-11 w-full appearance-none pr-9 font-medium" :disabled="busy">
-            <option v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.name }} · {{ channel.handle }}</option>
-          </select>
+          <AppSelect
+            button-id="video-channel"
+            v-model="channelId"
+            :options="channelOptions"
+            :disabled="busy"
+            class="w-full"
+            button-class="h-11 font-medium"
+          />
           <AppIcon name="chevron-down" :size="16" class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
         </div>
         <p v-if="selectedChannel" class="form-hint flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -189,7 +196,12 @@ function handleAiSubmitted(): void {
                 :disabled="submitting || (reachedLimit && !selectedIds.includes(item.id))"
                 @change="toggleScript(item.id)"
               />
-              <ProductThumb :name="item.productName" :color="pickAccentColor(item.productName)" :size="40" />
+              <ProductThumb
+                :name="item.productName"
+                :color="pickAccentColor(item.productName)"
+                :image-url="item.productImageUrl ?? null"
+                :size="40"
+              />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ item.productName }}</span>
                 <span class="block truncate text-[0.82rem] text-muted">

@@ -4,7 +4,7 @@
 import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
 import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
-import { EMPTY_EDIT, OUTPUT_SIZE_LABEL } from '~/utils/editor';
+import { EMPTY_EDIT, OUTPUT_SIZE_LABEL, OUTPUT_SIZE_PLATFORM_HINT } from '~/utils/editor';
 
 definePageMeta({ title: 'Hộp thư duyệt' });
 
@@ -44,10 +44,17 @@ const showVersions = ref(false);
 const otherStatus = ref<VideoStatus | ''>(parseVideoStatusQuery(route.query.otherStatus));
 /** Tỉ lệ đang xem; đổi select sẽ cập nhật ngay, lưu khi bấm Lưu chỉnh sửa. */
 const previewSize = ref<OutputSize>('9:16');
+const sizeOptions = computed(() =>
+  OUTPUT_SIZES.map((size) => ({
+    value: size,
+    label: OUTPUT_SIZE_LABEL[size],
+    description: OUTPUT_SIZE_PLATFORM_HINT[size],
+  })),
+);
 /** Cảnh đang xem trên preview; bấm timeline chỉ đổi cảnh, không nhảy tới editor. */
 const activeSceneId = ref('');
-/** Popover chữ & nhạc nằm ngay trong vùng preview, cạnh bộ chọn khung hình. */
-const showEditPanel = ref(false);
+/** Tăng mỗi lần chọn cảnh để preview buộc seek lại kể cả khi chọn lại cùng cảnh. */
+const previewSeekToken = ref(0);
 /** Quyết định đang chờ xác nhận trong popup. */
 const pendingDecision = ref<ReviewDecision | null>(null);
 
@@ -86,10 +93,11 @@ function selectOtherStatus(value: VideoStatus | ''): void {
 
 function selectScene(sceneId: string): void {
   activeSceneId.value = sceneId;
+  previewSeekToken.value += 1;
 }
 
 async function uploadSceneImage(sceneId: string, file: File): Promise<void> {
-  activeSceneId.value = sceneId;
+  selectScene(sceneId);
   await store.uploadSceneImage(sceneId, file);
 }
 
@@ -106,13 +114,16 @@ async function confirmDecision(): Promise<void> {
 }
 
 /** Đổi tỉ lệ khung: preview đổi ngay, lưu version mới để render dùng đúng kích thước. */
-async function changePreviewSize(event: Event): Promise<void> {
-  const next = (event.target as HTMLSelectElement).value as OutputSize;
+async function changePreviewSize(next: OutputSize): Promise<void> {
   if (next === previewSize.value || !canChangeOutputSize.value || busy.value) return;
   const previous = previewSize.value;
   previewSize.value = next;
   const saved = await store.saveOutputSize(next);
   if (!saved) previewSize.value = previous;
+}
+
+function choosePreviewSize(next: string | number): void {
+  void changePreviewSize(next as OutputSize);
 }
 
 /** Tự làm mới danh sách + chi tiết để bắt video vừa xử lý xong quay lại hộp thư. */
@@ -271,49 +282,17 @@ watch(
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
       </p>
 
-      <div class="relative z-20 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
-        <div class="flex items-center gap-2">
-          <AppIcon name="layout-grid" :size="15" class="text-muted" />
-          <span class="text-[0.82rem] font-medium">Khung hình</span>
-          <select
-            :value="previewSize"
-            class="field h-8 w-auto py-0 text-[0.82rem]"
-            :disabled="!canChangeOutputSize || busy"
-            @change="changePreviewSize"
-          >
-            <option v-for="sizeOption in OUTPUT_SIZES" :key="sizeOption" :value="sizeOption">
-              {{ OUTPUT_SIZE_LABEL[sizeOption] }}
-            </option>
-          </select>
-        </div>
-
-        <button type="button" class="btn btn-sm" :disabled="!detail.version" @click="showEditPanel = !showEditPanel">
-          <AppIcon name="type" :size="15" /> Chữ &amp; nhạc
-        </button>
-
-        <div
-          v-if="showEditPanel"
-          class="absolute top-full right-0 z-30 mt-2 w-[min(420px,calc(100vw-2rem))]"
-        >
-          <div class="relative">
-            <button
-              type="button"
-              class="absolute top-3 right-3 z-10 grid size-7 place-items-center rounded-md text-muted hover:bg-hover"
-              aria-label="Đóng chữ và nhạc"
-              @click="showEditPanel = false"
-            >
-              <AppIcon name="x" :size="14" />
-            </button>
-            <ReviewOverlayPanel
-              v-if="detail.version"
-              :version-id="detail.version.id"
-              :edit="detail.version.spec.edit ?? EMPTY_EDIT"
-              :default-text="scenes[0]?.narration ?? ''"
-              :can-review="canReview"
-              :busy="busy"
-            />
-          </div>
-        </div>
+      <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
+        <AppIcon name="layout-grid" :size="15" class="text-muted" />
+        <span class="text-[0.82rem] font-medium">Khung hình</span>
+        <AppSelect
+          :model-value="previewSize"
+          :options="sizeOptions"
+          class="min-w-[240px]"
+          button-class="h-9"
+          aria-label="Chọn khung hình"
+          @update:model-value="choosePreviewSize"
+        />
       </div>
       <p
         v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
@@ -327,6 +306,7 @@ watch(
         :scene-images="detail.sceneImages ?? {}"
         :output-size="previewSize"
         :active-scene-id="activeSceneId"
+        :seek-token="previewSeekToken"
         :video-url="detail.renders?.preview?.url ?? detail.renders?.final?.url ?? null"
       >
         <template #timeline>
@@ -344,6 +324,14 @@ watch(
     </section>
 
     <aside v-if="detail" class="flex flex-col gap-5">
+      <ReviewOverlayPanel
+        v-if="detail.version"
+        :version-id="detail.version.id"
+        :edit="detail.version.spec.edit ?? EMPTY_EDIT"
+        :default-text="scenes[0]?.narration ?? ''"
+        :can-review="canReview"
+        :busy="busy"
+      />
       <section class="card p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-[1.05rem] font-semibold">Kịch bản &amp; cảnh</h2>
@@ -382,7 +370,7 @@ watch(
           ? retrying
             ? 'Video sẽ được duyệt lại và render lại bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
             : 'Video sẽ được duyệt và render bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
-          : 'Bản nháp sẽ bị từ chối và chuyển sang trạng thái cần sửa để bạn chỉnh lại.'
+          : 'Bản nháp sẽ bị xoá hẳn khỏi hệ thống (kèm phiên bản và lịch sử duyệt). Không khôi phục được.'
       }}
     </p>
     <template #footer>
@@ -396,7 +384,7 @@ watch(
           @click="confirmDecision"
         >
           <AppIcon :name="pendingDecision === 'approve' ? 'check' : 'x'" :size="16" />
-          {{ pendingDecision === 'approve' ? (retrying ? 'Duyệt lại' : 'Duyệt video') : 'Từ chối' }}
+          {{ pendingDecision === 'approve' ? (retrying ? 'Duyệt lại' : 'Duyệt video') : 'Từ chối & xoá' }}
         </button>
       </div>
     </template>

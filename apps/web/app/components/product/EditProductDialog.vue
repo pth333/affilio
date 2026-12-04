@@ -30,6 +30,7 @@ function createEmptyForm(): ProductForm {
 
 const primaryImage = computed(() => images.value.find((image) => image.isPrimary) ?? images.value[0] ?? null);
 const previewUrl = computed(() => newImageDataUrl.value ?? primaryImage.value?.url ?? props.product?.imageUrl ?? null);
+const categoryOptions = PRODUCT_CATEGORIES.map((category) => ({ value: category, label: category }));
 const canSubmit = computed(
   () =>
     form.value.name.trim().length > 0 &&
@@ -177,9 +178,7 @@ async function save(): Promise<void> {
 
         <label class="block">
           <span class="form-label">Danh mục</span>
-          <select v-model="form.category" class="field w-full" :disabled="saving">
-            <option v-for="category in PRODUCT_CATEGORIES" :key="category" :value="category">{{ category }}</option>
-          </select>
+          <AppSelect v-model="form.category" :options="categoryOptions" class="w-full" :disabled="saving" />
         </label>
 
         <label class="block">

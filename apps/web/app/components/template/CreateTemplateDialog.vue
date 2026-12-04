@@ -26,6 +26,14 @@ const scenes = ref<DraftScene[]>([]);
 const busy = ref(false);
 
 const voice = computed(() => TEMPLATE_VOICES.find((item) => item.name === voiceName.value) ?? TEMPLATE_VOICES[0]);
+const roleOptions = Object.keys(SCENE_ROLE_LABEL).map((role) => ({ value: role, label: SCENE_ROLE_LABEL[role] ?? role }));
+const sceneMotionOptions = [
+  { value: '', label: 'Theo mẫu' },
+  ...MOTION_OPTIONS.map((option) => ({ value: option, label: MOTION_LABEL[option] ?? option })),
+];
+const motionOptions = MOTION_OPTIONS.map((option) => ({ value: option, label: MOTION_LABEL[option] ?? option }));
+const sentenceOptions = [1, 2, 3, 4].map((count) => ({ value: count, label: `${count} câu` }));
+const voiceOptions = TEMPLATE_VOICES.map((item) => ({ value: item.name, label: item.label }));
 const canSubmit = computed(
   () =>
     name.value.trim().length > 0 &&
@@ -126,11 +134,13 @@ async function submit(): Promise<void> {
               </button>
             </div>
             <div class="mt-2 grid gap-2 sm:grid-cols-[150px_minmax(0,1fr)_150px]">
-              <select v-model="scene.role" class="field h-9 w-full" aria-label="Vai trò cảnh" :disabled="busy">
-                <option v-for="role in Object.keys(SCENE_ROLE_LABEL)" :key="role" :value="role">
-                  {{ SCENE_ROLE_LABEL[role] }}
-                </option>
-              </select>
+              <AppSelect
+                v-model="scene.role"
+                :options="roleOptions"
+                class="w-full"
+                aria-label="Vai trò cảnh"
+                :disabled="busy"
+              />
               <input
                 v-model="scene.brief"
                 class="field h-9 w-full"
@@ -139,10 +149,13 @@ async function submit(): Promise<void> {
                 aria-label="Gợi ý nội dung cho cảnh"
                 :disabled="busy"
               />
-              <select v-model="scene.motion" class="field h-9 w-full" aria-label="Hiệu ứng riêng của cảnh" :disabled="busy">
-                <option value="">Theo mẫu</option>
-                <option v-for="option in MOTION_OPTIONS" :key="option" :value="option">{{ MOTION_LABEL[option] }}</option>
-              </select>
+              <AppSelect
+                v-model="scene.motion"
+                :options="sceneMotionOptions"
+                class="w-full"
+                aria-label="Hiệu ứng riêng của cảnh"
+                :disabled="busy"
+              />
             </div>
           </li>
         </ul>
@@ -159,21 +172,15 @@ async function submit(): Promise<void> {
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
           <label class="form-label" for="template-sentences">Số câu tối đa mỗi cảnh</label>
-          <select id="template-sentences" v-model="maxSentences" class="field w-full" :disabled="busy">
-            <option v-for="count in [1, 2, 3, 4]" :key="count" :value="count">{{ count }} câu</option>
-          </select>
+          <AppSelect button-id="template-sentences" v-model="maxSentences" :options="sentenceOptions" class="w-full" :disabled="busy" />
         </div>
         <div>
           <label class="form-label" for="template-motion">Hiệu ứng mặc định</label>
-          <select id="template-motion" v-model="motion" class="field w-full" :disabled="busy">
-            <option v-for="option in MOTION_OPTIONS" :key="option" :value="option">{{ MOTION_LABEL[option] }}</option>
-          </select>
+          <AppSelect button-id="template-motion" v-model="motion" :options="motionOptions" class="w-full" :disabled="busy" />
         </div>
         <div class="sm:col-span-2">
           <label class="form-label" for="template-voice">Giọng đọc</label>
-          <select id="template-voice" v-model="voiceName" class="field w-full" :disabled="busy">
-            <option v-for="item in TEMPLATE_VOICES" :key="item.name" :value="item.name">{{ item.label }}</option>
-          </select>
+          <AppSelect button-id="template-voice" v-model="voiceName" :options="voiceOptions" class="w-full" :disabled="busy" />
         </div>
       </div>
     </div>

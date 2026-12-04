@@ -26,6 +26,10 @@ const columns: TableColumn<LibraryProduct>[] = [
 ];
 
 const categories = computed(() => [...new Set(products.value.map((product) => product.category))]);
+const categoryOptions = computed(() => [
+  { value: '', label: 'Tất cả danh mục' },
+  ...categories.value.map((item) => ({ value: item, label: item })),
+]);
 const clipTotal = computed(() => products.value.reduce((total, product) => total + (product.clips?.length ?? 0), 0));
 const filtered = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -125,10 +129,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         <AppIcon name="search" :size="17" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
         <input v-model="keyword" class="field w-full pl-9" type="search" placeholder="Tìm theo tên sản phẩm, thương hiệu…" />
       </div>
-      <select v-model="category" class="field" aria-label="Lọc danh mục">
-        <option value="">Tất cả danh mục</option>
-        <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-      </select>
+      <AppSelect v-model="category" :options="categoryOptions" class="min-w-[170px]" aria-label="Lọc danh mục" />
     </div>
 
     <UTable

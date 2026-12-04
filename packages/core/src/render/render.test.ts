@@ -1,6 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
-import { buildImageSceneArgs, motionFilter, RENDER_PRESETS, sceneHash } from '#src/render/index.ts';
+import { buildImageSceneArgs, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+
+describe('renderPreset theo tỉ lệ xuất', () => {
+  it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {
+    expect(renderPreset('preview', '9:16')).toMatchObject({ width: 540, height: 960, fps: 25, crf: 30 });
+    expect(renderPreset('preview', '16:9')).toMatchObject({ width: 960, height: 540 });
+    expect(renderPreset('preview', '1:1')).toMatchObject({ width: 540, height: 540 });
+    expect(renderPreset('final', '4:5')).toMatchObject({ width: 1080, height: 1350, fps: 30, crf: 20 });
+  });
+
+  it('kích thước luôn chẵn (libx264 yêu cầu)', () => {
+    for (const size of ['9:16', '16:9', '1:1', '4:5'] as const) {
+      for (const name of ['preview', 'final'] as const) {
+        const preset = renderPreset(name, size);
+        expect(preset.width % 2).toBe(0);
+        expect(preset.height % 2).toBe(0);
+      }
+    }
+  });
+});
+
+describe('renderSpecHash (cache bản render)', () => {
+  const spec = validSpec();
+  const preview9x16 = renderPreset('preview', '9:16');
+
+  it('ổn định với cùng spec + cùng tỉ lệ', () => {
+    expect(renderSpecHash(spec, preview9x16)).toBe(renderSpecHash(spec, preview9x16));
+  });
+
+  it('khác tỉ lệ hoặc khác bản render là khác khóa', () => {
+    const preview16x9 = renderPreset('preview', '16:9');
+    expect(renderSpecHash(spec, preview16x9)).not.toBe(renderSpecHash(spec, preview9x16));
+    expect(renderSpecHash(spec, renderPreset('final', '9:16'))).not.toBe(renderSpecHash(spec, preview9x16));
+  });
+
+  it('spec khác nội dung (đổi tỉ lệ trong edit) thì khóa khác', () => {
+    const resized = { ...spec, edit: { textLayers: [], audioTracks: [], outputSize: '16:9' as const } };
+    expect(renderSpecHash(resized, preview9x16)).not.toBe(renderSpecHash(spec, preview9x16));
+  });
+});
 
 describe('sceneHash', () => {
   const scene = validSpec().scenes[1];
@@ -14,6 +53,7 @@ describe('sceneHash', () => {
     expect(sceneHash({ ...base, subtitleStyle: 'bold' })).not.toBe(h);
     expect(sceneHash({ ...base, scene: { ...scene, narration: 'khác' } })).not.toBe(h);
     expect(sceneHash({ ...base, scene: { ...scene, visual: { ...scene.visual, motion: 'pan_left' } } })).not.toBe(h);
+    expect(sceneHash({ ...base, outputSize: '16:9' })).not.toBe(h);
   });
 
   it('cảnh có asset thì model ảnh không ảnh hưởng hash', () => {

@@ -3,6 +3,10 @@ import type { Db, Executor, Tx } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import {
   auditLog,
+  batchItem,
+  experimentVariant,
+  jobs,
+  publication,
   review,
   video,
   videoVersion,
@@ -167,6 +171,26 @@ export interface ReviewInput {
   decision: ReviewDecision;
 }
 
+/**
+ * Xoá hẳn video nháp vừa bị từ chối — bản nháp bị từ chối không còn giá trị sử dụng.
+ * Version/check/review/note/render xoá theo cascade; video đã từng đăng (có `publication`)
+ * thì giữ lại để không mất lịch sử đăng bài.
+ */
+async function deleteRejectedVideo(tx: Tx, videoId: string): Promise<void> {
+  // Video còn gắn với lần đăng bài / thử nghiệm thì giữ lại để không mất lịch sử.
+  const [published] = await tx.select({ id: publication.id }).from(publication).where(eq(publication.videoId, videoId)).limit(1);
+  const [inExperiment] = await tx
+    .select({ experimentId: experimentVariant.experimentId })
+    .from(experimentVariant)
+    .where(eq(experimentVariant.videoId, videoId))
+    .limit(1);
+  if (published || inExperiment) return;
+  // Hai bảng cũ (hàng đợi Postgres, lô video) còn tham chiếu video: bỏ liên kết trước khi xoá.
+  await tx.update(batchItem).set({ videoId: null }).where(eq(batchItem.videoId, videoId));
+  await tx.update(jobs).set({ videoId: null }).where(eq(jobs.videoId, videoId));
+  await tx.delete(video).where(eq(video.id, videoId));
+}
+
 export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOutcome> {
   return db.transaction(async (tx) => {
     const [v] = await tx
@@ -209,6 +233,8 @@ export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOut
       targetId: v.id,
       data: { versionId: input.versionId },
     });
+    // Từ chối bản nháp: xoá hẳn video thay vì giữ trạng thái `rejected` trong hộp thư.
+    if (input.decision === 'reject') await deleteRejectedVideo(tx, v.id);
     return { ok: true, video: updated };
   });
 }

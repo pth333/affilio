@@ -36,6 +36,7 @@ function createEmptyForm(): ProductForm {
 }
 
 const form = ref<ProductForm>(createEmptyForm());
+const categoryOptions = PRODUCT_CATEGORIES.map((category) => ({ value: category, label: category }));
 const clips = ref<{ key: string; file: File }[]>([]);
 const draggingImage = ref(false);
 const draggingClip = ref(false);
@@ -173,9 +174,7 @@ async function createProduct(): Promise<void> {
 
         <label class="block">
           <span class="form-label">Danh mục</span>
-          <select v-model="form.category" class="field w-full" :disabled="saving">
-            <option v-for="category in PRODUCT_CATEGORIES" :key="category" :value="category">{{ category }}</option>
-          </select>
+          <AppSelect v-model="form.category" :options="categoryOptions" class="w-full" :disabled="saving" />
         </label>
 
         <label class="block">

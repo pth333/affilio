@@ -47,6 +47,15 @@ function resolvedMotion(scene: Scene): string {
   return value === TEMPLATE_MOTION ? defaultMotion(scene) : value;
 }
 
+/** Option hiệu ứng của từng cảnh: "Theo mẫu" hiện đúng hiệu ứng template. */
+function motionOptionsFor(scene: Scene): { value: string; label: string }[] {
+  const fallback = defaultMotion(scene);
+  return [
+    { value: TEMPLATE_MOTION, label: `Theo mẫu — ${MOTION_LABEL[fallback] ?? fallback}` },
+    ...MOTION_OPTIONS.map((option) => ({ value: option, label: MOTION_LABEL[option] ?? option })),
+  ];
+}
+
 /** Nạp lại bản nháp khi sang phiên bản mới; cùng phiên bản thì giữ nguyên chữ người dùng đang gõ. */
 function resetDrafts(): void {
   const drafts: Record<string, string> = {};
@@ -157,19 +166,15 @@ function canRegenerateImage(scene: Scene): boolean {
       <div class="mt-3 space-y-2 border-t border-line pt-2.5">
         <label class="flex items-center gap-2 text-[0.8rem] text-muted">
           <span class="shrink-0">Hiệu ứng</span>
-          <select
-            v-model="motionDraft[item.scene.id]"
-            class="field h-8 min-w-0 flex-1 py-0 text-[0.8rem]"
+          <AppSelect
+            :model-value="motionDraft[item.scene.id] ?? TEMPLATE_MOTION"
+            :options="motionOptionsFor(item.scene)"
+            class="min-w-0 flex-1"
+            button-class="h-8 text-[0.8rem]"
             :disabled="!canReview || busy"
-            title="Hiệu ứng chuyển động của cảnh khi render; “Theo mẫu” lấy từ template đã chọn cho video"
-          >
-            <option :value="TEMPLATE_MOTION">
-              Theo mẫu — {{ MOTION_LABEL[defaultMotion(item.scene)] ?? defaultMotion(item.scene) }}
-            </option>
-            <option v-for="option in MOTION_OPTIONS" :key="option" :value="option">
-              {{ MOTION_LABEL[option] }}
-            </option>
-          </select>
+            :aria-label="`Hiệu ứng cảnh ${item.index + 1}`"
+            @update:model-value="motionDraft[item.scene.id] = String($event)"
+          />
         </label>
 
         <div class="flex flex-wrap items-center justify-end gap-1.5">

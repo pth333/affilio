@@ -23,6 +23,7 @@ import {
   type ScriptListItem,
 } from '#src/repositories/script.repository.ts';
 import type { Video } from '#src/repositories/video.repository.ts';
+import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { resolveTemplate } from '#src/services/video.service.ts';
 import { AppError, conflict, notFound, toPage, type Page } from '#src/shared.ts';
 import type { ScriptListQuery } from '#src/schemas.ts';
@@ -41,14 +42,28 @@ function scriptError(failure: ScriptFailure): AppError {
   return conflict(failure.message);
 }
 
-export async function listScriptPage(db: Db, params: ScriptListQuery & { workspaceId: string }): Promise<Page<ScriptListItem>> {
+/** Kịch bản trong danh sách kèm URL ảnh sản phẩm để bảng có thumbnail. */
+export type ScriptListItemView = ScriptListItem & { productImageUrl: string | null };
+
+export async function listScriptPage(
+  db: Db,
+  params: ScriptListQuery & { workspaceId: string },
+): Promise<Page<ScriptListItemView>> {
   const rows = await listScripts(db, params);
-  return toPage(rows, params.limit);
+  const page = toPage(rows, params.limit);
+  const imageUrls = await primaryImageUrlMap(
+    db,
+    page.items.map((item) => item.productId),
+  );
+  const items = page.items.map((item) => ({ ...item, productImageUrl: imageUrls.get(item.productId) ?? null }));
+  return { items, nextCursor: page.nextCursor };
 }
 
 export interface ScriptDetail {
   script: Script;
   productName: string | null;
+  /** URL ảnh chính của sản phẩm để popup soạn hiện thumbnail. */
+  productImageUrl: string | null;
   /** null khi AI chưa viết xong lần đầu. */
   version: ScriptVersion | null;
   rules: RuleResult[];
@@ -61,12 +76,13 @@ export async function getScriptDetail(db: Db, params: { workspaceId: string; scr
   const found = await loadScript(db, params.workspaceId, params.scriptId);
   if (!found) throw notFound('Không tìm thấy kịch bản');
   const { script, version } = found;
-  const [productName, template, videoCount] = await Promise.all([
+  const [productName, productImageUrl, template, videoCount] = await Promise.all([
     findProductName(db, { workspaceId: params.workspaceId, productId: script.productId }),
+    primaryImageUrlMap(db, [script.productId]).then((urls) => urls.get(script.productId) ?? null),
     templateContentFor(db, params.workspaceId, script.templateId),
     countScriptVideos(db, script.id),
   ]);
-  return { script, productName, version, rules: version?.rules ?? [], template, videoCount };
+  return { script, productName, productImageUrl, version, rules: version?.rules ?? [], template, videoCount };
 }
 
 export interface RequestAiScriptsParams {

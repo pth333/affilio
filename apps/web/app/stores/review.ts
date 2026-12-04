@@ -490,7 +490,7 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
-  /** Duyệt/từ chối phiên bản đang xem; video lỗi còn phiên bản thì duyệt lại để render lại bản cuối. */
+  /** Duyệt/từ chối phiên bản đang xem; từ chối sẽ xoá hẳn bản nháp (trang xác nhận trước khi gọi). */
   async function submitDecision(decision: ReviewDecision): Promise<boolean> {
     const version = detail.value?.version;
     const allowed = decision === 'approve' ? canApprove.value : canReview.value;
@@ -506,7 +506,7 @@ export const useReviewStore = defineStore('review', () => {
           ? retrying
             ? 'Đã gửi duyệt lại — đang render lại bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
             : 'Đã duyệt video — đang render bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
-          : 'Đã từ chối bản nháp.',
+          : 'Đã từ chối và xoá bản nháp.',
       );
 
       // Duyệt xong vẫn giữ video trong hộp duyệt để người dùng thấy trạng thái đang render.

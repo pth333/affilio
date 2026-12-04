@@ -3,10 +3,11 @@
 // Bảng dùng UTable (Nuxt UI) với giao diện chung ở utils/helpers.ts (TABLE_UI).
 // Lỗi request đã được http interceptor báo bằng message.error.
 import type { TableColumn } from '@nuxt/ui';
+import type { VideoListItemView } from '~/api/video';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { useReviewStore } from '~/stores/review';
 import { useVideoCreateStore } from '~/stores/videoCreate';
-import { STATUS_LABEL, VIDEO_STATUSES, type VideoListItem, type VideoStatus } from '~/types';
+import { STATUS_LABEL, VIDEO_STATUSES, type VideoStatus } from '~/types';
 
 definePageMeta({ title: 'Video' });
 
@@ -15,6 +16,10 @@ const BUSY: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previ
 /** Approved/rendering chỉ nằm trong Hộp thư duyệt; video vào mục Video khi đã render xong. */
 const HIDDEN_IN_VIDEO: readonly VideoStatus[] = ['approved', 'rendering'];
 const STATUS_OPTIONS = VIDEO_STATUSES.filter((item) => !HIDDEN_IN_VIDEO.includes(item));
+const statusOptions = [
+  { value: '', label: 'Tất cả trạng thái' },
+  ...STATUS_OPTIONS.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
+];
 
 // Bộ lọc status lấy từ URL (?status=...); select chỉ ghi URL, watch bên dưới tự áp lại và tải.
 const route = useRoute();
@@ -30,7 +35,7 @@ function statusFromQuery(value: unknown): VideoStatus | '' {
 }
 
 const statusVideo = ref<VideoStatus | ''>(statusFromQuery(route.query.status));
-const items = ref<VideoListItem[]>([]);
+const items = ref<VideoListItemView[]>([]);
 const cursor = ref<string | null>(null);
 const loading = ref(false);
 const retryingId = ref<string | null>(null);
@@ -42,7 +47,7 @@ const videoCreate = useVideoCreateStore();
 /** Ẩn video đang duyệt/render khỏi mục Video; chúng vẫn hiện trong Hộp thư duyệt tới khi ready. */
 const visibleItems = computed(() => items.value.filter((video) => !HIDDEN_IN_VIDEO.includes(video.status)));
 
-const columns: TableColumn<VideoListItem>[] = [
+const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
   { accessorKey: 'status', header: 'Trạng thái', meta: { class: { th: 'w-44', td: 'w-44' } } },
   {
@@ -75,8 +80,8 @@ function applyStatus(value: VideoStatus | ''): void {
   void router.replace({ query: { ...route.query, status: value } });
 }
 
-function onStatusChange(event: Event): void {
-  applyStatus(parseVideoStatusQuery((event.target as HTMLSelectElement).value));
+function onStatusChange(value: string | number): void {
+  applyStatus(parseVideoStatusQuery(value));
 }
 
 /** Video nháp mới đang ở trạng thái "chờ xử lý": bỏ lọc để người dùng thấy ngay kết quả. */
@@ -90,7 +95,7 @@ function handleVideoCreated(): void {
  * - Còn phiên bản → duyệt lại để Temporal render lại bản cuối.
  * - Chưa có phiên bản (lỗi ở bước viết kịch bản) → tạo video mới từ cùng sản phẩm.
  */
-async function retryVideo(item: VideoListItem): Promise<void> {
+async function retryVideo(item: VideoListItemView): Promise<void> {
   if (retryingId.value) return;
   retryingId.value = item.id;
   try {
@@ -161,10 +166,13 @@ onBeforeUnmount(() => clearInterval(timer));
         <p class="text-[0.85rem] text-muted">Trang này tự làm mới khi còn video đang xử lý.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <select :value="statusVideo" class="field h-9" @change="onStatusChange">
-          <option value="">Tất cả trạng thái</option>
-          <option v-for="s in STATUS_OPTIONS" :key="s" :value="s">{{ STATUS_LABEL[s] }}</option>
-        </select>
+        <AppSelect
+          :model-value="statusVideo"
+          :options="statusOptions"
+          class="min-w-[170px]"
+          aria-label="Lọc trạng thái video"
+          @update:model-value="onStatusChange"
+        />
         <button class="btn btn-sm h-9" :disabled="loading" @click="loadVideos()">
           <AppIcon name="rotate-ccw" :size="15" /> Làm mới
         </button>
@@ -180,7 +188,12 @@ onBeforeUnmount(() => clearInterval(timer));
     >
       <template #productName-cell="{ row }">
         <div class="flex items-center gap-3">
-          <ProductThumb :name="row.original.productName" :color="pickAccentColor(row.original.productName)" :size="38" />
+          <ProductThumb
+            :name="row.original.productName"
+            :color="pickAccentColor(row.original.productName)"
+            :image-url="row.original.productImageUrl ?? null"
+            :size="38"
+          />
           <div class="min-w-0">
             <NuxtLink :to="{ path: '/review', query: { video: row.original.id } }" class="font-medium hover:text-primary">
               {{ row.original.productName }}

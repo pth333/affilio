@@ -413,11 +413,16 @@ export const render = pgTable(
       .default('queued'),
     assetId: text('asset_id').references(() => asset.id),
     presetVersion: integer('preset_version').notNull(),
+    /** Khóa nội dung (spec + tỉ lệ + preset) để dùng lại bản render ở phiên bản khác. */
+    specHash: text('spec_hash'),
     error: text('error'),
     createdAt: createdAt(),
     finishedAt: tsz('finished_at'),
   },
-  (t) => [index('render_version_kind_idx').on(t.videoVersionId, t.kind)],
+  (t) => [
+    index('render_version_kind_idx').on(t.videoVersionId, t.kind),
+    index('render_cache_idx').on(t.specHash, t.kind, t.presetVersion),
+  ],
 );
 
 // ───────────────────────── Template ─────────────────────────

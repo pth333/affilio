@@ -8,6 +8,11 @@ definePageMeta({ title: 'Tổng quan' });
 
 const now = new Date();
 const period = ref('7');
+const periodOptions = [
+  { value: '7', label: '7 ngày qua' },
+  { value: '30', label: '30 ngày qua' },
+  { value: '90', label: '90 ngày qua' },
+];
 const activeChannels = CHANNELS.filter((c) => c.status === 'active');
 const quotaLeft = AI_QUOTA.limit - AI_QUOTA.used;
 
@@ -60,14 +65,7 @@ onMounted(() => {
   <section class="mb-8">
     <div class="mb-4 flex items-center justify-between gap-3">
       <h2 class="text-[1.2rem] font-bold">Hiệu quả các kênh</h2>
-      <div class="relative">
-        <select v-model="period" class="field h-9 appearance-none pr-8" aria-label="Khoảng thời gian">
-          <option value="7">7 ngày qua</option>
-          <option value="30">30 ngày qua</option>
-          <option value="90">90 ngày qua</option>
-        </select>
-        <AppIcon name="chevron-down" :size="15" class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted" />
-      </div>
+      <AppSelect v-model="period" :options="periodOptions" class="w-36" aria-label="Khoảng thời gian" />
     </div>
     <div class="grid gap-4 lg:grid-cols-3">
       <article v-for="c in activeChannels" :key="c.id" class="card p-5">

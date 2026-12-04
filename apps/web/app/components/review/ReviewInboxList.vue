@@ -42,8 +42,13 @@ const filteredOtherVideos = computed(() =>
   props.otherStatus ? props.otherVideos.filter((video) => video.status === props.otherStatus) : props.otherVideos,
 );
 
-function onOtherStatusChange(event: Event): void {
-  emit('other-status-change', parseVideoStatusQuery((event.target as HTMLSelectElement).value));
+const otherStatusSelectOptions = computed(() => [
+  { value: '', label: 'Tất cả trạng thái' },
+  ...otherStatusOptions.value.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
+]);
+
+function onOtherStatusChange(value: string | number): void {
+  emit('other-status-change', parseVideoStatusQuery(value));
 }
 
 /** Duyệt hàng loạt là thao tác nặng: xác nhận trước khi gửi. */
@@ -206,15 +211,14 @@ async function askApproveSelected(): Promise<void> {
           </span>
         </div>
         <div class="border-b border-line bg-hover/20 px-4 py-2">
-          <select
-            :value="otherStatus"
-            class="field h-8 w-full py-0 text-[0.8rem]"
+          <AppSelect
+            :model-value="otherStatus"
+            :options="otherStatusSelectOptions"
+            class="w-full"
+            button-class="h-8 text-[0.8rem]"
             aria-label="Lọc video theo trạng thái"
-            @change="onOtherStatusChange"
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option v-for="status in otherStatusOptions" :key="status" :value="status">{{ STATUS_LABEL[status] }}</option>
-          </select>
+            @update:model-value="onOtherStatusChange"
+          />
         </div>
         <ul class="max-h-80 overflow-y-auto">
           <li v-for="video in filteredOtherVideos" :key="video.id">

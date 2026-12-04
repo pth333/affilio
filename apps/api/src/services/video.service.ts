@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   AI_IMAGE_SIZE,
+  attachCachedRender,
   editScene,
   ensureSceneImages,
   findTemplate,
@@ -51,7 +52,7 @@ import {
   type VideoWithProduct,
 } from '#src/repositories/video.repository.ts';
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
-import { mediaUrl } from '#src/services/product-image.service.ts';
+import { mediaUrl, primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { badRequest, conflict, notFound, toPage, tooManyRequests, type Page } from '#src/shared.ts';
 
 /**
@@ -68,6 +69,8 @@ export interface VideoRenderOutput {
 }
 
 export type VideoDetail = VideoWithProduct & VersionBundle & {
+  /** Sản phẩm kèm URL ảnh chính để UI hiện thumbnail. */
+  product: VideoWithProduct['product'] & { imageUrl: string | null };
   /** sceneId → URL media của ảnh cảnh đó (spec chỉ lưu asset_id/prompt, không lưu URL). */
   sceneImages: Record<string, string>;
   /** sceneId → hiệu ứng mặc định của template để UI hiện "Theo mẫu" và quay về được. */
@@ -96,10 +99,19 @@ export interface ListVideosParams extends VideoListQuery {
   workspaceId: string;
 }
 
-export async function listVideoPage(db: Db, params: ListVideosParams): Promise<Page<VideoListItem>> {
+/** Video trong danh sách kèm URL ảnh sản phẩm để bảng có thumbnail. */
+export type VideoListItemView = VideoListItem & { productImageUrl: string | null };
+
+export async function listVideoPage(db: Db, params: ListVideosParams): Promise<Page<VideoListItemView>> {
   const { workspaceId, limit, cursor, status } = params;
   const rows = await listVideos(db, { workspaceId, limit, cursor, status });
-  return toPage(rows, limit);
+  const page = toPage(rows, limit);
+  const imageUrls = await primaryImageUrlMap(
+    db,
+    page.items.map((item) => item.productId),
+  );
+  const items = page.items.map((item) => ({ ...item, productImageUrl: imageUrls.get(item.productId) ?? null }));
+  return { items, nextCursor: page.nextCursor };
 }
 
 /**
@@ -184,8 +196,10 @@ export async function getVideoDetail(
   const bundle: VersionBundle = versionId
     ? await findVersionBundle(db, versionId)
     : { version: null, check: null, notes: [], reviews: [] };
+  const imageUrls = await primaryImageUrlMap(db, [row.product.id]);
   return {
     ...row,
+    product: { ...row.product, imageUrl: imageUrls.get(row.product.id) ?? null },
     ...bundle,
     sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
     sceneMotionDefaults: await sceneDefaultMotions(db, params.workspaceId, bundle.version?.spec),
@@ -282,9 +296,19 @@ export interface UpdateOutputSizeParams {
 }
 
 /** Đổi kích thước xuất; video ready/failed quay về chờ duyệt. */
-export async function updateOutputSize(db: Db, params: UpdateOutputSizeParams): Promise<{ versionId: string; versionNo: number }> {
+export async function updateOutputSize(
+  db: Db,
+  storage: Storage,
+  params: UpdateOutputSizeParams,
+): Promise<{ versionId: string; versionNo: number }> {
   const result = await applyOutputSize(db, params);
   if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  // Tỉ lệ này đã từng render (đổi qua rồi quay lại) → gắn luôn mp4 cũ để UI không phải chờ dựng lại.
+  try {
+    await attachCachedRender(db, storage, { workspaceId: params.workspaceId, versionId: result.versionId });
+  } catch {
+    // Chỉ là tối ưu: lỗi ở đây không được làm hỏng thao tác đổi kích thước.
+  }
   return { versionId: result.versionId, versionNo: result.versionNo };
 }
 

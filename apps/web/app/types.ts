@@ -59,6 +59,8 @@ export interface Scene {
   narration: string;
   /** Thời lượng đã đặt (giây); null = lấy theo độ dài TTS/ước tính. */
   duration?: number | null;
+  /** Giọng đọc của cảnh; dùng để ước tính thời lượng khớp worker khi duration null. */
+  voice?: { provider?: string; name?: string; rate?: number };
   /** Khóa cảnh: null = AI được sửa, user/user_edit = người dùng đã sửa tay. */
   lock?: 'user' | 'user_edit' | null;
   visual: { type: 'image' | 'ai_image' | 'ai_clip'; prompt?: string | null; variant?: string; asset_id: string | null; motion: string };

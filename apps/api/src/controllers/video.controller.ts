@@ -159,8 +159,8 @@ export const videoController = {
   async updateOutputSize(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id } = validate(idParamsSchema, req.params);
     const body = validate(updateOutputSizeSchema, req.body);
-    const { db, session } = req.server.deps;
-    const result = await updateOutputSize(db, {
+    const { db, session, storage } = req.server.deps;
+    const result = await updateOutputSize(db, storage, {
       workspaceId: session.workspaceId,
       userId: session.userId,
       videoId: id,

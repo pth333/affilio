@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Sân khấu xem trước kiểu editor: khung đen lớn, khung hình đổi kích thước theo tỉ lệ xuất.
+// Sân khấu xem trước kiểu editor: khung ngoài cố định, khung nội dung đổi theo tỉ lệ xuất.
 // Có mp4 render xong thì phát video; chưa có thì hiện ảnh của cảnh đang chọn.
 import type { OutputSize, Scene } from '~/types';
-import { OUTPUT_SIZE_ASPECT, OUTPUT_SIZE_MAX_WIDTH } from '~/utils/editor';
+import { OUTPUT_SIZE_RATIO, fitAspect } from '~/utils/editor';
 
 const props = defineProps<{
   productName: string;
@@ -10,41 +10,110 @@ const props = defineProps<{
   sceneImages?: Record<string, string>;
   outputSize: OutputSize;
   activeSceneId?: string | null;
+  /** Tăng mỗi lần bấm timeline (kể cả cảnh đang chọn) để buộc seek lại. */
+  seekToken?: number;
   /** URL mp4 của bản render (preview hoặc final) để phát trong khung. */
   videoUrl?: string | null;
 }>();
 
 const totalSeconds = computed(() => props.scenes.reduce((sum, scene) => sum + estimateSceneSeconds(scene), 0));
+const timeline = computed(() => buildSceneTimeline(props.scenes));
 const gradient = computed(() => `linear-gradient(160deg, ${pickAccentColor(props.productName)}, #241a16 85%)`);
-const aspect = computed(() => OUTPUT_SIZE_ASPECT[props.outputSize]);
-const canvasWidth = computed(() => OUTPUT_SIZE_MAX_WIDTH[props.outputSize]);
 const activeIndex = computed(() => {
   const index = props.scenes.findIndex((scene) => scene.id === props.activeSceneId);
   return index >= 0 ? index : 0;
 });
 const activeScene = computed(() => props.scenes[activeIndex.value] ?? props.scenes[0]);
+const videoRef = ref<HTMLVideoElement | null>(null);
+const stageRef = ref<HTMLElement | null>(null);
+const stageSize = ref({ width: 0, height: 0 });
+let stageObserver: ResizeObserver | null = null;
+
+/** Khung ngoài cố định; chỉ khung nội dung đổi kích thước theo tỉ lệ xuất. */
+const contentStyle = computed(() => {
+  const ratio = OUTPUT_SIZE_RATIO[props.outputSize];
+  if (stageSize.value.width > 0 && stageSize.value.height > 0) {
+    const fitted = fitAspect(stageSize.value.width, stageSize.value.height, ratio);
+    return { width: `${fitted.width}px`, height: `${fitted.height}px` };
+  }
+  return { aspectRatio: String(ratio), width: '100%', maxHeight: '100%' };
+});
+
+onMounted(() => {
+  if (!stageRef.value) return;
+  const rect = stageRef.value.getBoundingClientRect();
+  stageSize.value = { width: rect.width, height: rect.height };
+  stageObserver = new ResizeObserver(([entry]) => {
+    stageSize.value = {
+      width: entry?.contentRect.width ?? 0,
+      height: entry?.contentRect.height ?? 0,
+    };
+  });
+  stageObserver.observe(stageRef.value);
+});
+
+onBeforeUnmount(() => {
+  stageObserver?.disconnect();
+  stageObserver = null;
+});
 
 /** Ảnh của cảnh đang chọn → đổi timeline là đổi khung hình ngay. */
 const coverUrl = computed<string | null>(() => {
   const scene = activeScene.value;
   return scene ? (props.sceneImages?.[scene.id] ?? null) : null;
 });
+
+/**
+ * Nhảy video mp4 tới đúng mốc bắt đầu của cảnh đang chọn.
+ * Cộng một epsilon nhỏ vì frame ở đúng ranh giới vẫn có thể là frame cuối của cảnh trước.
+ */
+const SEEK_EPSILON_SECONDS = 0.12;
+
+function seekToActiveScene(): void {
+  const video = videoRef.value;
+  if (!video || !props.videoUrl) return;
+  const item = timeline.value[activeIndex.value];
+  if (!item) return;
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
+  const sceneEnd = item.start + item.seconds;
+  const target = Math.min(item.start + SEEK_EPSILON_SECONDS, Math.max(0, sceneEnd - 0.02));
+  try {
+    // Chưa có metadata thì vẫn thử đặt; nếu browser từ chối, loadedmetadata sẽ gọi lại.
+    video.currentTime = duration ? Math.min(target, Math.max(0, duration - 0.05)) : target;
+  } catch {
+    // Bỏ qua; sự kiện loadedmetadata bên dưới sẽ seek lại khi video sẵn sàng.
+  }
+}
+
+watch(
+  () => [props.activeSceneId, props.videoUrl, props.seekToken] as const,
+  async () => {
+    await nextTick();
+    seekToActiveScene();
+  },
+);
 </script>
 
 <template>
   <div class="rounded-2xl bg-[#0b0b0b] p-4 sm:p-6">
-    <div class="flex items-center justify-center">
+    <div
+      ref="stageRef"
+      class="relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-[#0b0b0b]"
+      :style="{ height: 'clamp(260px, calc(100dvh - 520px), 620px)' }"
+    >
       <div
-        class="relative overflow-hidden rounded-lg bg-black text-white shadow-2xl"
-        :style="{ width: canvasWidth, aspectRatio: aspect }"
+        class="relative overflow-hidden rounded-md bg-black text-white shadow-2xl ring-1 ring-white/10"
+        :style="contentStyle"
       >
         <video
           v-if="videoUrl"
+          ref="videoRef"
           :src="videoUrl"
           class="absolute inset-0 size-full object-contain"
           controls
           playsinline
           loop
+          @loadedmetadata="seekToActiveScene"
         />
         <img
           v-else-if="coverUrl"
@@ -75,6 +144,12 @@ const coverUrl = computed<string | null>(() => {
         <span
           v-if="activeScene && !videoUrl"
           class="absolute right-3 bottom-3 max-w-[55%] truncate rounded-md bg-black/65 px-2 py-1 text-[0.7rem] text-white"
+        >
+          Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }}
+        </span>
+        <span
+          v-if="activeScene && videoUrl"
+          class="pointer-events-none absolute top-3 left-3 rounded-md bg-black/65 px-2 py-1 text-[0.7rem] text-white"
         >
           Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }}
         </span>

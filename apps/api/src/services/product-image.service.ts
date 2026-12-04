@@ -11,6 +11,7 @@ import {
   insertProductImage,
   listProductImages,
   nextImagePosition,
+  primaryImageKeys,
   type ProductImageRow,
 } from '#src/repositories/product-image.repository.ts';
 import { findProduct } from '#src/repositories/product.repository.ts';
@@ -171,6 +172,12 @@ export async function listProductImageItems(
   const product = await findProduct(db, params);
   if (!product) throw notFound('Không tìm thấy sản phẩm');
   return (await listProductImages(db, params)).map(toItem);
+}
+
+/** productId → URL ảnh chính cho danh sách sản phẩm/kịch bản/video (một query, không N+1). */
+export async function primaryImageUrlMap(db: Db, productIds: string[]): Promise<Map<string, string>> {
+  const keys = await primaryImageKeys(db, productIds);
+  return new Map([...keys].map(([productId, key]) => [productId, mediaUrl(key)]));
 }
 
 /** Xoá liên kết ảnh khỏi sản phẩm; tệp trong Storage được giữ lại vì có thể dùng chung (dedupe theo sha256). */

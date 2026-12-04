@@ -56,6 +56,38 @@ export const OUTPUT_SIZE_ASPECT: Record<OutputSize, string> = {
   '4:5': '4 / 5',
 };
 
+/** Tỉ lệ rộng/cao dạng số để tính khung nội dung vừa khung preview cố định. */
+export const OUTPUT_SIZE_RATIO: Record<OutputSize, number> = {
+  '9:16': 9 / 16,
+  '16:9': 16 / 9,
+  '1:1': 1,
+  '4:5': 4 / 5,
+};
+
+/** Gợi ý nền tảng phù hợp với từng tỉ lệ khung. */
+export const OUTPUT_SIZE_PLATFORM_HINT: Record<OutputSize, string> = {
+  '9:16': 'TikTok Reel · Facebook Reel · Instagram Reels · YouTube Shorts',
+  '16:9': 'YouTube · Facebook Video · Website',
+  '1:1': 'Instagram Feed · Facebook Feed',
+  '4:5': 'Instagram Feed dọc · Facebook Feed dọc',
+};
+
+/**
+ * Kích thước nội dung lớn nhất vừa khung cha mà vẫn giữ đúng tỉ lệ.
+ * Dùng cho preview: khung ngoài cố định, chỉ khung nội dung đổi theo tỉ lệ xuất.
+ */
+export function fitAspect(
+  containerWidth: number,
+  containerHeight: number,
+  ratio: number,
+): { width: number; height: number } {
+  if (containerWidth <= 0 || containerHeight <= 0 || ratio <= 0) return { width: 0, height: 0 };
+  if (containerWidth / containerHeight > ratio) {
+    return { width: containerHeight * ratio, height: containerHeight };
+  }
+  return { width: containerWidth, height: containerWidth / ratio };
+}
+
 /**
  * Bề rộng khung xem trước: giới hạn theo bề rộng và theo chiều cao viewport còn lại,
  * để toàn bộ video vừa màn hình, không phải cuộn lên xuống.

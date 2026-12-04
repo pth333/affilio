@@ -6,8 +6,7 @@ import {
   updateProduct as updateProductRow,
   type Product,
 } from '#src/repositories/product.repository.ts';
-import { primaryImageKeys } from '#src/repositories/product-image.repository.ts';
-import { mediaUrl } from '#src/services/product-image.service.ts';
+import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import type { CreateProductInput, UpdateProductInput } from '#src/schemas.ts';
 import { notFound, toPage, type Page } from '#src/shared.ts';
 
@@ -30,14 +29,11 @@ export interface ListProductsParams {
 export async function listProductPage(db: Db, params: ListProductsParams): Promise<Page<ProductListItem>> {
   const rows = await listProducts(db, params);
   const page = toPage(rows, params.limit);
-  const imageKeys = await primaryImageKeys(
+  const imageUrls = await primaryImageUrlMap(
     db,
     page.items.map((item) => item.id),
   );
-  const items = page.items.map((item) => {
-    const key = imageKeys.get(item.id);
-    return { ...item, imageUrl: key ? mediaUrl(key) : null };
-  });
+  const items = page.items.map((item) => ({ ...item, imageUrl: imageUrls.get(item.id) ?? null }));
   return { items, nextCursor: page.nextCursor };
 }
 

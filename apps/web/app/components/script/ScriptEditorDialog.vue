@@ -4,12 +4,13 @@
 //   - AI viết lại: AI viết lại toàn bộ ở nền, popup đóng ngay
 //   - Tạo video: lưu nếu đang sửa dở rồi dựng video từ đúng phiên bản đó (server kiểm luật lại)
 //   - Lưu trữ: ẩn khỏi danh sách, video đã tạo không bị ảnh hưởng
-import { SCRIPT_STATUS_LABEL, type ScriptDetail, type ScriptTemplate } from '~/types';
+import type { ScriptDetailView } from '~/api/script';
+import { SCRIPT_STATUS_LABEL, type ScriptTemplate } from '~/types';
 
 const props = defineProps<{ open: boolean; scriptId: string | null }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 
-type Action = 'save' | 'video' | 'regenerate' | 'archive';
+type Action = 'save' | 'regenerate' | 'archive';
 
 /** Một cảnh trong trình soạn: vai trò + gợi ý từ template, lời thoại người dùng sửa. */
 interface EditorScene {
@@ -23,7 +24,7 @@ const { products, ensureApiProductId } = useProductLibrary();
 
 /** Id kịch bản đang mở; tự viết lưu lần đầu xong thì chuyển sang chế độ sửa kịch bản vừa tạo. */
 const currentId = ref<string | null>(null);
-const detail = ref<ScriptDetail | null>(null);
+const detail = ref<ScriptDetailView | null>(null);
 const scenes = ref<EditorScene[]>([]);
 const loading = ref(false);
 const action = ref<Action | null>(null);
@@ -47,6 +48,8 @@ const isDirty = computed(() => {
 const failedRules = computed(() => detail.value?.rules.filter((rule) => !rule.passed) ?? []);
 const needsProductFix = computed(() => failedRules.value.some((rule) => PRODUCT_DATA_RULES.includes(rule.rule)));
 const selectedTemplate = computed(() => templates.value.find((item) => item.id === templateId.value) ?? null);
+const productOptions = computed(() => products.value.map((item) => ({ value: item.id, label: item.name })));
+const templateOptions = computed(() => templates.value.map((item) => ({ value: item.id, label: item.name })));
 const title = computed(() => {
   if (isCreate.value) return 'Tự viết kịch bản';
   return detail.value?.productName ?? 'Kịch bản';
@@ -63,7 +66,7 @@ function scenesFromTemplate(template: ScriptTemplate | null): EditorScene[] {
 }
 
 /** Dựng danh sách cảnh từ phiên bản đã lưu, kèm gợi ý template theo thứ tự cảnh. */
-function scenesFromDetail(data: ScriptDetail): EditorScene[] {
+function scenesFromDetail(data: ScriptDetailView): EditorScene[] {
   return (data.version?.spec.scenes ?? []).map((scene, index) => ({
     role: scene.role,
     brief: data.template.scenes[index]?.brief ?? '',
@@ -171,19 +174,6 @@ async function save(): Promise<void> {
   emit('changed');
 }
 
-async function createVideo(): Promise<void> {
-  const ok = await run('video', async () => {
-    const versionId = await persist();
-    const id = currentId.value;
-    if (!id) throw new Error('Kịch bản chưa được lưu');
-    await scriptApi.createVideo(id, { versionId });
-  });
-  if (!ok) return;
-  message.success('Đã tạo video — AI đang dựng preview. Theo dõi ở trang Video, xong sẽ vào Hộp thư duyệt.');
-  emit('changed');
-  emit('close');
-}
-
 async function regenerate(): Promise<void> {
   const id = currentId.value;
   if (!id) return;
@@ -218,8 +208,8 @@ async function archive(): Promise<void> {
     :title="title"
     :description="
       isCreate
-        ? 'Viết lời thoại cho từng cảnh theo định dạng đã chọn. Lưu xong có thể tạo video ngay.'
-        : 'Sửa lời thoại nếu cần. Video chỉ được dựng khi bạn bấm “Tạo video”; một kịch bản dùng được nhiều lần.'
+        ? 'Viết lời thoại cho từng cảnh theo định dạng đã chọn. Lưu xong, kịch bản dùng được để tạo video ở popup Tạo video.'
+        : 'Sửa lời thoại nếu cần; một kịch bản dùng được nhiều lần khi tạo video.'
     "
     @close="emit('close')"
   >
@@ -232,31 +222,42 @@ async function archive(): Promise<void> {
       <div v-if="isCreate" class="grid gap-3 sm:grid-cols-2">
         <div>
           <label class="form-label" for="script-product">Sản phẩm</label>
-          <select id="script-product" v-model="productId" class="field h-11 w-full" :disabled="busy">
-            <option v-for="item in products" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
+          <AppSelect
+            button-id="script-product"
+            v-model="productId"
+            :options="productOptions"
+            class="w-full"
+            button-class="h-11"
+            :disabled="busy"
+          />
           <p v-if="products.length === 0" class="form-hint">
             Chưa có sản phẩm — <NuxtLink to="/products" class="font-semibold text-primary hover:underline">thêm sản phẩm</NuxtLink>.
           </p>
         </div>
         <div>
           <label class="form-label" for="script-template">Định dạng</label>
-          <select
-            id="script-template"
-            :value="templateId"
-            class="field h-11 w-full"
+          <AppSelect
+            button-id="script-template"
+            :model-value="templateId"
+            :options="templateOptions"
+            class="w-full"
+            button-class="h-11"
             :disabled="busy"
-            @change="changeTemplate(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="item in templates" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
+            @update:model-value="changeTemplate(String($event))"
+          />
           <p v-if="selectedTemplate" class="form-hint">{{ templateOutline(selectedTemplate) }} · {{ selectedTemplate.content.tone }}</p>
         </div>
       </div>
 
       <!-- Xem/sửa: thông tin kịch bản -->
       <div v-else-if="detail" class="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover/40 px-3 py-2 text-[0.85rem]">
-        <ProductThumb v-if="detail.productName" :name="detail.productName" :color="pickAccentColor(detail.productName)" :size="28" />
+        <ProductThumb
+          v-if="detail.productName"
+          :name="detail.productName"
+          :color="pickAccentColor(detail.productName)"
+          :image-url="detail.productImageUrl ?? null"
+          :size="28"
+        />
         <span class="font-semibold">{{ detail.productName }}</span>
         <span class="text-line">•</span>
         <span class="text-muted">{{ detail.script.origin === 'ai' ? 'AI viết' : 'Tự viết' }}</span>
@@ -285,7 +286,7 @@ async function archive(): Promise<void> {
         <p v-if="needsProductFix" class="text-[0.82rem] text-muted">
           Lỗi này nằm ở dữ liệu sản phẩm —
           <NuxtLink to="/products" class="font-semibold text-primary hover:underline">bổ sung ở trang Sản phẩm</NuxtLink>
-          rồi quay lại bấm “Tạo video”.
+          rồi quay lại tạo video.
         </p>
       </div>
 
@@ -333,21 +334,11 @@ async function archive(): Promise<void> {
           <button
             v-if="isCreate || isReady"
             type="button"
-            class="btn"
+            class="btn btn-primary"
             :disabled="busy || hasEmptyScene || (!isCreate && !isDirty) || (isCreate && !productId)"
             @click="save"
           >
-            {{ action === 'save' ? 'Đang lưu…' : 'Lưu' }}
-          </button>
-          <button
-            v-if="isCreate || isReady"
-            type="button"
-            class="btn btn-primary"
-            :disabled="busy || hasEmptyScene || (isCreate && !productId)"
-            @click="createVideo"
-          >
-            <AppIcon name="film" :size="16" :class="action === 'video' ? 'animate-pulse' : ''" />
-            {{ action === 'video' ? 'Đang gửi…' : 'Tạo video' }}
+            {{ action === 'save' ? 'Đang lưu…' : 'Lưu kịch bản' }}
           </button>
         </div>
       </div>

@@ -100,6 +100,7 @@ async function publishNow(): Promise<void> {
 /** Ghi nhận đăng tay (ngoài hệ thống) bằng link bài đăng. */
 const manualOpen = ref(false);
 const manualPlatform = ref<Platform>('tiktok');
+const platformOptions = PLATFORMS.map((platform) => ({ value: platform, label: PLATFORM_LABEL[platform] }));
 const manualUrl = ref('');
 const canManual = computed(() => /^https?:\/\/\S+$/.test(manualUrl.value.trim()));
 
@@ -309,9 +310,7 @@ function statusClass(status: PublishStatus): string {
         <div v-if="manualOpen" class="mt-4 rounded-lg border border-line p-3.5">
           <p class="mb-2 text-[0.85rem] text-muted">Đăng tay trên điện thoại/nền tảng rồi dán link bài đăng vào đây để ghi nhận.</p>
           <div class="flex flex-wrap items-center gap-2">
-            <select v-model="manualPlatform" class="field w-auto">
-              <option v-for="platform in PLATFORMS" :key="platform" :value="platform">{{ PLATFORM_LABEL[platform] }}</option>
-            </select>
+            <AppSelect v-model="manualPlatform" :options="platformOptions" class="w-40" aria-label="Nền tảng đăng thủ công" />
             <input v-model="manualUrl" type="url" class="field min-w-0 flex-1" placeholder="https://www.tiktok.com/@…/video/…" />
             <button class="btn btn-ok" :disabled="busy || !canManual" @click="recordManual">Ghi nhận</button>
           </div>
@@ -339,9 +338,7 @@ function statusClass(status: PublishStatus): string {
           <div class="mt-4 grid gap-2">
             <p class="text-[0.85rem] font-semibold">Nối kênh mới</p>
             <div class="flex gap-2">
-              <select v-model="newChannel.platform" class="field w-36">
-                <option v-for="platform in PLATFORMS" :key="platform" :value="platform">{{ PLATFORM_LABEL[platform] }}</option>
-              </select>
+              <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-36" aria-label="Nền tảng kênh mới" />
               <input v-model="newChannel.name" class="field min-w-0 flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
             </div>
             <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />

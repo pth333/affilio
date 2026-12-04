@@ -4,6 +4,16 @@ import type { AxiosRequestConfig } from 'axios';
 import type { AiScriptRequestResult, Page, ScriptDetail, ScriptListItem, ScriptRecord, ScriptStatus } from '~/types';
 import { http } from '~/utils/http';
 
+/** Kịch bản trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */
+export interface ScriptListItemView extends ScriptListItem {
+  productImageUrl: string | null;
+}
+
+/** Chi tiết kịch bản kèm ảnh sản phẩm cho popup soạn. */
+export interface ScriptDetailView extends ScriptDetail {
+  productImageUrl: string | null;
+}
+
 export interface ScriptListParams {
   status?: ScriptStatus;
   productId?: string;
@@ -23,8 +33,8 @@ const buildScriptPath = (id: string): string => `${SCRIPTS}/${encodeURIComponent
 
 export const scriptApi = {
   getScripts: (params: ScriptListParams = {}, config?: AxiosRequestConfig) =>
-    http.get<Page<ScriptListItem>>(SCRIPTS, { ...config, params }),
-  getScriptDetail: (id: string, config?: AxiosRequestConfig) => http.get<ScriptDetail>(buildScriptPath(id), config),
+    http.get<Page<ScriptListItemView>>(SCRIPTS, { ...config, params }),
+  getScriptDetail: (id: string, config?: AxiosRequestConfig) => http.get<ScriptDetailView>(buildScriptPath(id), config),
   /** Giao AI viết kịch bản cho nhiều sản phẩm (mỗi sản phẩm một kịch bản); trả về ngay, AI viết ở nền. */
   requestAi: (body: { productIds: string[]; templateId: string }, config?: AxiosRequestConfig) =>
     http.post<AiScriptRequestResult>(`${SCRIPTS}/ai`, body, config),

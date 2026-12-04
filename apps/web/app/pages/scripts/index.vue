@@ -2,13 +2,18 @@
 // Thư viện kịch bản (/api/scripts): AI viết ở nền hoặc tự viết; một kịch bản dùng tạo được nhiều video.
 // Cột Hành động chỉ dùng icon (hover để xem chức năng): sửa kịch bản và tạo video. Lỗi request đã được http interceptor báo.
 import type { TableColumn } from '@nuxt/ui';
-import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptListItem, type ScriptStatus, type ScriptTemplate } from '~/types';
+import type { ScriptListItemView } from '~/api/script';
+import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptStatus, type ScriptTemplate } from '~/types';
 
 definePageMeta({ title: 'Kịch bản' });
 
 const status = ref<ScriptStatus | ''>('');
+const statusOptions = [
+  { value: '', label: 'Tất cả (trừ đã lưu trữ)' },
+  ...SCRIPT_STATUSES.map((item) => ({ value: item, label: SCRIPT_STATUS_LABEL[item] })),
+];
 const keyword = ref('');
-const items = ref<ScriptListItem[]>([]);
+const items = ref<ScriptListItemView[]>([]);
 const cursor = ref<string | null>(null);
 const loading = ref(false);
 const templates = ref<ScriptTemplate[]>([]);
@@ -16,10 +21,8 @@ const showAiDialog = ref(false);
 const editorOpen = ref(false);
 /** null = tự viết kịch bản mới. */
 const editorScriptId = ref<string | null>(null);
-/** Kịch bản đang gửi tạo video từ nút trên dòng. */
-const creatingId = ref<string | null>(null);
 
-const columns: TableColumn<ScriptListItem>[] = [
+const columns: TableColumn<ScriptListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
   { accessorKey: 'templateId', header: 'Định dạng', meta: { class: { th: 'hidden md:table-cell', td: 'hidden text-muted md:table-cell' } } },
   { accessorKey: 'origin', header: 'Nguồn', meta: { class: { th: 'w-28', td: 'w-28' } } },
@@ -30,7 +33,7 @@ const columns: TableColumn<ScriptListItem>[] = [
     header: 'Cập nhật',
     meta: { class: { th: 'hidden w-44 sm:table-cell', td: 'hidden w-44 text-muted sm:table-cell' } },
   },
-  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
+  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-16 text-right', td: 'w-16 text-right' } } },
 ];
 
 const STATUS_TONE: Record<ScriptStatus, string> = {
@@ -43,10 +46,10 @@ const STATUS_TONE: Record<ScriptStatus, string> = {
 const templateNames = computed(() => new Map(templates.value.map((item) => [item.id, item.name])));
 
 /** Báo khi kịch bản AI vừa viết xong (đang viết → sẵn sàng) để người dùng không phải canh danh sách. */
-function notifyReady(previous: ScriptListItem[], next: ScriptListItem[]): void {
+function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[]): void {
   const before = new Map(previous.map((item) => [item.id, item.status]));
   const ready = next.filter((item) => item.status === 'ready' && before.get(item.id) === 'writing');
-  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — dùng nút “Sửa kịch bản” để xem lại hoặc “Tạo video”.`);
+  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — mở “Sửa kịch bản” để xem lại.`);
   else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong.`);
 }
 
@@ -85,22 +88,6 @@ async function loadTemplates(): Promise<void> {
 function openEditor(id: string | null): void {
   editorScriptId.value = id;
   editorOpen.value = true;
-}
-
-/** Tạo video ngay từ dòng kịch bản (dùng phiên bản hiện tại). Lỗi luật → mở popup để thấy cảnh báo chi tiết. */
-async function createVideo(item: ScriptListItem): Promise<void> {
-  if (creatingId.value || !item.currentVersionId) return;
-  creatingId.value = item.id;
-  try {
-    await scriptApi.createVideo(item.id, { versionId: item.currentVersionId });
-    message.success(`Đã tạo video cho “${item.productName}” — AI đang dựng preview, xong sẽ vào Hộp thư duyệt.`);
-    await loadScripts(true, true);
-  } catch {
-    // interceptor đã hiện thông báo lỗi; mở popup để xem cảnh báo luật / phiên bản mới nhất
-    openEditor(item.id);
-  } finally {
-    creatingId.value = null;
-  }
 }
 
 /** Kịch bản AI mới ở trạng thái "đang viết": bỏ lọc để người dùng thấy ngay. */
@@ -155,10 +142,7 @@ onBeforeUnmount(() => {
           <AppIcon name="search" :size="15" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
           <input v-model="keyword" class="field h-9 w-56 pl-8" type="search" placeholder="Tìm theo tên sản phẩm…" />
         </div>
-        <select v-model="status" class="field h-9">
-          <option value="">Tất cả (trừ đã lưu trữ)</option>
-          <option v-for="s in SCRIPT_STATUSES" :key="s" :value="s">{{ SCRIPT_STATUS_LABEL[s] }}</option>
-        </select>
+        <AppSelect v-model="status" :options="statusOptions" class="min-w-[190px]" aria-label="Lọc trạng thái kịch bản" />
         <button class="btn btn-sm h-9" :disabled="loading" @click="loadScripts()">
           <AppIcon name="rotate-ccw" :size="15" /> Làm mới
         </button>
@@ -168,7 +152,12 @@ onBeforeUnmount(() => {
     <UTable :data="items" :columns="columns" :ui="TABLE_UI" :loading="loading" :meta="{ class: { tr: 'hover:bg-hover' } }">
       <template #productName-cell="{ row }">
         <div class="flex items-center gap-3">
-          <ProductThumb :name="row.original.productName" :color="pickAccentColor(row.original.productName)" :size="38" />
+          <ProductThumb
+            :name="row.original.productName"
+            :color="pickAccentColor(row.original.productName)"
+            :image-url="row.original.productImageUrl ?? null"
+            :size="38"
+          />
           <div class="min-w-0">
             <p class="font-medium">{{ row.original.productName }}</p>
             <div v-if="row.original.status === 'writing'" class="flex items-center gap-1 text-[0.8rem] text-primary">
@@ -200,29 +189,8 @@ onBeforeUnmount(() => {
 
       <template #actions-cell="{ row }">
         <div class="flex items-center justify-end gap-1">
-          <button
-            type="button"
-            class="icon-btn size-8"
-            title="Sửa kịch bản"
-            aria-label="Sửa kịch bản"
-            :disabled="creatingId === row.original.id"
-            @click="openEditor(row.original.id)"
-          >
+          <button type="button" class="icon-btn size-8" title="Sửa kịch bản" aria-label="Sửa kịch bản" @click="openEditor(row.original.id)">
             <AppIcon name="pencil" :size="17" />
-          </button>
-          <button
-            type="button"
-            class="icon-btn size-8 text-primary hover:bg-primary-soft disabled:opacity-40"
-            :title="row.original.status === 'ready' ? 'Tạo video' : 'Kịch bản chưa sẵn sàng để tạo video'"
-            :aria-label="row.original.status === 'ready' ? 'Tạo video' : 'Kịch bản chưa sẵn sàng để tạo video'"
-            :disabled="row.original.status !== 'ready' || creatingId !== null"
-            @click="createVideo(row.original)"
-          >
-            <AppIcon
-              :name="creatingId === row.original.id ? 'rotate-ccw' : 'film'"
-              :size="17"
-              :class="creatingId === row.original.id ? 'animate-spin' : ''"
-            />
           </button>
         </div>
       </template>

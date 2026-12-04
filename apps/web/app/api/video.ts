@@ -20,6 +20,11 @@ export interface VideoListParams {
   limit?: number;
 }
 
+/** Video trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */
+export interface VideoListItemView extends VideoListItem {
+  productImageUrl: string | null;
+}
+
 const VIDEOS = '/videos';
 const buildVideoPath = (id: string): string => `${VIDEOS}/${encodeURIComponent(id)}`;
 
@@ -30,7 +35,8 @@ export interface CreateVideoBody {
 }
 
 export const videoApi = {
-  getVideos: (params: VideoListParams = {}, config?: AxiosRequestConfig) => http.get<Page<VideoListItem>>(VIDEOS, { ...config, params }),
+  getVideos: (params: VideoListParams = {}, config?: AxiosRequestConfig) =>
+    http.get<Page<VideoListItemView>>(VIDEOS, { ...config, params }),
   getVideoDetail: (id: string, config?: AxiosRequestConfig) => http.get<VideoDetail>(buildVideoPath(id), config),
   /** Lịch sử version (mới nhất trước) để xem/khôi phục. */
   getVersions: (id: string, config?: AxiosRequestConfig) => http.get<VideoVersionList>(`${buildVideoPath(id)}/versions`, config),

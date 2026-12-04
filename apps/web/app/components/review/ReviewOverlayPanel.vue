@@ -3,7 +3,6 @@
 // Video chính vẫn dựng từ kịch bản + AI; đây là các lớp phủ tuỳ chọn, lưu thành version mới.
 import { useReviewStore } from '~/stores/review';
 import {
-  FONT_GROUPS,
   FONT_GROUP_LABEL,
   FONT_OPTIONS,
   FONT_STACK,
@@ -120,6 +119,15 @@ const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(base
 const contentMissing = computed(() => textEnabled.value && !content.value.trim());
 const canSave = computed(() => props.canReview && !props.busy && dirty.value && !contentMissing.value);
 const trackOptions = computed(() => tracksForGenre(genre.value));
+const trackSelectOptions = computed(() => trackOptions.value.map((item) => ({ value: item.id, label: item.name })));
+const fontOptions = FONT_OPTIONS.map((item) => ({
+  value: item.key,
+  label: item.label,
+  description: FONT_GROUP_LABEL[item.group],
+}));
+const sizeOptions = TEXT_SIZE_OPTIONS.map((item) => ({ value: item.value, label: item.label }));
+const positionOptions = TEXT_POSITIONS.map((item) => ({ value: item, label: TEXT_POSITION_LABEL[item] }));
+const genreOptions = MUSIC_GENRES.map((item) => ({ value: item, label: MUSIC_GENRE_LABEL[item] }));
 const selectedTrack = computed(() => findMusicTrack(track.value));
 const previewAlign = computed(() => ({ top: 'items-start', center: 'items-center', bottom: 'items-end' })[position.value]);
 const previewSize = computed(() => Math.min(size.value, 30));
@@ -169,31 +177,17 @@ async function save(): Promise<void> {
 
       <div>
         <label class="block text-[0.8rem] font-medium">Font</label>
-        <select v-model="font" class="field mt-1 w-full" :disabled="!canReview || busy">
-          <optgroup v-for="group in FONT_GROUPS" :key="group" :label="FONT_GROUP_LABEL[group]">
-            <option
-              v-for="item in FONT_OPTIONS.filter((option) => option.group === group)"
-              :key="item.key"
-              :value="item.key"
-            >
-              {{ item.label }}
-            </option>
-          </optgroup>
-        </select>
+        <AppSelect v-model="font" :options="fontOptions" class="mt-1 w-full" :disabled="!canReview || busy" />
       </div>
 
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label class="block text-[0.8rem] font-medium">Cỡ chữ</label>
-          <select v-model.number="size" class="field mt-1 w-full" :disabled="!canReview || busy">
-            <option v-for="item in TEXT_SIZE_OPTIONS" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
+          <AppSelect v-model="size" :options="sizeOptions" class="mt-1 w-full" :disabled="!canReview || busy" />
         </div>
         <div>
           <label class="block text-[0.8rem] font-medium">Vị trí</label>
-          <select v-model="position" class="field mt-1 w-full" :disabled="!canReview || busy">
-            <option v-for="item in TEXT_POSITIONS" :key="item" :value="item">{{ TEXT_POSITION_LABEL[item] }}</option>
-          </select>
+          <AppSelect v-model="position" :options="positionOptions" class="mt-1 w-full" :disabled="!canReview || busy" />
         </div>
       </div>
 
@@ -242,16 +236,18 @@ async function save(): Promise<void> {
     <div v-if="musicEnabled" class="mt-2 space-y-3">
       <div>
         <label class="block text-[0.8rem] font-medium">Thể loại</label>
-        <select v-model="genre" class="field mt-1 w-full" :disabled="!canReview || busy" @change="onGenreChange">
-          <option v-for="item in MUSIC_GENRES" :key="item" :value="item">{{ MUSIC_GENRE_LABEL[item] }}</option>
-        </select>
+        <AppSelect
+          v-model="genre"
+          :options="genreOptions"
+          class="mt-1 w-full"
+          :disabled="!canReview || busy"
+          @change="onGenreChange"
+        />
       </div>
 
       <div>
         <label class="block text-[0.8rem] font-medium">Track</label>
-        <select v-model="track" class="field mt-1 w-full" :disabled="!canReview || busy">
-          <option v-for="item in trackOptions" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
+        <AppSelect v-model="track" :options="trackSelectOptions" class="mt-1 w-full" :disabled="!canReview || busy" />
         <p v-if="selectedTrack" class="mt-1 text-[0.78rem] text-muted">
           {{ MUSIC_GENRE_LABEL[selectedTrack.genre] }} · {{ formatTimecode(selectedTrack.duration) }}
         </p>

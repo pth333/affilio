@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { sha256, stableStringify } from '#src/spec/hash.ts';
-import type { Motion, Scene } from '#src/spec/schema.ts';
+import type { Motion, OutputSize, Scene, VideoSpec } from '#src/spec/schema.ts';
 
 /** Đổi preset render (độ phân giải, codec, filter…) thì tăng số này để cache cảnh cũ không bị dùng nhầm. */
 export const RENDER_PRESET_VERSION = 1;
@@ -15,10 +15,47 @@ export interface RenderPreset {
   x264Preset: string;
 }
 
+/** Codec/fps/crf theo loại bản render; kích thước lấy theo tỉ lệ xuất của từng phiên bản. */
 export const RENDER_PRESETS: Record<RenderPreset['name'], RenderPreset> = {
   preview: { name: 'preview', width: 540, height: 960, fps: 25, crf: 30, x264Preset: 'veryfast' },
   final: { name: 'final', width: 1080, height: 1920, fps: 30, crf: 20, x264Preset: 'medium' },
 };
+
+/** Kích thước thật theo tỉ lệ xuất: preview cạnh ngắn 540, final 1080 (đều là số chẵn để libx264 không lỗi). */
+export const OUTPUT_SIZE_DIMENSIONS: Record<OutputSize, { preview: readonly [number, number]; final: readonly [number, number] }> = {
+  '9:16': { preview: [540, 960], final: [1080, 1920] },
+  '16:9': { preview: [960, 540], final: [1920, 1080] },
+  '1:1': { preview: [540, 540], final: [1080, 1080] },
+  // 540×675 lệch 1px so với 4:5 nên làm tròn lên 676 để chiều cao chẵn (libx264 + yuv420p bắt buộc).
+  '4:5': { preview: [540, 676], final: [1080, 1350] },
+};
+
+/** Preset đầy đủ cho một lần render: codec theo `name`, kích thước theo tỉ lệ xuất. */
+export function renderPreset(name: RenderPreset['name'], outputSize: OutputSize = '9:16'): RenderPreset {
+  const [width, height] = OUTPUT_SIZE_DIMENSIONS[outputSize][name];
+  return { ...RENDER_PRESETS[name], width, height };
+}
+
+/**
+ * Khóa cache của cả một bản render: cùng spec + cùng tỉ lệ + cùng preset thì mp4 dùng lại được,
+ * kể cả khi nó thuộc phiên bản khác (đổi khung hình rồi quay lại không phải render lại).
+ */
+export function renderSpecHash(spec: VideoSpec, preset: RenderPreset): string {
+  return sha256(
+    stableStringify({
+      spec,
+      preset: {
+        name: preset.name,
+        width: preset.width,
+        height: preset.height,
+        fps: preset.fps,
+        crf: preset.crf,
+        x264Preset: preset.x264Preset,
+      },
+      presetVersion: RENDER_PRESET_VERSION,
+    }),
+  );
+}
 
 // ───────────────────────── Hash cache ─────────────────────────
 
@@ -28,10 +65,12 @@ export interface SceneHashInput {
   imageModel?: string;
   subtitleStyle: string;
   presetName: RenderPreset['name'];
+  /** Tỉ lệ xuất — khác tỉ lệ là khác khung hình nên phải khác hash. */
+  outputSize?: OutputSize;
 }
 
 /** Thiếu một đầu vào trong hash là sẽ dùng nhầm cache cũ (mục 7 plan v4). */
-export function sceneHash({ scene, imageModel, subtitleStyle, presetName }: SceneHashInput): string {
+export function sceneHash({ scene, imageModel, subtitleStyle, presetName, outputSize }: SceneHashInput): string {
   const visualSource = scene.visual.asset_id
     ? { asset_id: scene.visual.asset_id }
     : { prompt: scene.visual.prompt ?? null, model: imageModel ?? null };
@@ -47,6 +86,7 @@ export function sceneHash({ scene, imageModel, subtitleStyle, presetName }: Scen
       subtitleStyle,
       duration: scene.duration,
       preset: presetName,
+      outputSize: outputSize ?? '9:16',
       presetVersion: RENDER_PRESET_VERSION,
     }),
   );
