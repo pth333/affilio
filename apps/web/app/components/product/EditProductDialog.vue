@@ -109,7 +109,13 @@ async function removeCurrentImage(): Promise<void> {
   }
   const target = primaryImage.value;
   if (!target || !props.product) return;
-  if (!window.confirm('Xoá ảnh này khỏi sản phẩm?')) return;
+  const confirmed = await askConfirm({
+    title: 'Xoá ảnh sản phẩm',
+    message: 'Ảnh này sẽ bị gỡ khỏi sản phẩm. Bạn có thể tải ảnh khác thay thế.',
+    confirmLabel: 'Xoá ảnh',
+    tone: 'bad',
+  });
+  if (!confirmed) return;
   try {
     await productApi.deleteImage(props.product.id, target.id);
     images.value = images.value.filter((image) => image.id !== target.id);

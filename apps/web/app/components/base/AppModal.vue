@@ -19,13 +19,24 @@ const emit = defineEmits<{ close: [] }>();
 
 const panel = ref<HTMLElement | null>(null);
 let savedOverflow: string | null = null;
+/** Id trong ngăn xếp modal: Esc chỉ đóng modal trên cùng (confirm đè lên modal khác). */
+let modalId: number | null = null;
+
+function trackModal(open: boolean): void {
+  if (open && modalId === null) {
+    modalId = pushModal();
+  } else if (!open && modalId !== null) {
+    popModal(modalId);
+    modalId = null;
+  }
+}
 
 function requestClose(): void {
   if (!props.busy) emit('close');
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && props.open) requestClose();
+  if (event.key === 'Escape' && props.open && (modalId === null || isTopModal(modalId))) requestClose();
 }
 
 function lockScroll(locked: boolean): void {
@@ -42,17 +53,20 @@ function lockScroll(locked: boolean): void {
 watch(
   () => props.open,
   async (open) => {
+    trackModal(open);
     lockScroll(open);
     if (open) {
       await nextTick();
       panel.value?.focus();
     }
   },
+  { immediate: true },
 );
 
 onMounted(() => window.addEventListener('keydown', handleKeydown));
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown);
+  if (modalId !== null) popModal(modalId);
   lockScroll(false);
 });
 </script>

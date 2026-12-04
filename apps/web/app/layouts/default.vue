@@ -23,5 +23,6 @@ function handleVideoCreated(count: number): void {
     </div>
 
     <CreateVideoDialog :open="videoCreate.open" @close="videoCreate.hide" @created="handleVideoCreated" />
+    <ConfirmDialog />
   </div>
 </template>

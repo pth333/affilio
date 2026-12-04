@@ -54,10 +54,12 @@ const fontLabel = computed(() => {
 async function askRestore(): Promise<void> {
   const detail = versionDetail.value;
   if (!detail || detail.isCurrent || !canRestore.value || busy.value) return;
-  const ok = window.confirm(
-    `Khôi phục phiên bản v${detail.version.versionNo}? Video sẽ quay về chờ duyệt, bản hiện tại vẫn được giữ trong lịch sử.`,
-  );
-  if (!ok) return;
+  const confirmed = await askConfirm({
+    title: `Khôi phục phiên bản v${detail.version.versionNo}`,
+    message: 'Video sẽ quay về chờ duyệt, bản hiện tại vẫn được giữ trong lịch sử.',
+    confirmLabel: 'Khôi phục',
+  });
+  if (!confirmed) return;
   const restored = await store.restoreVersion(detail.version.id);
   if (restored) close();
 }

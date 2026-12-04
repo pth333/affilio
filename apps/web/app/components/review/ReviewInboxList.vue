@@ -47,16 +47,15 @@ function onOtherStatusChange(event: Event): void {
 }
 
 /** Duyệt hàng loạt là thao tác nặng: xác nhận trước khi gửi. */
-function askApproveSelected(): void {
+async function askApproveSelected(): Promise<void> {
   if (props.selectedCount === 0 || props.bulkBusy) return;
   const label = props.allSelected ? `tất cả ${props.selectedCount}` : `${props.selectedCount}`;
-  if (
-    window.confirm(
-      `Duyệt ${label} video đang chọn? Video chờ duyệt sẽ render bản cuối, video lỗi sẽ được duyệt lại.`,
-    )
-  ) {
-    emit('approve-selected');
-  }
+  const confirmed = await askConfirm({
+    title: `Duyệt ${label} video?`,
+    message: 'Video chờ duyệt sẽ render bản cuối, video lỗi sẽ được duyệt lại.',
+    confirmLabel: 'Duyệt',
+  });
+  if (confirmed) emit('approve-selected');
 }
 </script>
 

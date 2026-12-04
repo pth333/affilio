@@ -152,7 +152,13 @@ async function connectChannel(): Promise<void> {
 }
 
 async function removeChannel(channel: PublishChannel): Promise<void> {
-  if (!window.confirm(`Bỏ kết nối kênh "${channel.name}"?`)) return;
+  const confirmed = await askConfirm({
+    title: 'Bỏ kết nối kênh',
+    message: `Kênh “${channel.name}” sẽ không còn dùng để đăng bài. Video đã đăng vẫn giữ nguyên.`,
+    confirmLabel: 'Bỏ kết nối',
+    tone: 'bad',
+  });
+  if (!confirmed) return;
   try {
     await channelApi.remove(channel.id);
     message.success('Đã bỏ kết nối kênh.');

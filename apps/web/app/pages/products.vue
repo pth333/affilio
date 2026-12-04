@@ -77,7 +77,13 @@ async function copyAffiliateLink(product: Pick<LibraryProduct, 'affiliateUrl'>):
 /** Lưu trữ mềm: sản phẩm biến khỏi thư viện, kịch bản/video cũ vẫn giữ liên kết. */
 async function archiveProduct(product: LibraryProduct): Promise<void> {
   if (archivingId.value) return;
-  if (!window.confirm(`Lưu trữ “${product.name}”? Sản phẩm sẽ ẩn khỏi thư viện nhưng dữ liệu cũ vẫn giữ.`)) return;
+  const confirmed = await askConfirm({
+    title: 'Lưu trữ sản phẩm',
+    message: `“${product.name}” sẽ ẩn khỏi thư viện nhưng kịch bản/video cũ vẫn giữ.`,
+    confirmLabel: 'Lưu trữ',
+    tone: 'bad',
+  });
+  if (!confirmed) return;
   archivingId.value = product.id;
   try {
     await productApi.archiveProduct(product.id);
