@@ -14,6 +14,7 @@ const MAX_CLIP_BYTES = 200 * 1024 * 1024;
 
 interface ProductForm {
   name: string;
+  brand: string;
   category: string;
   price: number | null;
   affiliateUrl: string;
@@ -24,6 +25,7 @@ interface ProductForm {
 function createEmptyForm(): ProductForm {
   return {
     name: '',
+    brand: '',
     category: PRODUCT_CATEGORIES[0] ?? 'Công nghệ',
     price: null,
     affiliateUrl: '',
@@ -35,11 +37,15 @@ const form = ref<ProductForm>(createEmptyForm());
 const clips = ref<{ key: string; file: File }[]>([]);
 const draggingImage = ref(false);
 const draggingClip = ref(false);
+const saving = ref(false);
 const imageInput = ref<HTMLInputElement | null>(null);
 const clipInput = ref<HTMLInputElement | null>(null);
 
 const canSubmit = computed(
-  () => form.value.name.trim().length > 0 && /^https?:\/\/\S+$/i.test(form.value.affiliateUrl.trim()),
+  () =>
+    form.value.name.trim().length > 0 &&
+    /^https?:\/\/\S+$/i.test(form.value.affiliateUrl.trim()) &&
+    !saving.value,
 );
 
 function resetForm(): void {
@@ -110,24 +116,33 @@ function removeClip(key: string): void {
   clips.value = clips.value.filter((clip) => clip.key !== key);
 }
 
-function createProduct(): void {
+/** Tạo trên API (kèm ảnh), sau đó gắn clip tạm ở client; lỗi request đã được interceptor báo. */
+async function createProduct(): Promise<void> {
   if (!canSubmit.value) {
     message.warning('Nhập tên sản phẩm và link affiliate hợp lệ (bắt đầu bằng http).');
     return;
   }
-  const product = addProduct({
-    name: form.value.name,
-    category: form.value.category,
-    price: Number(form.value.price) || 0,
-    affiliateUrl: form.value.affiliateUrl,
-    imageUrl: form.value.imageUrl,
-  });
-  if (clips.value.length > 0) addClips(product.id, clips.value.map((clip) => clip.file));
+  saving.value = true;
+  try {
+    const product = await addProduct({
+      name: form.value.name,
+      brand: form.value.brand,
+      category: form.value.category,
+      price: Number(form.value.price) || 0,
+      affiliateUrl: form.value.affiliateUrl,
+      imageDataUrl: form.value.imageUrl,
+    });
+    if (clips.value.length > 0) addClips(product.id, clips.value.map((clip) => clip.file));
 
-  message.success(`Đã thêm “${product.name}” vào thư viện`);
-  emit('created', product);
-  resetForm();
-  emit('close');
+    message.success(`Đã thêm “${product.name}” vào thư viện`);
+    emit('created', product);
+    resetForm();
+    emit('close');
+  } catch {
+    // interceptor đã hiện thông báo lỗi
+  } finally {
+    saving.value = false;
+  }
 }
 </script>
 
@@ -135,6 +150,7 @@ function createProduct(): void {
   <AppModal
     :open="props.open"
     :width="700"
+    :busy="saving"
     eyebrow="Sản phẩm mới"
     title="Tạo sản phẩm"
     description="Thông tin càng đầy đủ, AI càng viết kịch bản sát sản phẩm."
@@ -144,12 +160,17 @@ function createProduct(): void {
       <div class="grid gap-4 sm:grid-cols-2">
         <label class="block sm:col-span-2">
           <span class="form-label">Tên sản phẩm</span>
-          <input v-model="form.name" class="field w-full" maxlength="200" placeholder="VD: Quạt mini để bàn Jisulife" />
+          <input v-model="form.name" class="field w-full" maxlength="200" placeholder="VD: Quạt mini để bàn Jisulife" :disabled="saving" />
+        </label>
+
+        <label class="block">
+          <span class="form-label">Thương hiệu</span>
+          <input v-model="form.brand" class="field w-full" maxlength="100" placeholder="VD: Jisulife" :disabled="saving" />
         </label>
 
         <label class="block">
           <span class="form-label">Danh mục</span>
-          <select v-model="form.category" class="field w-full">
+          <select v-model="form.category" class="field w-full" :disabled="saving">
             <option v-for="category in PRODUCT_CATEGORIES" :key="category" :value="category">{{ category }}</option>
           </select>
         </label>
@@ -164,14 +185,15 @@ function createProduct(): void {
               step="1000"
               class="field w-full pr-8 tabular-nums"
               placeholder="289000"
+              :disabled="saving"
             />
             <span class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted">đ</span>
           </span>
         </label>
 
-        <label class="block sm:col-span-2">
+        <label class="block">
           <span class="form-label">Link affiliate</span>
-          <input v-model="form.affiliateUrl" type="url" class="field w-full" placeholder="https://s.shopee.vn/…" />
+          <input v-model="form.affiliateUrl" type="url" class="field w-full" placeholder="https://s.shopee.vn/…" :disabled="saving" />
           <span class="form-hint">Link sản phẩm trên sàn — dùng để gắn vào caption khi đăng.</span>
         </label>
       </div>
@@ -257,9 +279,9 @@ function createProduct(): void {
           }}
         </p>
         <div class="flex gap-2">
-          <button type="button" class="btn" @click="emit('close')">Huỷ</button>
+          <button type="button" class="btn" :disabled="saving" @click="emit('close')">Huỷ</button>
           <button type="button" class="btn btn-primary" :disabled="!canSubmit" @click="createProduct">
-            <AppIcon name="plus" :size="16" /> Tạo sản phẩm
+            <AppIcon name="plus" :size="16" /> {{ saving ? 'Đang tạo…' : 'Tạo sản phẩm' }}
           </button>
         </div>
       </div>

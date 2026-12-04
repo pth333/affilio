@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from '@affilio/core';
+import { and, asc, eq, inArray, sql } from '@affilio/core';
 import type { Executor } from '@affilio/core';
 import { asset, productImage } from '@affilio/core';
 
@@ -129,4 +129,23 @@ export async function insertProductImage(db: Executor, input: InsertProductImage
 
 export async function deleteProductImage(db: Executor, imageId: string): Promise<void> {
   await db.delete(productImage).where(eq(productImage.id, imageId));
+}
+
+/**
+ * productId → storageKey ảnh chính (hoặc ảnh đầu tiên) cho danh sách sản phẩm,
+ * gom trong một query để bảng sản phẩm có thumbnail mà không N+1.
+ */
+export async function primaryImageKeys(db: Executor, productIds: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (productIds.length === 0) return result;
+  const rows = await db
+    .select({ productId: productImage.productId, storageKey: asset.storageKey, isPrimary: productImage.isPrimary })
+    .from(productImage)
+    .innerJoin(asset, eq(asset.id, productImage.assetId))
+    .where(inArray(productImage.productId, productIds))
+    .orderBy(asc(productImage.position), asc(productImage.id));
+  for (const row of rows) {
+    if (!result.has(row.productId) || row.isPrimary) result.set(row.productId, row.storageKey);
+  }
+  return result;
 }

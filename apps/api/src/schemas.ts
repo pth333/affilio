@@ -40,12 +40,20 @@ export type PageQuery = z.infer<typeof pageQuerySchema>;
 
 export const createProductSchema = z.object({
   name: z.string().trim().min(1).max(200),
+  /** Thương hiệu/nhãn hiển thị; bỏ trống = UI suy ra từ tên. */
+  brand: z.string().trim().max(100).optional(),
+  /** Giá tham khảo (VND) để gợi ý sản phẩm theo mức giá của kênh. */
+  price: z.number().int().min(0).max(10_000_000_000).optional(),
   affiliateUrl: httpUrl,
   sourceUrl: httpUrl.optional(),
   description: z.string().trim().max(5000).optional(),
   category: z.string().trim().max(100).optional(),
 });
 export type CreateProductInput = z.infer<typeof createProductSchema>;
+
+/** Sửa hồ sơ sản phẩm: gửi trường nào sửa trường đó. */
+export const updateProductSchema = createProductSchema.partial();
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 // ───────────────────────── Video ─────────────────────────
 

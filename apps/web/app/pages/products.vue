@@ -1,14 +1,20 @@
 <script setup lang="ts">
-// Thư viện sản phẩm: tìm/lọc ở client, bảng dùng UTable (Nuxt UI) với giao diện chung TABLE_UI.
+// Thư viện sản phẩm: dữ liệu từ API /products; tìm/lọc ghi lên URL, sửa và lưu trữ ngay trên bảng.
+// Bảng dùng UTable (Nuxt UI) với giao diện chung TABLE_UI.
 import type { TableColumn } from '@nuxt/ui';
 import type { LibraryProduct } from '~/types';
 
 definePageMeta({ title: 'Sản phẩm' });
 
-const { products } = useProductLibrary();
-const keyword = ref('');
-const category = ref('');
+const route = useRoute();
+const router = useRouter();
+const { products, loading, refresh } = useProductLibrary();
+
+const keyword = ref(queryText(route.query.q));
+const category = ref(queryText(route.query.category));
 const showCreateDialog = ref(false);
+const editing = ref<LibraryProduct | null>(null);
+const archivingId = ref('');
 
 const columns: TableColumn<LibraryProduct>[] = [
   { accessorKey: 'name', header: 'Sản phẩm' },
@@ -16,7 +22,7 @@ const columns: TableColumn<LibraryProduct>[] = [
   { accessorKey: 'price', header: 'Giá', meta: { class: { td: 'font-medium tabular-nums' } } },
   { id: 'affiliateUrl', header: 'Link affiliate' },
   { id: 'clips', header: 'Clip của tôi', meta: { class: { th: 'w-36', td: 'w-36' } } },
-  { id: 'actions', header: '', meta: { class: { th: 'w-12', td: 'w-12' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-24', td: 'w-24' } } },
 ];
 
 const categories = computed(() => [...new Set(products.value.map((product) => product.category))]);
@@ -30,21 +36,77 @@ const filtered = computed(() => {
   );
 });
 
+/** Đọc một giá trị query dạng chuỗi (bỏ qua mảng/null). */
+function queryText(value: unknown): string {
+  const text = Array.isArray(value) ? value[0] : value;
+  return typeof text === 'string' ? text : '';
+}
+
+/** Ghi bộ lọc lên URL; watch bên dưới là nơi duy nhất áp lại khi back/forward hoặc mở link. */
+function syncFilters(): void {
+  const query = { ...route.query };
+  const text = keyword.value.trim();
+  if (text) query.q = text;
+  else delete query.q;
+  if (category.value) query.category = category.value;
+  else delete query.category;
+  void router.replace({ query });
+}
+
+// Gõ tìm kiếm: chờ người dùng dừng tay mới ghi URL để không nhảy lịch sử liên tục.
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(keyword, () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(syncFilters, 300);
+});
+watch(category, () => syncFilters());
+
+watch(
+  () => [route.query.q, route.query.category] as const,
+  ([keywordQuery, categoryQuery]) => {
+    keyword.value = queryText(keywordQuery);
+    category.value = queryText(categoryQuery);
+  },
+);
+
 async function copyAffiliateLink(product: Pick<LibraryProduct, 'affiliateUrl'>): Promise<void> {
   if (await copyToClipboard(product.affiliateUrl)) message.success('Đã sao chép vào bộ nhớ tạm');
   else message.error('Trình duyệt chưa cho phép sao chép. Hãy sao chép thủ công.');
+}
+
+/** Lưu trữ mềm: sản phẩm biến khỏi thư viện, kịch bản/video cũ vẫn giữ liên kết. */
+async function archiveProduct(product: LibraryProduct): Promise<void> {
+  if (archivingId.value) return;
+  if (!window.confirm(`Lưu trữ “${product.name}”? Sản phẩm sẽ ẩn khỏi thư viện nhưng dữ liệu cũ vẫn giữ.`)) return;
+  archivingId.value = product.id;
+  try {
+    await productApi.archiveProduct(product.id);
+    message.success(`Đã lưu trữ “${product.name}”.`);
+    await refresh();
+  } catch {
+    // interceptor đã hiện thông báo lỗi
+  } finally {
+    archivingId.value = '';
+  }
 }
 
 /** Sản phẩm mới luôn nằm đầu thư viện: bỏ lọc để người dùng thấy ngay. */
 function handleProductCreated(): void {
   keyword.value = '';
   category.value = '';
+  if (route.query.q || route.query.category) syncFilters();
 }
+
+onMounted(() => void refresh());
+onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>
 
 <template>
   <PageHeader title="Thư viện sản phẩm" description="Sản phẩm bạn muốn quảng bá. AI dùng thông tin ở đây để viết kịch bản.">
     <template #actions>
+      <button class="btn" :disabled="loading" @click="refresh()">
+        <AppIcon name="rotate-ccw" :size="16" :class="loading ? 'animate-spin' : ''" /> Làm mới
+      </button>
       <button class="btn btn-primary" @click="showCreateDialog = true">
         <AppIcon name="plus" :size="17" /> Tạo sản phẩm
       </button>
@@ -67,6 +129,7 @@ function handleProductCreated(): void {
       :data="filtered"
       :columns="columns"
       :ui="{ ...TABLE_UI, base: 'w-full min-w-[820px] border-collapse' }"
+      :loading="loading"
       :meta="{ class: { tr: 'hover:bg-hover' } }"
     >
       <template #name-cell="{ row }">
@@ -101,9 +164,26 @@ function handleProductCreated(): void {
 
       <template #actions-header><span class="sr-only">Thao tác</span></template>
       <template #actions-cell="{ row }">
-        <button class="icon-btn" :aria-label="`Sửa ${row.original.name}`" @click="message.info('Chỉnh sửa sản phẩm sẽ sớm khả dụng.')">
-          <AppIcon name="pencil" :size="16" />
-        </button>
+        <div class="flex items-center justify-end gap-1">
+          <button class="icon-btn size-8" :aria-label="`Sửa ${row.original.name}`" title="Sửa sản phẩm" @click="editing = row.original">
+            <AppIcon name="pencil" :size="16" />
+          </button>
+          <button
+            class="icon-btn size-8 text-muted hover:text-bad"
+            :disabled="archivingId === row.original.id"
+            :aria-label="`Lưu trữ ${row.original.name}`"
+            title="Lưu trữ sản phẩm"
+            @click="archiveProduct(row.original)"
+          >
+            <AppIcon :name="archivingId === row.original.id ? 'rotate-ccw' : 'trash-2'" :size="16" :class="archivingId === row.original.id ? 'animate-spin' : ''" />
+          </button>
+        </div>
+      </template>
+
+      <template #loading>
+        <span class="inline-flex items-center gap-2 text-muted">
+          <AppIcon name="rotate-ccw" :size="16" class="animate-spin" /> Đang tải sản phẩm…
+        </span>
       </template>
 
       <template #empty>
@@ -132,4 +212,10 @@ function handleProductCreated(): void {
   </p>
 
   <CreateProductDialog :open="showCreateDialog" @close="showCreateDialog = false" @created="handleProductCreated" />
+  <EditProductDialog
+    :open="Boolean(editing)"
+    :product="editing"
+    @close="editing = null"
+    @saved="refresh()"
+  />
 </template>

@@ -69,6 +69,10 @@ export const product = pgTable(
       .notNull()
       .references(() => workspace.id),
     name: text('name').notNull(),
+    /** Thương hiệu/nhãn hiển thị; bỏ trống thì UI tự suy ra từ tên. */
+    brand: text('brand'),
+    /** Giá bán tham khảo (VND) để gợi ý sản phẩm theo mức giá của kênh. */
+    price: integer('price').notNull().default(0),
     affiliateUrl: text('affiliate_url').notNull(),
     sourceUrl: text('source_url'),
     description: text('description'),

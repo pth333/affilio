@@ -30,9 +30,27 @@ export interface VideoListItem {
 export interface Product {
   id: string;
   name: string;
+  /** Thương hiệu/nhãn hiển thị; null = UI tự suy ra từ tên. */
+  brand: string | null;
+  /** Giá tham khảo (VND). */
+  price: number;
   affiliateUrl: string;
   description: string | null;
   category: string | null;
+  /** URL ảnh chính; có trong response danh sách sản phẩm. */
+  imageUrl?: string | null;
+}
+
+/** Ảnh sản phẩm (bảng `product_image` + asset trong storage). */
+export interface ProductImage {
+  id: string;
+  assetId: string;
+  /** Đường dẫn `/api/media/...` để hiển thị. */
+  url: string;
+  alt: string | null;
+  position: number;
+  isPrimary: boolean;
+  mime: string;
 }
 
 export interface Scene {
@@ -208,7 +226,9 @@ export interface LibraryProduct {
   affiliateUrl: string;
   hasClip: boolean;
   color: string;
-  /** Ảnh sản phẩm (data URL khi người dùng tải lên). */
+  /** Mô tả chi tiết (dùng cho AI viết kịch bản và popup sửa). */
+  description?: string | null;
+  /** Ảnh sản phẩm: URL `/api/media/...` sau khi tải lên API. */
   imageUrl?: string | null;
   clips?: ProductClip[];
 }

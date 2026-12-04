@@ -29,6 +29,13 @@
       "when": 1795600000000,
       "tag": "0003_channel_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796385118827,
+      "tag": "0004_useful_killmonger",
+      "breakpoints": true
     }
   ]
 }

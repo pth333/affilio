@@ -1,69 +1,104 @@
-// Thư viện sản phẩm dùng chung cho màn Sản phẩm và popup tạo video.
-// Hiện dữ liệu mẫu nằm ở client (data/mock.ts); khi API có endpoint tải ảnh/clip thì chỉ thay
-// phần lưu trữ trong file này, giao diện không phải sửa.
-import { PRODUCTS } from '~/data/mock';
-import type { LibraryProduct, ProductClip } from '~/types';
+// Thư viện sản phẩm dùng chung cho màn Sản phẩm và các popup tạo video/kịch bản.
+// Dữ liệu đọc từ API /products; clip quay tay vẫn tạm giữ ở client vì chưa có API lưu clip sản phẩm.
+import type { LibraryProduct, Product, ProductClip } from '~/types';
 
-/** Ánh xạ id sản phẩm thư viện → id sản phẩm trên API, giữ lại qua lần tải trang. */
-const API_ID_STORAGE_KEY = 'affilio-library-api-ids';
+const products = ref<LibraryProduct[]>([]);
+const loading = ref(false);
+const loaded = ref(false);
+/** Clip kéo-thả trong phiên làm việc; chưa có backend nên không bền qua lần tải trang. */
+const localClips = new Map<string, ProductClip[]>();
+/** Lần tải đầu tiên dùng chung, tránh mỗi popup gọi API một lần. */
+let initialLoad: Promise<void> | null = null;
 
-const products = ref<LibraryProduct[]>(PRODUCTS.map((product) => ({ ...product, imageUrl: null, clips: [] })));
+function fallbackBrand(name: string): string {
+  return name.split(/\s+/).at(-1) ?? name;
+}
 
-function readApiIds(): Record<string, string> {
-  if (!import.meta.client) return {};
+function toLibraryProduct(product: Product): LibraryProduct {
+  const clips = localClips.get(product.id) ?? [];
+  return {
+    id: product.id,
+    name: product.name,
+    brand: product.brand?.trim() || fallbackBrand(product.name),
+    category: product.category ?? 'Khác',
+    price: product.price ?? 0,
+    affiliateUrl: product.affiliateUrl,
+    hasClip: clips.length > 0,
+    color: pickAccentColor(product.name),
+    description: product.description,
+    imageUrl: product.imageUrl ?? null,
+    clips,
+  };
+}
+
+/** Tải toàn bộ sản phẩm (phân trang con trỏ) để màn Sản phẩm tìm/lọc ở client như trước. */
+async function refresh(): Promise<void> {
+  loading.value = true;
   try {
-    const raw = localStorage.getItem(API_ID_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
-  } catch (err) {
-    console.warn('[useProductLibrary] không đọc được id sản phẩm đã lưu', err);
-    return {};
+    const items: Product[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page += 1) {
+      const result = await productApi.getProducts({ limit: 100, cursor });
+      items.push(...result.items);
+      const next = result.nextCursor ?? undefined;
+      if (!next) break;
+      cursor = next;
+    }
+    products.value = items.map(toLibraryProduct);
+    loaded.value = true;
+  } catch {
+    // interceptor đã hiện thông báo lỗi
+  } finally {
+    loading.value = false;
   }
 }
 
-const apiProductIds = ref<Record<string, string>>(readApiIds());
-
-function saveApiIds(): void {
-  if (!import.meta.client) return;
-  try {
-    localStorage.setItem(API_ID_STORAGE_KEY, JSON.stringify(apiProductIds.value));
-  } catch (err) {
-    console.warn('[useProductLibrary] không lưu được id sản phẩm', err);
-  }
+/** Nạp lần đầu khi có component dùng thư viện (SPA: chỉ chạy ở client). */
+function ensureLoaded(): void {
+  if (!import.meta.client || loaded.value || initialLoad) return;
+  initialLoad = refresh().finally(() => {
+    initialLoad = null;
+  });
 }
 
 export interface NewLibraryProduct {
   name: string;
+  brand?: string;
   category: string;
   price: number;
   affiliateUrl: string;
-  imageUrl?: string | null;
+  description?: string;
+  /** Data URL ảnh vừa chọn; API nhận base64 png/jpeg/webp ≤ 5 MB. */
+  imageDataUrl?: string | null;
 }
 
-/** Thông tin tối thiểu để đồng bộ sản phẩm lên API (nhận được cả object chỉ đọc). */
-export type ApiProductSyncInput = Pick<LibraryProduct, 'id' | 'name' | 'brand' | 'category' | 'affiliateUrl'>;
+/** Thông tin tối thiểu để lấy id API của sản phẩm (giữ tên hàm cho nơi gọi cũ). */
+export type ApiProductSyncInput = Pick<LibraryProduct, 'id'>;
 
 export function useProductLibrary() {
-  /** Thêm sản phẩm mới lên đầu thư viện. */
-  function addProduct(input: NewLibraryProduct): LibraryProduct {
-    const name = input.name.trim();
-    const product: LibraryProduct = {
-      id: `p-${crypto.randomUUID()}`,
-      name,
-      brand: name.split(/\s+/).at(-1) ?? name,
-      category: input.category,
+  ensureLoaded();
+
+  /** Tạo sản phẩm trên API (kèm ảnh nếu có) rồi thêm lên đầu thư viện. */
+  async function addProduct(input: NewLibraryProduct): Promise<LibraryProduct> {
+    const created = await productApi.createProduct({
+      name: input.name.trim(),
+      brand: input.brand?.trim() || undefined,
       price: input.price,
       affiliateUrl: input.affiliateUrl.trim(),
-      hasClip: false,
-      color: pickAccentColor(name),
-      imageUrl: input.imageUrl ?? null,
-      clips: [],
-    };
+      category: input.category,
+      description: input.description?.trim() || undefined,
+    });
+    let imageUrl: string | null = null;
+    if (input.imageDataUrl) {
+      const image = await productApi.uploadImage(created.id, { dataUrl: input.imageDataUrl, isPrimary: true });
+      imageUrl = image.url;
+    }
+    const product = toLibraryProduct({ ...created, imageUrl });
     products.value = [product, ...products.value];
     return product;
   }
 
-  /** Gắn clip vừa kéo thả vào sản phẩm; trả về số clip đã thêm. */
+  /** Gắn clip vừa kéo thả vào sản phẩm; trả về số clip đã thêm (chưa lưu lên API). */
   function addClips(productId: string, files: File[]): number {
     const product = products.value.find((item) => item.id === productId);
     if (!product) return 0;
@@ -73,28 +108,17 @@ export function useProductLibrary() {
       size: file.size,
       url: URL.createObjectURL(file),
     }));
-    product.clips = [...(product.clips ?? []), ...clips];
-    product.hasClip = product.clips.length > 0;
+    const merged = [...(localClips.get(productId) ?? []), ...clips];
+    localClips.set(productId, merged);
+    product.clips = merged;
+    product.hasClip = merged.length > 0;
     return clips.length;
   }
 
-  /**
-   * Bảo đảm sản phẩm có bản ghi trên API rồi trả về id để tạo video.
-   * Sản phẩm thư viện chỉ nằm ở client nên lần đầu dùng sẽ được tạo trên API; id được nhớ lại.
-   */
+  /** Sản phẩm trong thư viện đều là bản ghi API nên id dùng được ngay để tạo video/kịch bản. */
   async function ensureApiProductId(product: ApiProductSyncInput): Promise<string> {
-    const cached = apiProductIds.value[product.id];
-    if (cached) return cached;
-    const created = await productApi.createProduct({
-      name: product.name,
-      affiliateUrl: product.affiliateUrl,
-      category: product.category,
-      description: [product.brand, product.category].filter(Boolean).join(' · ') || undefined,
-    });
-    apiProductIds.value = { ...apiProductIds.value, [product.id]: created.id };
-    saveApiIds();
-    return created.id;
+    return product.id;
   }
 
-  return { products, addProduct, addClips, ensureApiProductId };
+  return { products, loading, loaded, refresh, addProduct, addClips, ensureApiProductId };
 }
