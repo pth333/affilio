@@ -180,6 +180,24 @@ export const MOTION_LABEL: Record<string, string> = {
   pan_right: 'Pan phải',
 };
 
+/** Giọng đọc có sẵn cho định dạng kịch bản; khớp provider `edge` của template trong core. */
+export const TEMPLATE_VOICES = [
+  { provider: 'edge', name: 'vi-VN-HoaiMyNeural', label: 'Nữ — HoaiMy' },
+  { provider: 'edge', name: 'vi-VN-NamMinhNeural', label: 'Nam — NamMinh' },
+] as const;
+
+/** "vi-VN-HoaiMyNeural" → "Nữ — HoaiMy"; giọng lạ (chưa khai báo) thì giữ nguyên tên. */
+export function templateVoiceLabel(name: string): string {
+  return TEMPLATE_VOICES.find((voice) => voice.name === name)?.label ?? name;
+}
+
+/** Khung cảnh mặc định cho định dạng mới: mở đầu → lợi ích → kêu gọi. */
+export const DEFAULT_TEMPLATE_SCENES = [
+  { role: 'hook', brief: 'Nêu đúng nỗi đau hoặc mong muốn của người xem', motion: '' },
+  { role: 'benefit', brief: 'Điểm mạnh chính, càng cụ thể càng tốt', motion: '' },
+  { role: 'cta', brief: 'Mời bấm link ở bio, nhắc ưu đãi nếu có', motion: '' },
+] as const;
+
 /** Nhãn tiếng Việt cho luật kiểm tra tự động của worker. */
 export const CHECK_RULE_LABEL: Record<string, string> = {
   duration_range: 'Độ dài video',

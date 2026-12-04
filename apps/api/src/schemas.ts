@@ -1,4 +1,13 @@
-import { MOTIONS, OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
+import {
+  MOTIONS,
+  OUTPUT_SIZES,
+  REVIEW_DECISIONS,
+  SCRIPT_NARRATION_MAX,
+  SCRIPT_STATUSES,
+  VIDEO_STATUSES,
+  editSchema,
+  templateContentSchema,
+} from '@affilio/core';
 import { z } from 'zod';
 
 /**
@@ -178,3 +187,12 @@ export const reviseSceneSchema = z.object({
   instruction: z.string().trim().max(1000).optional(),
 });
 export type ReviseSceneInput = z.infer<typeof reviseSceneSchema>;
+
+// ───────────────────────── Định dạng kịch bản ─────────────────────────
+
+/** Tạo định dạng riêng của workspace; nội dung validate bằng schema của core. */
+export const createTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  content: templateContentSchema,
+});
+export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
