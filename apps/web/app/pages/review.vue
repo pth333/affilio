@@ -46,8 +46,14 @@ const otherStatus = ref<VideoStatus | ''>(parseVideoStatusQuery(route.query.othe
 const previewSize = ref<OutputSize>('9:16');
 /** Cảnh đang xem trên preview; bấm timeline chỉ đổi cảnh, không nhảy tới editor. */
 const activeSceneId = ref('');
+/** Popover chữ & nhạc nằm ngay trong vùng preview, cạnh bộ chọn khung hình. */
+const showEditPanel = ref(false);
+/** Quyết định đang chờ xác nhận trong popup. */
+const pendingDecision = ref<ReviewDecision | null>(null);
 
 const statusLabel = computed(() => (status.value ? STATUS_LABEL[status.value] : ''));
+const retrying = computed(() => status.value === 'failed');
+const rendering = computed(() => status.value === 'approved' || status.value === 'rendering');
 const productName = computed(() => detail.value?.product.name ?? '');
 const versionNo = computed(() => detail.value?.version?.versionNo ?? null);
 const totalSeconds = computed(() => scenes.value.reduce((sum, scene) => sum + estimateSceneSeconds(scene), 0));
@@ -64,6 +70,7 @@ function syncQuery(id: string): void {
 
 /** Chọn video chỉ đổi URL; watcher `route.query.video` bên dưới là nơi duy nhất nạp chi tiết. */
 function selectVideo(id: string): void {
+  pendingDecision.value = null;
   if (id === store.selectedId) return;
   const query = { ...route.query, video: id };
   void router.replace({ query });
@@ -86,8 +93,16 @@ async function uploadSceneImage(sceneId: string, file: File): Promise<void> {
   await store.uploadSceneImage(sceneId, file);
 }
 
-async function decide(decision: ReviewDecision): Promise<void> {
-  await store.submitDecision(decision);
+function askDecision(decision: ReviewDecision): void {
+  if (decision === 'approve' ? !canApprove.value : !canReview.value) return;
+  pendingDecision.value = decision;
+}
+
+async function confirmDecision(): Promise<void> {
+  const decision = pendingDecision.value;
+  if (!decision || busy.value) return;
+  const ok = await store.submitDecision(decision);
+  if (ok) pendingDecision.value = null;
 }
 
 /** Đổi tỉ lệ khung: preview đổi ngay, lưu version mới để render dùng đúng kích thước. */
@@ -179,13 +194,25 @@ watch(
       <button class="btn" :disabled="!selectedId" @click="showVersions = true">
         <AppIcon name="history" :size="16" /> Phiên bản
       </button>
-      <NuxtLink to="/videos" class="btn"><AppIcon name="film" :size="16" /> Danh sách video</NuxtLink>
+      <template v-if="detail">
+        <button class="btn btn-bad" :disabled="!canReview || busy" @click="askDecision('reject')">
+          <AppIcon name="x" :size="16" /> Từ chối
+        </button>
+        <button class="btn btn-primary" :disabled="!canApprove || busy" @click="askDecision('approve')">
+          <AppIcon
+            :name="rendering ? 'rotate-ccw' : canApprove ? (retrying ? 'rotate-ccw' : 'check') : 'circle-check'"
+            :size="16"
+            :class="rendering ? 'animate-spin' : ''"
+          />
+          {{ rendering ? 'Đang render' : canApprove ? (retrying ? 'Duyệt lại' : 'Duyệt video') : 'Không cần duyệt' }}
+        </button>
+      </template>
     </template>
   </PageHeader>
 
   <ReviewEmptyState v-if="!selectedId && !detail && totalCount === 0" />
 
-  <div v-else class="grid gap-5 xl:grid-cols-[300px_minmax(0,1fr)_360px]">
+  <div v-else class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)_460px]">
     <ReviewInboxList
       :videos="pendingVideos"
       :failed-videos="failedVideos"
@@ -206,7 +233,7 @@ watch(
       @other-status-change="selectOtherStatus"
     />
 
-    <section v-if="detail" class="card p-5">
+    <section v-if="detail" class="card relative p-5">
       <div class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="text-[1.15rem] font-bold">{{ productName }}</h2>
         <StatusBadge v-if="status" :status="status" />
@@ -244,7 +271,7 @@ watch(
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
       </p>
 
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-hover/20 px-3 py-2">
+      <div class="relative z-20 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
         <div class="flex items-center gap-2">
           <AppIcon name="layout-grid" :size="15" class="text-muted" />
           <span class="text-[0.82rem] font-medium">Khung hình</span>
@@ -259,13 +286,34 @@ watch(
             </option>
           </select>
         </div>
-        <span class="text-[0.78rem] text-muted">
-          {{
-            canChangeOutputSize
-              ? 'Đổi tỉ lệ để thay đổi vùng xem trước'
-              : 'Chỉ đổi được khi video chờ duyệt, cần sửa, sẵn sàng hoặc lỗi'
-          }}
-        </span>
+
+        <button type="button" class="btn btn-sm" :disabled="!detail.version" @click="showEditPanel = !showEditPanel">
+          <AppIcon name="type" :size="15" /> Chữ &amp; nhạc
+        </button>
+
+        <div
+          v-if="showEditPanel"
+          class="absolute top-full right-0 z-30 mt-2 w-[min(420px,calc(100vw-2rem))]"
+        >
+          <div class="relative">
+            <button
+              type="button"
+              class="absolute top-3 right-3 z-10 grid size-7 place-items-center rounded-md text-muted hover:bg-hover"
+              aria-label="Đóng chữ và nhạc"
+              @click="showEditPanel = false"
+            >
+              <AppIcon name="x" :size="14" />
+            </button>
+            <ReviewOverlayPanel
+              v-if="detail.version"
+              :version-id="detail.version.id"
+              :edit="detail.version.spec.edit ?? EMPTY_EDIT"
+              :default-text="scenes[0]?.narration ?? ''"
+              :can-review="canReview"
+              :busy="busy"
+            />
+          </div>
+        </div>
       </div>
       <p
         v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
@@ -293,39 +341,25 @@ watch(
           />
         </template>
       </ReviewVideoPreview>
-
-      <SceneEditorList
-        :version-id="detail.version?.id ?? ''"
-        :scenes="scenes"
-        :can-review="canReview"
-        :busy="busy"
-        :scene-images="detail.sceneImages ?? {}"
-      />
     </section>
 
     <aside v-if="detail" class="flex flex-col gap-5">
-      <ReviewOverlayPanel
-        v-if="detail.version"
-        :version-id="detail.version.id"
-        :edit="detail.version.spec.edit ?? EMPTY_EDIT"
-        :default-text="scenes[0]?.narration ?? ''"
-        :can-review="canReview"
-        :busy="busy"
-      />
-      <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
-      <!-- Giữ đúng vị trí cuối cột; chỉ thêm sticky đáy trên desktop. -->
-      <div class="xl:sticky xl:bottom-0 xl:z-10 xl:-mx-2 xl:border-t xl:border-line/60 xl:bg-bg/95 xl:px-2 xl:pt-3 xl:pb-4 xl:backdrop-blur-sm">
-        <ReviewDecisionPanel
-          class="shadow-sm"
-          :can-approve="canApprove"
-          :can-reject="canReview"
+      <section class="card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-[1.05rem] font-semibold">Kịch bản &amp; cảnh</h2>
+          <span class="text-[0.78rem] text-muted">{{ scenes.length }} cảnh</span>
+        </div>
+        <SceneEditorList
+          :version-id="detail.version?.id ?? ''"
+          :scenes="scenes"
+          :can-review="canReview"
           :busy="busy"
-          :retrying="status === 'failed'"
-          :rendering="status === 'approved' || status === 'rendering'"
-          @approve="decide('approve')"
-          @reject="decide('reject')"
+          :scene-images="detail.sceneImages ?? {}"
+          :motion-defaults="detail.sceneMotionDefaults ?? {}"
+          @preview="selectScene"
         />
-      </div>
+      </section>
+      <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
     </aside>
 
     <p v-if="!detail && selectedId" class="card p-5 text-muted">
@@ -333,6 +367,40 @@ watch(
       {{ loadingDetail ? 'Đang tải video…' : 'Không tải được video này. Thử làm mới hoặc chọn video khác.' }}
     </p>
   </div>
+
+  <AppModal
+    :open="pendingDecision !== null"
+    :title="pendingDecision === 'approve' ? (retrying ? 'Duyệt lại video?' : 'Duyệt video?') : 'Từ chối video?'"
+    description="Xác nhận trước khi gửi quyết định cho video này."
+    :width="460"
+    :busy="busy"
+    @close="pendingDecision = null"
+  >
+    <p class="text-[0.92rem] leading-relaxed text-fg/90">
+      {{
+        pendingDecision === 'approve'
+          ? retrying
+            ? 'Video sẽ được duyệt lại và render lại bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
+            : 'Video sẽ được duyệt và render bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
+          : 'Bản nháp sẽ bị từ chối và chuyển sang trạng thái cần sửa để bạn chỉnh lại.'
+      }}
+    </p>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn" :disabled="busy" @click="pendingDecision = null">Huỷ</button>
+        <button
+          type="button"
+          class="btn"
+          :class="pendingDecision === 'approve' ? 'btn-primary' : 'btn-bad'"
+          :disabled="busy"
+          @click="confirmDecision"
+        >
+          <AppIcon :name="pendingDecision === 'approve' ? 'check' : 'x'" :size="16" />
+          {{ pendingDecision === 'approve' ? (retrying ? 'Duyệt lại' : 'Duyệt video') : 'Từ chối' }}
+        </button>
+      </div>
+    </template>
+  </AppModal>
 
   <ReviewVersionHistory :open="showVersions" @close="showVersions = false" />
 </template>

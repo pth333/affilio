@@ -168,6 +168,18 @@ export const SCENE_ROLE_LABEL: Record<string, string> = {
   cta: 'Kêu gọi',
 };
 
+/** Hiệu ứng chuyển động có thể chọn cho một cảnh; khớp `MOTIONS` bên @affilio/core. */
+export const MOTION_OPTIONS = ['static', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right'] as const;
+
+/** Nhãn tiếng Việt cho hiệu ứng chuyển động. */
+export const MOTION_LABEL: Record<string, string> = {
+  static: 'Không hiệu ứng',
+  zoom_in: 'Zoom in',
+  zoom_out: 'Zoom out',
+  pan_left: 'Pan trái',
+  pan_right: 'Pan phải',
+};
+
 /** Nhãn tiếng Việt cho luật kiểm tra tự động của worker. */
 export const CHECK_RULE_LABEL: Record<string, string> = {
   duration_range: 'Độ dài video',

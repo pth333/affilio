@@ -63,6 +63,9 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Chọn tất cả + duyệt hàng loạt video chờ duyệt và duyệt lại video lỗi.
 - [x] Card Quyết định giữ đúng vị trí cuối cột, sticky đáy trên desktop.
 - [x] Bỏ hiển thị lịch sử duyệt khỏi card kiểm tra.
+- [x] Ẩn ô prompt ảnh AI; nút **Tạo lại ảnh** nằm cùng hàng **Lưu cảnh** / **Nhờ AI sửa lời thoại**.
+- [x] Đổi tên nút AI thành **Nhờ AI sửa lời thoại** để phân biệt với ảnh; lưu cảnh tự chuyển preview về đúng cảnh và cập nhật ngay.
+- [x] Tạo lại ảnh dùng biến thể mới (`visual.variant`) để cùng prompt vẫn sinh ảnh khác.
 
 #### Version & khôi phục
 - [x] Nút **Phiên bản** ngang hàng nút Danh sách video.

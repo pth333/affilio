@@ -1,4 +1,5 @@
 - Tất cả những hàm có khả năng sẽ tái sử dụng trong tương lai hãy viết trong vào 1 file
 - Chỉ được làm trong phạm vi yêu cầu
 - Bộ lọc của các trang lấy từ route query
-- Cập nhật file TASKS.md sau mỗi lần commit
+- Chỉ cập nhật file TASKS.md sau mỗi lần commit git
+- Không đọc file .env

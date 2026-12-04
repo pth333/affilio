@@ -1,4 +1,4 @@
-import { OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
+import { MOTIONS, OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
 import { z } from 'zod';
 
 /**
@@ -124,10 +124,12 @@ export const productImageParamsSchema = z.object({ id: idSchema, imageId: idSche
 export const mediaParamsSchema = z.object({ '*': z.string().min(1).max(1024) });
 
 
-/** Người duyệt sửa tay lời thoại của một cảnh (tạo phiên bản mới). */
+/** Người duyệt sửa tay lời thoại (và tuỳ chọn hiệu ứng) của một cảnh (tạo phiên bản mới). */
 export const updateSceneSchema = z.object({
   versionId: idSchema,
   narration: z.string().trim().min(1).max(400),
+  /** Bỏ trống = giữ hiệu ứng hiện tại của cảnh. */
+  motion: z.enum(MOTIONS).optional(),
 });
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
 

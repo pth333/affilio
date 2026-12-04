@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '#src/db/index.ts';
 import { template } from '#src/db/schema.ts';
-import { SCENE_ROLES } from '#src/spec/schema.ts';
+import { MOTIONS, SCENE_ROLES, type Motion } from '#src/spec/schema.ts';
 
 /**
  * Template = "định dạng kịch bản": thứ tự cảnh, giọng điệu, giọng đọc.
@@ -17,6 +17,8 @@ export const templateContentSchema = z.object({
         role: z.enum(SCENE_ROLES),
         /** Gợi ý nội dung cho cảnh này (đưa nguyên văn vào prompt). */
         brief: z.string().min(1).optional(),
+        /** Hiệu ứng riêng cho cảnh này; bỏ trống = dùng `motion` của template. */
+        motion: z.enum(MOTIONS).optional(),
       }),
     )
     .min(1)
@@ -27,8 +29,18 @@ export const templateContentSchema = z.object({
     .default({ provider: 'edge', name: 'vi-VN-HoaiMyNeural' }),
   /** Số câu tối đa mỗi cảnh. */
   maxSentencesPerScene: z.number().int().min(1).max(4).default(2),
+  /**
+   * Hiệu ứng chuyển động mặc định cho cảnh (zoom/pan). Đây là nơi duy nhất quyết định
+   * hiệu ứng khi người dùng chưa chọn gì — render không tự gán.
+   */
+  motion: z.enum(MOTIONS).default('static'),
 });
 export type TemplateContent = z.infer<typeof templateContentSchema>;
+
+/** Hiệu ứng của cảnh thứ `index`: ưu tiên khai báo riêng của cảnh, sau đó tới mặc định template. */
+export function templateSceneMotion(content: TemplateContent, index: number): Motion {
+  return content.scenes[index]?.motion ?? content.motion;
+}
 
 export type Template = typeof template.$inferSelect;
 
@@ -44,6 +56,7 @@ export const FALLBACK_CONTENT: TemplateContent = {
   tone: 'thân thiện, thuyết phục, không cam kết quá đà',
   voice: { provider: 'edge', name: 'vi-VN-HoaiMyNeural' },
   maxSentencesPerScene: 2,
+  motion: 'static',
 };
 
 export const DEFAULT_TEMPLATE_ID = 'tpl-ugc';
@@ -55,15 +68,16 @@ export const DEFAULT_TEMPLATES: readonly { id: string; name: string; content: Te
     name: 'Review trải nghiệm (UGC)',
     content: {
       scenes: [
-        { role: 'hook', brief: 'Nêu đúng nỗi đau người xem đang gặp' },
-        { role: 'problem', brief: 'Cách thông thường thất bại ở đâu' },
-        { role: 'benefit', brief: 'Điểm mạnh chính, càng cụ thể càng tốt' },
-        { role: 'demo', brief: 'Cảnh quay thật, thao tác sử dụng sản phẩm' },
-        { role: 'cta', brief: 'Mời bấm link ở bio, nhắc ưu đãi nếu có' },
+        { role: 'hook', brief: 'Nêu đúng nỗi đau người xem đang gặp', motion: 'zoom_in' },
+        { role: 'problem', brief: 'Cách thông thường thất bại ở đâu', motion: 'zoom_in' },
+        { role: 'benefit', brief: 'Điểm mạnh chính, càng cụ thể càng tốt', motion: 'zoom_in' },
+        { role: 'demo', brief: 'Cảnh quay thật, thao tác sử dụng sản phẩm', motion: 'static' },
+        { role: 'cta', brief: 'Mời bấm link ở bio, nhắc ưu đãi nếu có', motion: 'zoom_out' },
       ],
       tone: 'như người thật review, gần gũi, không quảng cáo lộ liễu',
       voice: { provider: 'edge', name: 'vi-VN-HoaiMyNeural' },
       maxSentencesPerScene: 2,
+      motion: 'zoom_in',
     },
   },
   {
@@ -71,15 +85,16 @@ export const DEFAULT_TEMPLATES: readonly { id: string; name: string; content: Te
     name: 'Top 3 lý do',
     content: {
       scenes: [
-        { role: 'hook', brief: 'Hứa hẹn 3 lý do khiến người xem phải xem hết' },
-        { role: 'benefit', brief: 'Lý do thứ nhất, cụ thể và dễ hiểu' },
-        { role: 'benefit', brief: 'Lý do thứ hai' },
-        { role: 'proof', brief: 'Bằng chứng thật: ảnh sản phẩm, phản hồi người dùng' },
-        { role: 'cta', brief: 'Kết lại bằng lời mời mua kèm ưu đãi' },
+        { role: 'hook', brief: 'Hứa hẹn 3 lý do khiến người xem phải xem hết', motion: 'zoom_in' },
+        { role: 'benefit', brief: 'Lý do thứ nhất, cụ thể và dễ hiểu', motion: 'pan_right' },
+        { role: 'benefit', brief: 'Lý do thứ hai', motion: 'pan_right' },
+        { role: 'proof', brief: 'Bằng chứng thật: ảnh sản phẩm, phản hồi người dùng', motion: 'static' },
+        { role: 'cta', brief: 'Kết lại bằng lời mời mua kèm ưu đãi', motion: 'zoom_in' },
       ],
       tone: 'dứt khoát, liệt kê nhanh, nhiều thông tin',
       voice: { provider: 'edge', name: 'vi-VN-NamMinhNeural' },
       maxSentencesPerScene: 2,
+      motion: 'zoom_in',
     },
   },
   {
@@ -87,14 +102,15 @@ export const DEFAULT_TEMPLATES: readonly { id: string; name: string; content: Te
     name: 'Cảnh báo trước khi mua',
     content: {
       scenes: [
-        { role: 'hook', brief: 'Cảnh báo: đừng mua nếu chưa biết điều này' },
-        { role: 'problem', brief: 'Sai lầm thường gặp khi chọn sản phẩm loại này' },
-        { role: 'benefit', brief: 'Sản phẩm này khác gì, giải quyết đúng vấn đề đó' },
-        { role: 'cta', brief: 'Chốt bằng link mua an toàn, chính hãng' },
+        { role: 'hook', brief: 'Cảnh báo: đừng mua nếu chưa biết điều này', motion: 'zoom_in' },
+        { role: 'problem', brief: 'Sai lầm thường gặp khi chọn sản phẩm loại này', motion: 'zoom_out' },
+        { role: 'benefit', brief: 'Sản phẩm này khác gì, giải quyết đúng vấn đề đó', motion: 'zoom_in' },
+        { role: 'cta', brief: 'Chốt bằng link mua an toàn, chính hãng', motion: 'static' },
       ],
       tone: 'cảnh báo nhưng thiện chí, đáng tin',
       voice: { provider: 'edge', name: 'vi-VN-HoaiMyNeural' },
       maxSentencesPerScene: 2,
+      motion: 'zoom_in',
     },
   },
   {
@@ -102,14 +118,15 @@ export const DEFAULT_TEMPLATES: readonly { id: string; name: string; content: Te
     name: 'So sánh A vs B',
     content: {
       scenes: [
-        { role: 'hook', brief: 'Đặt câu hỏi: nên chọn cái nào?' },
-        { role: 'compare', brief: 'So sánh trực tiếp hai lựa chọn cùng phân khúc' },
-        { role: 'proof', brief: 'Bằng chứng thật để kết luận' },
-        { role: 'cta', brief: 'Kết luận + link mua sản phẩm được chọn' },
+        { role: 'hook', brief: 'Đặt câu hỏi: nên chọn cái nào?', motion: 'zoom_in' },
+        { role: 'compare', brief: 'So sánh trực tiếp hai lựa chọn cùng phân khúc', motion: 'pan_left' },
+        { role: 'proof', brief: 'Bằng chứng thật để kết luận', motion: 'static' },
+        { role: 'cta', brief: 'Kết luận + link mua sản phẩm được chọn', motion: 'static' },
       ],
       tone: 'khách quan, có so sánh, không dìm hàng quá đà',
       voice: { provider: 'edge', name: 'vi-VN-NamMinhNeural' },
       maxSentencesPerScene: 3,
+      motion: 'zoom_in',
     },
   },
 ];
@@ -121,6 +138,13 @@ export async function seedDefaultTemplates(db: Db): Promise<void> {
       .insert(template)
       .values({ id: item.id, version: 1, workspaceId: null, name: item.name, status: 'active', content: item.content })
       .onConflictDoNothing();
+  }
+  // Bản seed trước khi có trường hiệu ứng thì bổ sung `motion` (giữ nguyên version), để video mới
+  // lấy đúng hiệu ứng mặc định của template thay vì rơi về "không hiệu ứng".
+  for (const item of DEFAULT_TEMPLATES) {
+    const where = and(eq(template.id, item.id), eq(template.version, 1), isNull(template.workspaceId));
+    const [row] = await db.select({ content: template.content }).from(template).where(where);
+    if (row && !('motion' in row.content)) await db.update(template).set({ content: item.content }).where(where);
   }
 }
 

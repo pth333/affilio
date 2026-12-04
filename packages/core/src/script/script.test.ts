@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergeNarrations } from '#src/script/index.ts';
 import { validSpec } from '#src/test/fixtures.ts';
+import type { TemplateContent } from '#src/template/index.ts';
 import { assembleSpec } from '#src/video/draft.ts';
 
 describe('assembleSpec (kịch bản tự viết)', () => {
@@ -34,6 +35,29 @@ describe('assembleSpec (kịch bản tự viết)', () => {
   it('lời thoại rỗng thì spec không hợp lệ', () => {
     const r = assembleSpec({ ...base, productImageIds: ['ast_1'], scenes: [{ role: 'hook', narration: '   ' }] });
     expect(r.ok).toBe(false);
+  });
+
+  it('hiệu ứng lấy theo template: cảnh khai báo riêng trước, còn lại theo mặc định template', () => {
+    const templateContent: TemplateContent = {
+      scenes: [
+        { role: 'hook', motion: 'zoom_in' },
+        { role: 'demo', motion: 'static' },
+        { role: 'cta' },
+      ],
+      tone: 'thân thiện',
+      voice: { provider: 'stub', name: 'vi' },
+      maxSentencesPerScene: 2,
+      motion: 'pan_left',
+    };
+    const r = assembleSpec({ ...base, productImageIds: ['ast_1'], templateContent, scenes });
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    expect(r.value.scenes.map((s) => s.visual.motion)).toEqual(['zoom_in', 'static', 'pan_left']);
+  });
+
+  it('không có template thì không tự gán hiệu ứng', () => {
+    const r = assembleSpec({ ...base, productImageIds: ['ast_1'], scenes });
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    expect(r.value.scenes.map((s) => s.visual.motion)).toEqual(['static', 'static', 'static']);
   });
 });
 

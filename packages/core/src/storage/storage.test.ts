@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLocalStorage, normalizeStorageKey, type Storage } from '#src/storage/index.ts';
+import { createLocalStorage, createR2Storage, isStorageObjectMissing, normalizeStorageKey, StorageObjectNotFoundError, type Storage } from '#src/storage/index.ts';
 
 const created: string[] = [];
 
@@ -86,5 +86,31 @@ describe('storage cục bộ', () => {
     expect(await storage.list('video')).toEqual(['video/a.mp4', 'video/b.mp4']);
     expect(await storage.list('asset')).toEqual(['asset/c.png']);
     expect(await storage.list('khong-co')).toEqual([]);
+  });
+
+  it('materialize khóa chưa có thì báo "tệp đã mất" để tầng trên sinh lại thay vì chết', async () => {
+    const storage = await freshStorage();
+    await storage.put('asset/co.png', 'x');
+
+    await expect(storage.materialize('asset/khong-co.jpg')).rejects.toBeInstanceOf(StorageObjectNotFoundError);
+    expect(await storage.materialize('asset/co.png')).toBe(join(storage.root, 'asset', 'co.png'));
+
+    const missing = await storage.materialize('asset/khong-co.jpg').catch((err: unknown) => err);
+    expect(isStorageObjectMissing(missing)).toBe(true);
+    expect(isStorageObjectMissing(new Error('R2 GET lỗi 403'))).toBe(false);
+  });
+});
+
+describe('cấu hình R2', () => {
+  const base = { bucket: 'affilio-images', accessKeyId: 'k', secretAccessKey: 's', cacheDir: '.' };
+
+  it('chặn endpoint dán kèm bucket (URL sẽ lặp bucket và mọi GET/PUT 404)', () => {
+    expect(() => createR2Storage({ ...base, endpoint: 'https://acc.r2.cloudflarestorage.com/affilio-images' })).toThrow(
+      /R2_ENDPOINT không được chứa bucket/,
+    );
+  });
+
+  it('nhận endpoint domain bình thường', () => {
+    expect(() => createR2Storage({ ...base, endpoint: 'https://acc.r2.cloudflarestorage.com/' })).not.toThrow();
   });
 });

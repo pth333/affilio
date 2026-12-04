@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { newId, type Db, type Storage } from '@affilio/core';
+import { newId, productImageKey, type Db, type Storage } from '@affilio/core';
 import { findAssetBySha, insertAsset } from '#src/repositories/asset.repository.ts';
 import {
   clearPrimaryImage,
@@ -94,7 +94,7 @@ async function ensureAsset(
 
   const assetId = newId('asset');
   // Khóa nằm trong namespace của workspace để route /api/media chỉ phục vụ tệp của chính workspace đó.
-  const storageKey = `ws/${input.workspaceId}/products/${input.productId}/${randomUUID()}.${input.ext}`;
+  const storageKey = productImageKey(input.workspaceId, input.productId, `${randomUUID()}.${input.ext}`);
   const stored = await storage.put(storageKey, input.bytes);
 
   try {

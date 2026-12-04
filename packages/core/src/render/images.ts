@@ -6,6 +6,8 @@ import { asset } from '#src/db/schema.ts';
 import { callProvider, type ProviderSet } from '#src/providers/index.ts';
 import { imageKey } from '#src/render/index.ts';
 import type { Storage } from '#src/storage/index.ts';
+import { isStorageObjectMissing } from '#src/storage/index.ts';
+import { aiImageKey } from '#src/storage/keys.ts';
 import type { VideoSpec } from '#src/spec/schema.ts';
 
 /**
@@ -50,6 +52,62 @@ async function findAssetBy(db: Db, where: SQL | undefined): Promise<AssetRow | u
   return row;
 }
 
+/** Trả đường dẫn tệp nếu còn; null khi tệp đã mất (lỗi storage khác thì ném ra để retry). */
+async function materializeIfPresent(storage: Storage, key: string): Promise<string | null> {
+  try {
+    return await storage.materialize(key);
+  } catch (err) {
+    if (isStorageObjectMissing(err)) return null;
+    throw err;
+  }
+}
+
+/** Gọi provider sinh một ảnh; hết hạn mức ngày thì ném lỗi để activity retry/đánh dấu failed. */
+async function generateImageBytes(
+  db: Db,
+  providers: ProviderSet,
+  params: { workspaceId: string; prompt: string; videoId?: string | undefined; signal?: AbortSignal | undefined },
+): Promise<Buffer> {
+  const provider = providers.image;
+  const request = { prompt: params.prompt, ...AI_IMAGE_SIZE };
+  const outcome = await callProvider(
+    db,
+    {
+      workspaceId: params.workspaceId,
+      purpose: 'image',
+      provider: provider.provider,
+      model: provider.model,
+      estUnits: provider.estimateUnits(request),
+      dailyLimit: providers.dailyLimits[provider.provider],
+      ...(params.videoId ? { videoId: params.videoId } : {}),
+      prompt: params.prompt,
+    },
+    () => provider.generate(request, params.signal),
+    (bytes) => `${bytes.byteLength} bytes`,
+  );
+  if (!outcome.ok) throw new Error(`hết hạn mức ảnh AI, thử lại sau ${outcome.retryAt.toISOString()}`);
+  return outcome.value;
+}
+
+/**
+ * Dòng `asset` còn nhưng tệp đã mất (đổi driver local↔R2, đổi bucket, xoá tay…): ghi ảnh mới vào
+ * đúng `storage_key` cũ để `cacheKey`, spec và URL media giữ nguyên, rồi cập nhật mime/sha.
+ * Nội dung trùng một asset khác thì giữ sha cũ, tránh vi phạm unique `(workspace_id, sha256)`.
+ */
+async function rewriteMissingAsset(db: Db, storage: Storage, row: AssetRow, bytes: Buffer): Promise<AssetRow> {
+  const format = detectImageFormat(bytes);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  await storage.put(row.storageKey, bytes);
+  const shaOwner = await findAssetBy(db, and(eq(asset.workspaceId, row.workspaceId), eq(asset.sha256, sha256)));
+  const keepOldSha = Boolean(shaOwner && shaOwner.id !== row.id);
+  const [updated] = await db
+    .update(asset)
+    .set({ mime: format.mime, lastUsedAt: new Date(), ...(keepOldSha ? {} : { sha256 }) })
+    .where(eq(asset.id, row.id))
+    .returning();
+  return updated ?? row;
+}
+
 /**
  * Bảo đảm mọi cảnh `ai_image` có ảnh: tra cache theo `imageKey` trước, thiếu thì gọi provider.
  * Ghi `asset` kind=`ai_image` + file trong Storage; gọi lại thì dùng lại, không tốn thêm lượt AI.
@@ -87,39 +145,37 @@ export async function ensureSceneImages(
     }
 
     const prompt = scene.visual.prompt;
-    const cacheKey = imageKey({ model: provider.model, prompt, ...AI_IMAGE_SIZE });
+    const cacheKey = imageKey({ model: provider.model, prompt, variant: scene.visual.variant, ...AI_IMAGE_SIZE });
     const cached = await findAssetBy(db, and(eq(asset.workspaceId, workspaceId), eq(asset.cacheKey, cacheKey)));
     if (cached) {
-      reused += 1;
-      images.push({ sceneId: scene.id, assetId: cached.id, path: await storage.materialize(cached.storageKey) });
+      const ready = await materializeIfPresent(storage, cached.storageKey);
+      if (ready) {
+        reused += 1;
+        images.push({ sceneId: scene.id, assetId: cached.id, path: ready });
+        continue;
+      }
+      // Dòng asset còn nhưng tệp đã mất: sinh lại và ghi vào đúng khóa cũ, để lần render này không chết.
+      const bytes = await generateImageBytes(db, providers, {
+        workspaceId,
+        prompt,
+        videoId: params.videoId,
+        signal: params.signal,
+      });
+      const repaired = await rewriteMissingAsset(db, storage, cached, bytes);
+      generated += 1;
+      images.push({ sceneId: scene.id, assetId: repaired.id, path: await storage.materialize(repaired.storageKey) });
       continue;
     }
 
-    const request = { prompt, ...AI_IMAGE_SIZE };
-    const outcome = await callProvider(
-      db,
-      {
-        workspaceId,
-        purpose: 'image',
-        provider: provider.provider,
-        model: provider.model,
-        estUnits: provider.estimateUnits(request),
-        dailyLimit: providers.dailyLimits[provider.provider],
-        ...(params.videoId ? { videoId: params.videoId } : {}),
-        prompt,
-      },
-      () => provider.generate(request, params.signal),
-      (bytes) => `${bytes.byteLength} bytes`,
-    );
-    if (!outcome.ok) {
-      // Hết hạn mức ảnh trong ngày: ném lỗi để activity retry/đánh dấu failed như các bước khác.
-      throw new Error(`hết hạn mức ảnh AI, thử lại sau ${outcome.retryAt.toISOString()}`);
-    }
-
-    const bytes = outcome.value;
+    const bytes = await generateImageBytes(db, providers, {
+      workspaceId,
+      prompt,
+      videoId: params.videoId,
+      signal: params.signal,
+    });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const format = detectImageFormat(bytes);
-    const storageKey = `ws/${workspaceId}/ai-images/${cacheKey}.${format.ext}`;
+    const storageKey = aiImageKey(workspaceId, `${cacheKey}.${format.ext}`);
     await storage.put(storageKey, bytes);
 
     const [inserted] = await db

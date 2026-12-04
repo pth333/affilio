@@ -43,7 +43,7 @@ export interface Scene {
   duration?: number | null;
   /** Khóa cảnh: null = AI được sửa, user/user_edit = người dùng đã sửa tay. */
   lock?: 'user' | 'user_edit' | null;
-  visual: { type: 'image' | 'ai_image' | 'ai_clip'; prompt?: string | null; asset_id: string | null; motion: string };
+  visual: { type: 'image' | 'ai_image' | 'ai_clip'; prompt?: string | null; variant?: string; asset_id: string | null; motion: string };
 }
 
 /** Font hỗ trợ tiếng Việt; key khớp packages/core/src/spec/schema.ts. */
@@ -146,6 +146,8 @@ export interface VideoDetail {
   reviews: { id: string; decision: ReviewDecision; createdAt: string }[];
   /** sceneId → URL media (`/api/media/...`) để UI hiển thị ảnh từng cảnh. */
   sceneImages?: Record<string, string>;
+  /** sceneId → hiệu ứng mặc định của template (để chọn "Theo mẫu" trong sửa cảnh). */
+  sceneMotionDefaults?: Record<string, string>;
   /** Bản render của version đang xem (mp4) để phát trong khung xem trước. */
   renders?: {
     preview: { status: string; url: string | null; finishedAt: string | null } | null;
@@ -225,10 +227,12 @@ export interface ScriptTemplate {
   version: number;
   name: string;
   content: {
-    scenes: { role: string; brief?: string }[];
+    scenes: { role: string; brief?: string; motion?: string }[];
     tone: string;
     voice: { provider: string; name: string };
     maxSentencesPerScene: number;
+    /** Hiệu ứng mặc định của template; cảnh không khai báo `motion` riêng thì dùng giá trị này. */
+    motion?: string;
   };
 }
 

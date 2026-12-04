@@ -83,6 +83,8 @@ export const visualSchema = z.object({
   type: z.enum(VISUAL_TYPES),
   /** Prompt tiếng Anh, chỉ cho ai_image/ai_clip. */
   prompt: z.string().min(1).optional(),
+  /** Biến thể ảnh AI: đổi để sinh ảnh mới cùng prompt (nút Tạo lại ảnh). */
+  variant: z.string().min(1).max(64).optional(),
   asset_id: z.string().nullable(),
   motion: z.enum(MOTIONS).default('static'),
 });

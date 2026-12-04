@@ -1,14 +1,19 @@
 import { parseArgs } from 'node:util';
 import {
   and,
+  asset,
   createDb,
+  createLocalStorageFromConfig,
+  createR2StorageFromConfig,
   createTemporalClient,
   desc,
   ensureDefaultWorkspace,
   eq,
+  isMediaLayoutKey,
   loadConfig,
   newId,
   product,
+  remapLegacyStorageKey,
   requestDraft,
   REVIEW_DECISIONS,
   reviewVideo,
@@ -39,6 +44,7 @@ const HELP = `Cách dùng: pnpm cli <lệnh> [tham số]
   show <videoId>                    xem chi tiết video + spec hiện tại
   review <videoId> <approve|reject|needs_changes>
   workflows [--status <trạng thái>] xem workflow trên Temporal (Running|Completed|Failed|…)
+  storage:push [--dry-run] [--prune]  đẩy tệp trong STORAGE_DIR lên R2 theo layout images/ – videos/ và trỏ DB sang khóa mới
 `;
 
 type Command = (ctx: {
@@ -166,6 +172,63 @@ const COMMANDS: Record<string, Command> = {
     }
     console.table(rows);
   },
+
+  /**
+   * Đẩy mọi tệp media trong `STORAGE_DIR` lên R2: tệp layout cũ `ws/<ws>/…` được đổi sang
+   * `images/` – `videos/` (kèm cập nhật `asset.storage_key`); tệp đã đúng layout thì đẩy nguyên khóa
+   * — quan trọng với ảnh sinh ra sau khi đổi layout nhưng trước khi bật R2, nếu bỏ qua chúng sẽ 404.
+   * Idempotent: chạy lại sau khi lỗi giữa đường vẫn an toàn. Mặc định giữ tệp cũ ở đĩa; `--prune` để xoá.
+   */
+  async 'storage:push'({ db, values }) {
+    const dryRun = values['dry-run'] === true;
+    const prune = values['prune'] === true;
+    const config = loadConfig();
+    const source = createLocalStorageFromConfig(config);
+    const target = createR2StorageFromConfig(config);
+
+    let migrated = 0;
+    let uploaded = 0;
+    let skipped = 0;
+    let rowsUpdated = 0;
+    for (const localKey of await source.list()) {
+      const legacyKey = remapLegacyStorageKey(localKey);
+      // Tệp đã đúng layout (app ghi sau khi đổi layout) vẫn phải đẩy, chỉ khác là không đổi khóa/DB.
+      const remapped = legacyKey ?? null;
+      const targetKey = remapped ?? (isMediaLayoutKey(localKey) ? localKey : null);
+      if (!targetKey) {
+        skipped += 1;
+        continue;
+      }
+      if (remapped) migrated += 1;
+      else uploaded += 1;
+      if (dryRun) {
+        console.log(remapped ? `${localKey}\n  → ${targetKey}` : `${localKey}  (giữ nguyên khóa)`);
+        continue;
+      }
+      // Thứ tự cố ý: R2 trước (idempotent) → bản local → DB sau cùng, để lỗi giữa đường không mất dữ liệu.
+      await target.putFile(targetKey, source.path(localKey));
+      if (!remapped) continue;
+      await source.putFile(targetKey, source.path(localKey));
+      const updated = await db
+        .update(asset)
+        .set({ storageKey: targetKey })
+        .where(eq(asset.storageKey, localKey))
+        .returning({ id: asset.id });
+      rowsUpdated += updated.length;
+      if (prune) await source.remove(localKey);
+    }
+
+    if (dryRun) {
+      console.log(
+        `(dry-run) ${migrated} tệp đổi sang layout images/ – videos/, ${uploaded} tệp đã đúng layout sẽ đẩy nguyên khóa, bỏ qua ${skipped} tệp không phải media`,
+      );
+      return;
+    }
+    console.log(
+      `Đã đẩy lên R2 (bucket ${config.R2_BUCKET}): ${migrated} tệp đổi layout + ${uploaded} tệp giữ khóa, cập nhật ${rowsUpdated} dòng asset, bỏ qua ${skipped} tệp không phải media.`,
+    );
+    if (!prune) console.log('Tệp cũ vẫn còn ở đĩa (bản dự phòng); chạy lại với --prune nếu muốn xoá.');
+  },
 };
 
 async function main(): Promise<number> {
@@ -177,6 +240,8 @@ async function main(): Promise<number> {
       desc: { type: 'string' },
       category: { type: 'string' },
       status: { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      prune: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });

@@ -1,4 +1,4 @@
-import { normalizeStorageKey } from '@affilio/core';
+import { isWorkspaceMediaKey, normalizeStorageKey } from '@affilio/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { mediaParamsSchema } from '#src/schemas.ts';
 import { notFound, validate } from '#src/shared.ts';
@@ -32,8 +32,9 @@ export const mediaController = {
       throw notFound('Không tìm thấy tệp');
     }
 
-    // Mọi tệp do API/worker ghi đều nằm dưới ws/<workspaceId>/ nên chỉ phục vụ đúng workspace hiện tại.
-    if (!key.startsWith(`ws/${session.workspaceId}/`)) throw notFound('Không tìm thấy tệp');
+    // Tệp luôn nằm dưới `<loại>/<workspaceId>/…` (ảnh/video/audio) nên chỉ phục vụ đúng workspace
+    // hiện tại; layout cũ `ws/<workspaceId>/…` được chấp nhận tới khi chạy xong `storage:push`.
+    if (!isWorkspaceMediaKey(key, session.workspaceId)) throw notFound('Không tìm thấy tệp');
 
     const data = await storage.get(key);
     if (!data) throw notFound('Không tìm thấy tệp');

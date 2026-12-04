@@ -14,6 +14,7 @@ import {
   type VideoSpec,
 } from '#src/spec/schema.ts';
 import { startDraftWorkflow, type TemporalClient } from '#src/temporal/index.ts';
+import { templateSceneMotion, type TemplateContent } from '#src/template/index.ts';
 import { markVideoFailed, writeAudit, type Video } from '#src/video/index.ts';
 
 export type DraftOutcome =
@@ -111,6 +112,8 @@ export interface AssembleSpecInput {
   productImageIds: readonly string[];
   voice: { provider: string; name: string };
   template?: { id: string; version: number } | undefined;
+  /** Nội dung template để lấy hiệu ứng mặc định cho từng cảnh; thiếu thì không hiệu ứng. */
+  templateContent?: TemplateContent | undefined;
 }
 
 /**
@@ -120,7 +123,6 @@ export interface AssembleSpecInput {
  */
 export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSpec> {
   const images = input.productImageIds;
-  const motions = ['zoom_in', 'pan_right', 'zoom_out', 'pan_left'] as const;
   let imageIdx = 0;
   const scenes: Scene[] = [];
   input.scenes.forEach((s, i) => {
@@ -128,7 +130,8 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
     const realOnly = REAL_ONLY_ROLES.includes(role);
     const useProductImage = images.length > 0 && (realOnly || !s.prompt);
     if (realOnly && !useProductImage) return;
-    const motion = motions[i % motions.length] ?? 'static';
+    // Hiệu ứng do template quyết định; người dùng đổi được sau đó ở hộp duyệt.
+    const motion = input.templateContent ? templateSceneMotion(input.templateContent, i) : 'static';
     scenes.push({
       id: `s${scenes.length + 1}`,
       role,
@@ -185,6 +188,7 @@ export function buildDraftSpec(input: BuildSpecInput): ValidationResult<VideoSpe
     productImageIds: input.productImageIds,
     voice: input.voice,
     template: input.template,
+    templateContent: input.templateContent,
     scenes: script.scenes.map((s, i) => ({ role: input.roles?.[i] ?? s.role, narration: s.narration, prompt: s.prompt })),
   });
 }

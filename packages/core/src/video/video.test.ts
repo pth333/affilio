@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VIDEO_STATUSES } from '#src/db/schema.ts';
+import type { TemplateContent } from '#src/template/index.ts';
 import { buildDraftSpec, extractJson } from '#src/video/draft.ts';
 import { canFinalRender, canTransition, VIDEO_TRANSITIONS } from '#src/video/index.ts';
 
@@ -59,5 +60,23 @@ describe('buildDraftSpec', () => {
     expect(buildDraftSpec({ ...base, llmText: 'xin lỗi tôi không làm được', productImageIds: [] }).ok).toBe(false);
     expect(buildDraftSpec({ ...base, llmText: '{"scenes": []}', productImageIds: [] }).ok).toBe(false);
     expect(() => extractJson('không có json')).toThrow();
+  });
+
+  it('hiệu ứng mỗi cảnh lấy từ template, không tự gán vòng lặp', () => {
+    const templateContent: TemplateContent = {
+      scenes: [
+        { role: 'hook', motion: 'zoom_out' },
+        { role: 'demo', motion: 'static' },
+        { role: 'benefit' },
+        { role: 'cta' },
+      ],
+      tone: 'thân thiện',
+      voice: { provider: 'stub', name: 'vi' },
+      maxSentencesPerScene: 2,
+      motion: 'zoom_in',
+    };
+    const r = buildDraftSpec({ ...base, productImageIds: ['ast_1', 'ast_2'], templateContent });
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    expect(r.value.scenes.map((s) => s.visual.motion)).toEqual(['zoom_out', 'static', 'zoom_in', 'zoom_in']);
   });
 });

@@ -244,6 +244,7 @@ export async function createManualScript(db: Db, input: CreateManualScriptInput)
     productImageIds: images,
     voice: content.voice,
     template: input.template,
+    templateContent: content,
     scenes: content.scenes.map((s, i) => ({ role: s.role, narration: input.narrations[i] ?? '', prompt: null })),
   });
   if (!built.ok) return fail('invalid', built.errors.join('; '));

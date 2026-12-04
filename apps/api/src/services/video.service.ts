@@ -11,13 +11,17 @@ import {
   reviewVideo,
   restoreVideoVersion as restoreVersion,
   SCENE_IMAGE_STATUSES,
+  sceneImageKey,
   setSceneImage as applySceneImage,
   setSceneImagePrompt,
   startRenderFinalWorkflow,
   startPreviewWorkflow,
+  templateContentFor,
+  templateSceneMotion,
   updateVideoEdit as applyVideoEdit,
   updateVideoOutputSize as applyOutputSize,
   type Db,
+  type Motion,
   type OutputSize,
   type ProviderSet,
   type ReviewDecision,
@@ -66,6 +70,8 @@ export interface VideoRenderOutput {
 export type VideoDetail = VideoWithProduct & VersionBundle & {
   /** sceneId → URL media của ảnh cảnh đó (spec chỉ lưu asset_id/prompt, không lưu URL). */
   sceneImages: Record<string, string>;
+  /** sceneId → hiệu ứng mặc định của template để UI hiện "Theo mẫu" và quay về được. */
+  sceneMotionDefaults: Record<string, Motion>;
   /** Bản render của version đang xem để UI phát lại. */
   renders: { preview: VideoRenderOutput | null; final: VideoRenderOutput | null };
 };
@@ -116,7 +122,14 @@ async function sceneImageUrls(
     ...new Set(
       scenes
         .filter((scene) => scene.visual.type === 'ai_image' && scene.visual.prompt)
-        .map((scene) => imageKey({ model: imageModel, prompt: scene.visual.prompt ?? '', ...AI_IMAGE_SIZE })),
+        .map((scene) =>
+          imageKey({
+            model: imageModel,
+            prompt: scene.visual.prompt ?? '',
+            variant: scene.visual.variant,
+            ...AI_IMAGE_SIZE,
+          }),
+        ),
     ),
   ];
 
@@ -132,11 +145,32 @@ async function sceneImageUrls(
     const url = scene.visual.asset_id
       ? idUrls.get(scene.visual.asset_id)
       : scene.visual.type === 'ai_image' && scene.visual.prompt
-        ? keyUrls.get(imageKey({ model: imageModel, prompt: scene.visual.prompt, ...AI_IMAGE_SIZE }))
+        ? keyUrls.get(
+            imageKey({
+              model: imageModel,
+              prompt: scene.visual.prompt,
+              variant: scene.visual.variant,
+              ...AI_IMAGE_SIZE,
+            }),
+          )
         : undefined;
     if (url) result[scene.id] = url;
   }
   return result;
+}
+
+/**
+ * Hiệu ứng mặc định theo template cho từng cảnh. UI dùng để hiện nhãn "Theo mẫu" và biết
+ * quay về hiệu ứng nào khi người dùng bỏ chọn hiệu ứng riêng.
+ */
+async function sceneDefaultMotions(
+  db: Db,
+  workspaceId: string,
+  spec: VideoSpec | undefined,
+): Promise<Record<string, Motion>> {
+  if (!spec) return {};
+  const content = await templateContentFor(db, workspaceId, spec.template.id);
+  return Object.fromEntries(spec.scenes.map((scene, index) => [scene.id, templateSceneMotion(content, index)]));
 }
 
 export async function getVideoDetail(
@@ -154,6 +188,7 @@ export async function getVideoDetail(
     ...row,
     ...bundle,
     sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
+    sceneMotionDefaults: await sceneDefaultMotions(db, params.workspaceId, bundle.version?.spec),
     renders: bundle.version
       ? await versionRenders(db, { videoId: params.videoId, versionId: bundle.version.id })
       : { preview: null, final: null },
@@ -311,7 +346,7 @@ export async function uploadSceneImage(
   let asset = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
   if (!asset) {
     const assetId = newId('asset');
-    const storageKey = `ws/${params.workspaceId}/videos/${params.videoId}/scenes/${randomUUID()}.${ext}`;
+    const storageKey = sceneImageKey(params.workspaceId, params.videoId, `${randomUUID()}.${ext}`);
     const stored = await storage.put(storageKey, bytes);
     try {
       asset = await insertAsset(db, {
@@ -416,7 +451,10 @@ export async function generateSceneImage(
   providers: ProviderSet,
   params: GenerateSceneImageParams,
 ): Promise<GeneratedSceneImage> {
-  const result = await setSceneImagePrompt(db, params);
+  const result = await setSceneImagePrompt(db, {
+    ...params,
+    variant: randomUUID().slice(0, 12),
+  });
   if (!result.ok) throw sceneWriteError(result.reason, result.message);
 
   const version = await findVideoVersion(db, {

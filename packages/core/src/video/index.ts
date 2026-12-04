@@ -14,6 +14,7 @@ import { specHash } from '#src/spec/hash.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
 import {
   validateSpec,
+  type Motion,
   type OutputSize,
   type Scene,
   type VideoEdit,
@@ -273,13 +274,15 @@ async function findReviewableScene(tx: Tx, input: SceneGateInput): Promise<Scene
 export interface EditSceneInput extends SceneGateInput {
   userId: string;
   narration: string;
+  /** Hiệu ứng chuyển động người dùng chọn cho cảnh; bỏ trống = giữ nguyên hiện tại. */
+  motion?: Motion;
 }
 
 export type SceneEditResult =
   | { ok: true; versionId: string; versionNo: number }
   | { ok: false; reason: SceneWriteFailure; message: string };
 
-/** Người dùng sửa lời thoại một cảnh: tạo phiên bản mới và giữ video trong hộp duyệt. */
+/** Người dùng sửa lời thoại (và/hoặc hiệu ứng) một cảnh: tạo phiên bản mới và giữ video trong hộp duyệt. */
 export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEditResult> {
   return db.transaction(async (tx) => {
     const found = await findReviewableScene(tx, input);
@@ -288,7 +291,17 @@ export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEdi
 
     const patched = applyScenePatch(
       gate.version.spec,
-      { ops: [{ op: 'update', sceneId: input.sceneId, changes: { narration: input.narration } }] },
+      {
+        ops: [
+          {
+            op: 'update',
+            sceneId: input.sceneId,
+            changes: input.motion
+              ? { narration: input.narration, visual: { ...gate.scene.visual, motion: input.motion } }
+              : { narration: input.narration },
+          },
+        ],
+      },
       { kind: 'user' },
     );
     if (!patched.ok) return { ok: false, reason: 'invalid', message: patched.errors.join('; ') };
@@ -399,6 +412,8 @@ export interface SetSceneImagePromptInput extends SceneGateInput {
   userId: string;
   /** Prompt mới cho ảnh AI của cảnh. */
   prompt: string;
+  /** Biến thể mới (nút Tạo lại ảnh); bỏ trống thì giữ biến thể cũ. */
+  variant?: string | undefined;
 }
 
 /**
@@ -440,7 +455,13 @@ export async function setSceneImagePrompt(db: Db, input: SetSceneImagePromptInpu
             op: 'update',
             sceneId: input.sceneId,
             changes: {
-              visual: { type: 'ai_image', prompt: input.prompt, asset_id: null, motion: scene.visual.motion },
+              visual: {
+                type: 'ai_image',
+                prompt: input.prompt,
+                variant: input.variant ?? scene.visual.variant,
+                asset_id: null,
+                motion: scene.visual.motion,
+              },
             },
           },
         ],

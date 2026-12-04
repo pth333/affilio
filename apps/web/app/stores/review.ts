@@ -301,16 +301,20 @@ export const useReviewStore = defineStore('review', () => {
     versionDetail.value = null;
   }
 
-  /** Người duyệt sửa tay lời thoại một cảnh; video vẫn nằm trong hộp duyệt. */
-  async function saveScene(scene: Scene, narration: string): Promise<boolean> {
+  /** Người duyệt sửa tay lời thoại và/hoặc hiệu ứng một cảnh; video vẫn nằm trong hộp duyệt. */
+  async function saveScene(scene: Scene, narration: string, motion?: string): Promise<boolean> {
     const version = detail.value?.version;
     const text = narration.trim();
     if (!version || !text || busy.value) return false;
     savingSceneId.value = scene.id;
     busy.value = true;
     try {
-      await videoApi.updateScene(selectedId.value, scene.id, { versionId: version.id, narration: text });
-      message.success('Đã lưu cảnh. Video vẫn nằm trong hộp thư duyệt.');
+      await videoApi.updateScene(selectedId.value, scene.id, {
+        versionId: version.id,
+        narration: text,
+        ...(motion ? { motion } : {}),
+      });
+      message.success('Đã lưu cảnh — preview đã cập nhật. Video vẫn nằm trong hộp thư duyệt.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
@@ -413,7 +417,7 @@ export const useReviewStore = defineStore('review', () => {
         versionId: version.id,
         instruction: instruction.trim() || undefined,
       });
-      message.success('AI đang sửa cảnh này. Video sẽ tự quay lại hộp thư duyệt khi xong.');
+      message.success('AI đang sửa lời thoại. Preview sẽ cập nhật khi worker xong.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
@@ -439,7 +443,7 @@ export const useReviewStore = defineStore('review', () => {
     busy.value = true;
     try {
       await videoApi.generateSceneImage(selectedId.value, scene.id, { versionId: version.id, prompt: trimmed });
-      message.success('Đã tạo ảnh mới cho cảnh này — lời thoại và các cảnh khác giữ nguyên.');
+      message.success('Đã tạo ảnh mới cho cảnh này — preview đã cập nhật; lời thoại giữ nguyên.');
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
     } catch {

@@ -30,6 +30,7 @@ import {
   RENDER_PRESET_VERSION,
   RENDER_PRESETS,
   render,
+  renderVideoKey,
   runFfmpeg,
   templateContentFor,
   transitionScript,
@@ -154,7 +155,7 @@ export function createActivities(deps: WorkerDeps) {
       const outputPath = join(dir, `${preset.name}.mp4`);
       await runFfmpeg(buildConcatArgs({ listPath, output: outputPath }), { bin: ffmpegBin, signal: params.signal });
 
-      const storageKey = `ws/${workspaceId}/renders/${videoId}/${versionId}-${preset.name}.mp4`;
+      const storageKey = renderVideoKey(workspaceId, videoId, `${versionId}-${preset.name}.mp4`);
       const stored = await storage.putFile(storageKey, outputPath);
 
       const [existing] = await db
@@ -252,6 +253,7 @@ export function createActivities(deps: WorkerDeps) {
       productImageIds: input.images,
       voice: content.voice,
       roles: content.scenes.map((scene) => scene.role),
+      templateContent: content,
       ...(input.template ? { template: input.template } : {}),
     });
     if (!built.ok) throw new Error(`kịch bản LLM không hợp lệ: ${built.errors.join('; ')}`);

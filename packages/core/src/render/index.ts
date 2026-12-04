@@ -41,6 +41,7 @@ export function sceneHash({ scene, imageModel, subtitleStyle, presetName }: Scen
       voice: scene.voice,
       visualType: scene.visual.type,
       visualSource,
+      visualVariant: scene.visual.variant ?? null,
       motion: scene.visual.motion,
       mascot: scene.mascot ?? null,
       subtitleStyle,
@@ -55,8 +56,25 @@ export function ttsKey(narration: string, voice: Scene['voice']): string {
   return sha256(stableStringify({ narration, voice }));
 }
 
-export function imageKey(input: { model: string; prompt: string; width: number; height: number; steps: number }): string {
-  return sha256(stableStringify(input));
+export function imageKey(input: {
+  model: string;
+  prompt: string;
+  width: number;
+  height: number;
+  steps: number;
+  /** Biến thể (nút Tạo lại ảnh) để cùng prompt vẫn sinh ảnh mới. */
+  variant?: string | undefined;
+}): string {
+  return sha256(
+    stableStringify({
+      model: input.model,
+      prompt: input.prompt,
+      width: input.width,
+      height: input.height,
+      steps: input.steps,
+      ...(input.variant ? { variant: input.variant } : {}),
+    }),
+  );
 }
 
 // ───────────────────────── Lệnh FFmpeg ─────────────────────────

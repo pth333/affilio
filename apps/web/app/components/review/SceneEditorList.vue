@@ -3,6 +3,7 @@
 import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
 import type { Scene } from '~/types';
+import { MOTION_LABEL, MOTION_OPTIONS } from '~/utils/helpers';
 
 const props = defineProps<{
   versionId: string;
@@ -11,44 +12,62 @@ const props = defineProps<{
   busy: boolean;
   /** sceneId → URL media để hiện ảnh của cảnh. */
   sceneImages?: Record<string, string>;
+  /** sceneId → hiệu ứng mặc định của template đã chọn cho video. */
+  motionDefaults?: Record<string, string>;
 }>();
 
 const store = useReviewStore();
 const { savingSceneId, revisingSceneId, regeneratingSceneId } = storeToRefs(store);
 
+/** Giá trị đặc biệt của select: giữ hiệu ứng theo template thay vì chọn hiệu ứng riêng. */
+const TEMPLATE_MOTION = 'template';
+
 const narrationDraft = ref<Record<string, string>>({});
+const motionDraft = ref<Record<string, string>>({});
 const reviseInstruction = ref<Record<string, string>>({});
 const openRevise = ref<Record<string, boolean>>({});
-/** Prompt ảnh AI của từng cảnh (chỉ cảnh `ai_image` mới dùng). */
-const imagePrompt = ref<Record<string, string>>({});
 
 const items = computed(() => buildSceneTimeline(props.scenes));
+
+const emit = defineEmits<{ preview: [sceneId: string] }>();
 
 /** Ảnh của cảnh (ảnh sản phẩm thật hoặc ảnh AI đã sinh), null nếu chưa có. */
 function sceneImage(scene: Scene): string | null {
   return props.sceneImages?.[scene.id] ?? null;
 }
 
+/** Hiệu ứng mặc định của template cho cảnh này (không có template/khai báo = không hiệu ứng). */
+function defaultMotion(scene: Scene): string {
+  return props.motionDefaults?.[scene.id] ?? 'static';
+}
+
+/** Hiệu ứng thực sự ghi vào spec khi lưu: "Theo mẫu" → đúng giá trị mặc định của template. */
+function resolvedMotion(scene: Scene): string {
+  const value = motionDraft.value[scene.id] ?? TEMPLATE_MOTION;
+  return value === TEMPLATE_MOTION ? defaultMotion(scene) : value;
+}
+
 /** Nạp lại bản nháp khi sang phiên bản mới; cùng phiên bản thì giữ nguyên chữ người dùng đang gõ. */
 function resetDrafts(): void {
   const drafts: Record<string, string> = {};
+  const motions: Record<string, string> = {};
   const opens: Record<string, boolean> = {};
-  const prompts: Record<string, string> = {};
   for (const scene of props.scenes) {
     drafts[scene.id] = scene.narration;
+    // Cảnh đang dùng đúng hiệu ứng mặc định thì hiện "Theo mẫu" thay vì một hiệu ứng cụ thể.
+    motions[scene.id] = scene.visual.motion === defaultMotion(scene) ? TEMPLATE_MOTION : scene.visual.motion;
     opens[scene.id] = false;
-    prompts[scene.id] = scene.visual.prompt ?? '';
   }
   narrationDraft.value = drafts;
+  motionDraft.value = motions;
   reviseInstruction.value = {};
   openRevise.value = opens;
-  imagePrompt.value = prompts;
 }
 
 watch(() => props.versionId, resetDrafts, { immediate: true });
 
 function isDirty(scene: Scene): boolean {
-  return (narrationDraft.value[scene.id] ?? '') !== scene.narration;
+  return (narrationDraft.value[scene.id] ?? '') !== scene.narration || resolvedMotion(scene) !== scene.visual.motion;
 }
 
 function canAskAi(_scene: Scene): boolean {
@@ -57,17 +76,22 @@ function canAskAi(_scene: Scene): boolean {
 }
 
 async function save(scene: Scene): Promise<void> {
-  await store.saveScene(scene, narrationDraft.value[scene.id] ?? '');
+  const ok = await store.saveScene(scene, narrationDraft.value[scene.id] ?? '', resolvedMotion(scene));
+  if (ok) emit('preview', scene.id);
 }
 
 async function revise(scene: Scene): Promise<void> {
   const ok = await store.reviseScene(scene, reviseInstruction.value[scene.id] ?? '');
-  if (ok) openRevise.value[scene.id] = false;
+  if (ok) {
+    openRevise.value[scene.id] = false;
+    emit('preview', scene.id);
+  }
 }
 
-/** Sinh lại ảnh AI của riêng cảnh này từ prompt mới; lời thoại và cảnh khác giữ nguyên. */
+/** Sinh lại ảnh AI của riêng cảnh này từ prompt hiện có; lời thoại và cảnh khác giữ nguyên. */
 async function regenerateImage(scene: Scene): Promise<void> {
-  await store.regenerateSceneImage(scene, imagePrompt.value[scene.id] ?? '');
+  const ok = await store.regenerateSceneImage(scene, scene.visual.prompt ?? '');
+  if (ok) emit('preview', scene.id);
 }
 
 function canRegenerateImage(scene: Scene): boolean {
@@ -75,7 +99,7 @@ function canRegenerateImage(scene: Scene): boolean {
     props.canReview &&
     !props.busy &&
     scene.visual.type === 'ai_image' &&
-    (imagePrompt.value[scene.id] ?? '').trim().length >= 3
+    (scene.visual.prompt ?? '').trim().length >= 3
   );
 }
 </script>
@@ -101,72 +125,89 @@ function canRegenerateImage(scene: Scene): boolean {
           class="size-16 shrink-0 rounded-lg border border-line object-cover"
           loading="lazy"
         />
-        <textarea
-          v-model="narrationDraft[item.scene.id]"
-          rows="2"
-          maxlength="400"
-          class="field h-auto min-w-0 flex-1 py-2 leading-snug"
-          :disabled="!canReview || busy"
-        />
-      </div>
-
-      <div class="mt-2 flex flex-wrap items-center gap-2">
-        <button class="btn btn-sm btn-primary" :disabled="!canReview || busy || !isDirty(item.scene)" @click="save(item.scene)">
-          <AppIcon
-            :name="savingSceneId === item.scene.id ? 'rotate-ccw' : 'check'"
-            :size="15"
-            :class="savingSceneId === item.scene.id ? 'animate-spin' : ''"
+        <div class="min-w-0 flex-1 space-y-2">
+          <textarea
+            v-model="narrationDraft[item.scene.id]"
+            rows="4"
+            maxlength="400"
+            class="field h-auto w-full resize-y py-2 leading-snug"
+            :disabled="!canReview || busy"
           />
-          Lưu cảnh
-        </button>
-        <button class="btn btn-sm" :disabled="!canAskAi(item.scene)" @click="openRevise[item.scene.id] = !openRevise[item.scene.id]">
-          <AppIcon name="sparkles" :size="15" /> Nhờ AI sửa
-        </button>
-        <span v-if="item.scene.lock" class="text-[0.8rem] text-muted">
-          Cảnh đã sửa tay — AI chỉ ghi đè khi bạn bấm “Nhờ AI sửa”.
-        </span>
+
+          <div v-if="openRevise[item.scene.id]" class="flex flex-wrap gap-2">
+            <input
+              v-model="reviseInstruction[item.scene.id]"
+              class="field min-w-0 flex-1"
+              maxlength="1000"
+              placeholder="Ví dụ: ngắn hơn, nhấn mạnh giá 289K…"
+            />
+            <button class="btn btn-sm btn-primary" :disabled="busy" @click="revise(item.scene)">
+              <AppIcon
+                :name="revisingSceneId === item.scene.id ? 'rotate-ccw' : 'sparkles'"
+                :size="15"
+                :class="revisingSceneId === item.scene.id ? 'animate-spin' : ''"
+              />
+              Gửi AI sửa
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div v-if="openRevise[item.scene.id]" class="mt-2 flex flex-wrap gap-2">
-        <input
-          v-model="reviseInstruction[item.scene.id]"
-          class="field min-w-0 flex-1"
-          maxlength="1000"
-          placeholder="Ví dụ: ngắn hơn, nhấn mạnh giá 289K…"
-        />
-        <button class="btn btn-sm btn-primary" :disabled="busy" @click="revise(item.scene)">
-          <AppIcon
-            :name="revisingSceneId === item.scene.id ? 'rotate-ccw' : 'sparkles'"
-            :size="15"
-            :class="revisingSceneId === item.scene.id ? 'animate-spin' : ''"
-          />
-          Gửi AI
-        </button>
-      </div>
-
-      <div v-if="item.scene.visual.type === 'ai_image'" class="mt-2 space-y-2 rounded-lg bg-hover/60 p-2.5">
-        <label class="block text-[0.78rem] font-semibold text-muted" :for="`prompt-${item.scene.id}`">
-          Prompt ảnh AI
+      <!-- Thanh thao tác luôn nằm cuối cảnh để các nút thẳng hàng. -->
+      <div class="mt-3 space-y-2 border-t border-line pt-2.5">
+        <label class="flex items-center gap-2 text-[0.8rem] text-muted">
+          <span class="shrink-0">Hiệu ứng</span>
+          <select
+            v-model="motionDraft[item.scene.id]"
+            class="field h-8 min-w-0 flex-1 py-0 text-[0.8rem]"
+            :disabled="!canReview || busy"
+            title="Hiệu ứng chuyển động của cảnh khi render; “Theo mẫu” lấy từ template đã chọn cho video"
+          >
+            <option :value="TEMPLATE_MOTION">
+              Theo mẫu — {{ MOTION_LABEL[defaultMotion(item.scene)] ?? defaultMotion(item.scene) }}
+            </option>
+            <option v-for="option in MOTION_OPTIONS" :key="option" :value="option">
+              {{ MOTION_LABEL[option] }}
+            </option>
+          </select>
         </label>
-        <textarea
-          :id="`prompt-${item.scene.id}`"
-          v-model="imagePrompt[item.scene.id]"
-          rows="2"
-          maxlength="1024"
-          class="field h-auto w-full py-2 text-[0.85rem] leading-snug"
-          :disabled="!canReview || busy"
-        />
-        <div class="flex flex-wrap items-center gap-2">
-          <button class="btn btn-sm btn-primary" :disabled="!canRegenerateImage(item.scene)" @click="regenerateImage(item.scene)">
+
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <button class="btn btn-sm btn-primary px-2 text-[0.8rem]" :disabled="!canReview || busy || !isDirty(item.scene)" @click="save(item.scene)">
             <AppIcon
-              :name="regeneratingSceneId === item.scene.id ? 'rotate-ccw' : 'sparkles'"
+              :name="savingSceneId === item.scene.id ? 'rotate-ccw' : 'check'"
+              :size="15"
+              :class="savingSceneId === item.scene.id ? 'animate-spin' : ''"
+            />
+            Lưu cảnh
+          </button>
+          <button
+            class="btn btn-sm px-2 text-[0.8rem]"
+            :disabled="!canAskAi(item.scene)"
+            title="AI viết lại lời thoại của cảnh này"
+            @click="openRevise[item.scene.id] = !openRevise[item.scene.id]"
+          >
+            <AppIcon name="sparkles" :size="15" /> AI sửa lời thoại
+          </button>
+          <button
+            v-if="item.scene.visual.type === 'ai_image'"
+            class="btn btn-sm px-2 text-[0.8rem]"
+            :disabled="!canRegenerateImage(item.scene)"
+            title="Tạo lại ảnh AI từ prompt hiện tại; lời thoại giữ nguyên"
+            @click="regenerateImage(item.scene)"
+          >
+            <AppIcon
+              :name="regeneratingSceneId === item.scene.id ? 'rotate-ccw' : 'image'"
               :size="15"
               :class="regeneratingSceneId === item.scene.id ? 'animate-spin' : ''"
             />
             Tạo lại ảnh
           </button>
-          <span class="text-[0.78rem] text-muted">Chỉ ảnh cảnh này đổi; lời thoại và cảnh khác giữ nguyên.</span>
         </div>
+
+        <span v-if="item.scene.lock" class="block text-[0.8rem] text-muted">
+          Cảnh đã sửa tay — AI chỉ ghi đè lời thoại khi bạn bấm “AI sửa lời thoại”.
+        </span>
       </div>
     </li>
   </ul>

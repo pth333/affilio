@@ -154,7 +154,9 @@ export function createLocalStorage(dir: string): Storage {
     },
 
     async materialize(key) {
-      return targetOf(key).target;
+      const { key: normalized, target } = targetOf(key);
+      if (!(await existsAt(target))) throw new StorageObjectNotFoundError(normalized);
+      return target;
     },
 
     async exists(key) {
@@ -178,6 +180,22 @@ export function createLocalStorage(dir: string): Storage {
 
 /** Gốc monorepo (packages/core/src/storage → ../../../..) để mọi tiến trình dùng chung một STORAGE_DIR. */
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+
+/**
+ * Tệp không còn trong storage (đổi driver, đổi bucket, xoá tay…). Khác với lỗi mạng/quyền:
+ * tầng trên có thể tự sửa (vd. sinh lại ảnh AI) thay vì để cả lần render chết.
+ */
+export class StorageObjectNotFoundError extends Error {
+  constructor(readonly key: string) {
+    super(`không tìm thấy tệp trong storage: ${key}`);
+    this.name = 'StorageObjectNotFoundError';
+  }
+}
+
+/** Lỗi ném ra là "tệp đã mất" chứ không phải storage hỏng. */
+export function isStorageObjectMissing(err: unknown): err is StorageObjectNotFoundError {
+  return err instanceof StorageObjectNotFoundError;
+}
 
 const CONTENT_TYPE_BY_EXT: Record<string, string> = {
   png: 'image/png',
@@ -209,7 +227,6 @@ function decodeXml(value: string): string {
 }
 
 export interface R2StorageOptions {
-  accountId: string | undefined;
   endpoint: string | undefined;
   bucket: string;
   accessKeyId: string;
@@ -223,8 +240,15 @@ export interface R2StorageOptions {
  */
 export function createR2Storage(options: R2StorageOptions): Storage {
   const root = resolve(options.cacheDir);
-  const endpoint = (options.endpoint ?? `https://${options.accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
-  const bucketBase = `${endpoint}/${encodeURIComponent(options.bucket)}`;
+  const endpoint = options.endpoint;
+  if (!endpoint) throw new Error('R2 endpoint chưa cấu hình');
+  // Endpoint S3 là domain, code tự thêm `/${bucket}`. Dán kèm bucket vào đây sẽ ra URL lặp bucket
+  // và mọi GET/PUT đều 404 — báo lỗi rõ ngay lúc khởi động thay vì "không tìm thấy tệp trên R2".
+  const endpointHost = endpoint.replace(/\/+$/, '');
+  if (endpointHost.endsWith(`/${options.bucket}`)) {
+    throw new Error(`R2_ENDPOINT không được chứa bucket: bỏ "/${options.bucket}" khỏi ${endpoint}`);
+  }
+  const bucketBase = `${endpointHost}/${encodeURIComponent(options.bucket)}`;
   const client = new AwsClient({
     accessKeyId: options.accessKeyId,
     secretAccessKey: options.secretAccessKey,
@@ -295,7 +319,7 @@ export function createR2Storage(options: R2StorageOptions): Storage {
 
     async materialize(key) {
       const data = await getObject(key);
-      if (!data) throw new Error(`không tìm thấy tệp trên R2: ${key}`);
+      if (!data) throw new StorageObjectNotFoundError(normalizeStorageKey(key));
       return targetOf(key).target;
     },
 
@@ -344,24 +368,34 @@ export function createR2Storage(options: R2StorageOptions): Storage {
 export function createStorage(config: AppConfig): Storage {
   switch (config.STORAGE_DRIVER) {
     case 'local':
-      // `STORAGE_DIR` tương đối phải tính từ gốc repo, không phải cwd: api chạy ở apps/api còn worker ở
-      // apps/worker, nếu tính theo cwd thì ảnh worker ghi ra API không đọc được.
-      return createLocalStorage(
-        isAbsolute(config.STORAGE_DIR) ? config.STORAGE_DIR : resolve(REPO_ROOT, config.STORAGE_DIR),
-      );
+      return createLocalStorageFromConfig(config);
     case 'r2':
-      if (!config.R2_ACCESS_KEY_ID || !config.R2_SECRET_ACCESS_KEY || !config.R2_BUCKET) {
-        throw new Error('thiếu cấu hình R2');
-      }
-      return createR2Storage({
-        accountId: config.R2_ACCOUNT_ID,
-        endpoint: config.R2_ENDPOINT,
-        bucket: config.R2_BUCKET,
-        accessKeyId: config.R2_ACCESS_KEY_ID,
-        secretAccessKey: config.R2_SECRET_ACCESS_KEY,
-        cacheDir: isAbsolute(config.R2_CACHE_DIR) ? config.R2_CACHE_DIR : resolve(REPO_ROOT, config.R2_CACHE_DIR),
-      });
+      return createR2StorageFromConfig(config);
     default:
       throw new Error(`storage driver chưa hỗ trợ: ${String(config.STORAGE_DRIVER)}`);
   }
+}
+
+/**
+ * Storage local theo cấu hình, bất kể `STORAGE_DRIVER` đang bật — dùng khi cần đọc tệp cũ
+ * (vd. `pnpm cli storage:push` chuyển dữ liệu sang R2).
+ */
+export function createLocalStorageFromConfig(config: AppConfig): Storage {
+  // `STORAGE_DIR` tương đối phải tính từ gốc repo, không phải cwd: api chạy ở apps/api còn worker ở
+  // apps/worker, nếu tính theo cwd thì ảnh worker ghi ra API không đọc được.
+  return createLocalStorage(isAbsolute(config.STORAGE_DIR) ? config.STORAGE_DIR : resolve(REPO_ROOT, config.STORAGE_DIR));
+}
+
+/** Storage R2 theo cấu hình; ném lỗi nếu thiếu credential/bucket. */
+export function createR2StorageFromConfig(config: AppConfig): Storage {
+  if (!config.R2_ACCESS_KEY_ID || !config.R2_SECRET_ACCESS_KEY || !config.R2_BUCKET) {
+    throw new Error('thiếu cấu hình R2 (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)');
+  }
+  return createR2Storage({
+    endpoint: config.R2_ENDPOINT,
+    bucket: config.R2_BUCKET,
+    accessKeyId: config.R2_ACCESS_KEY_ID,
+    secretAccessKey: config.R2_SECRET_ACCESS_KEY,
+    cacheDir: isAbsolute(config.R2_CACHE_DIR) ? config.R2_CACHE_DIR : resolve(REPO_ROOT, config.R2_CACHE_DIR),
+  });
 }
