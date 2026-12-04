@@ -46,6 +46,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Ảnh sản phẩm: upload/xoá qua `/api/products/:id/images`, thumbnail trong bảng và popup sửa.
 - [x] Thêm cột `brand`, `price` cho bảng `product` (migration `0004`) và trả trong API.
 - [x] Tìm kiếm/danh mục lấy từ `?q=`/`?category=`; clip sản phẩm vẫn tạm giữ ở client (chưa có backend).
+- [x] Bỏ hẳn mảng `PRODUCTS` mock trong `data/mock.ts`; màn Kênh gợi ý sản phẩm bằng dữ liệu thật từ API.
 - [x] Popup xác nhận dùng chung `askConfirm` + `ConfirmDialog` (mount ở layout) thay toàn bộ `window.confirm`; `AppModal` giữ ngăn xếp để Esc chỉ đóng modal trên cùng.
 
 #### Storage & media
