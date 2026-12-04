@@ -561,6 +561,39 @@ export const quotaUsage = pgTable(
 
 export const PLATFORMS = ['tiktok', 'facebook', 'youtube', 'shopee'] as const;
 
+/** Kênh đã nối với nền tảng: mỗi kênh giữ thông tin tài khoản + credential để worker đăng video. */
+export const CHANNEL_MODES = ['stub', 'oauth'] as const;
+export const CHANNEL_STATUSES = ['connected', 'expired', 'disabled'] as const;
+
+export const channel = pgTable(
+  'channel',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    /** Tên người dùng đặt để phân biệt nhiều kênh cùng nền tảng. */
+    name: text('name').notNull(),
+    /** Handle/tên tài khoản trên nền tảng (vd. @shopcua.ban). */
+    account: text('account'),
+    /** `stub` = chưa nối API thật (demo/kiểm thử); `oauth` = đã có token nền tảng. */
+    mode: text('mode', { enum: CHANNEL_MODES }).notNull().default('stub'),
+    /** Token OAuth/refresh token — KHÔNG trả ra API, chỉ worker dùng. */
+    credentials: jsonb('credentials').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status', { enum: CHANNEL_STATUSES }).notNull().default('connected'),
+    lastUsedAt: tsz('last_used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('channel_ws_platform_name_uq').on(t.workspaceId, t.platform, t.name),
+    index('channel_ws_platform_idx').on(t.workspaceId, t.platform),
+  ],
+);
+
+export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
+export type PublishStatus = (typeof PUBLISH_STATUSES)[number];
+
 export const publication = pgTable(
   'publication',
   {
@@ -574,14 +607,24 @@ export const publication = pgTable(
     videoVersionId: text('video_version_id')
       .notNull()
       .references(() => videoVersion.id),
+    /** null khi người dùng đăng tay ngoài hệ thống rồi chỉ ghi nhận lại. */
+    channelId: text('channel_id').references(() => channel.id, { onDelete: 'set null' }),
     platform: text('platform', { enum: PLATFORMS }).notNull(),
     account: text('account'),
+    status: text('status', { enum: PUBLISH_STATUSES }).notNull().default('queued'),
+    /** Caption gửi lên nền tảng (lưu lại để đối chiếu). */
+    caption: text('caption'),
     url: text('url'),
+    /** ID bài đăng do nền tảng trả về (video id TikTok, post id Facebook…). */
+    externalId: text('external_id'),
+    error: text('error'),
     postedAt: tsz('posted_at'),
     aiLabelOn: boolean('ai_label_on').notNull().default(false),
+    createdAt: createdAt(),
   },
   (t) => [
     index('publication_ws_posted_idx').on(t.workspaceId, t.postedAt),
+    index('publication_ws_status_idx').on(t.workspaceId, t.status),
     index('publication_video_idx').on(t.videoId),
   ],
 );

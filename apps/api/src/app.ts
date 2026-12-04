@@ -4,9 +4,11 @@ import type { AppConfig, Db, DbHandle, DefaultContext, Logger, ProviderSet, Stor
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { healthRoutes } from '#src/routes/health.ts';
+import { channelRoutes } from '#src/routes/channels.ts';
 import { mediaRoutes } from '#src/routes/media.ts';
 import { productImageRoutes } from '#src/routes/product-images.ts';
 import { productRoutes } from '#src/routes/products.ts';
+import { publicationRoutes } from '#src/routes/publications.ts';
 import { scriptRoutes } from '#src/routes/scripts.ts';
 import { templateRoutes } from '#src/routes/templates.ts';
 import { videoRoutes } from '#src/routes/videos.ts';
@@ -99,5 +101,7 @@ export async function buildApp(deps: AppDeps, logger: Logger): Promise<FastifyIn
   await app.register(templateRoutes, { prefix: '/api/templates' });
   await app.register(scriptRoutes, { prefix: '/api/scripts' });
   await app.register(videoRoutes, { prefix: '/api/videos' });
+  await app.register(channelRoutes, { prefix: '/api/channels' });
+  await app.register(publicationRoutes, { prefix: '/api/publications' });
   return app;
 }

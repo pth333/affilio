@@ -20,6 +20,7 @@ export const ID_PREFIX = {
   job: 'job',
   aiCall: 'ai',
   publication: 'pub',
+  channel: 'chn',
   metric: 'ms',
   experiment: 'exp',
   audit: 'aud',

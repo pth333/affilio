@@ -1,0 +1,42 @@
+// Endpoint đăng tải — kênh đã nối + hàng đợi video đã render xong + bản ghi đăng.
+// Nuxt tự import `channelApi` / `publicationApi`.
+import type { AxiosRequestConfig } from 'axios';
+import type { Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
+import { http } from '~/utils/http';
+
+const CHANNELS = '/channels';
+const PUBLICATIONS = '/publications';
+
+export const channelApi = {
+  list: (config?: AxiosRequestConfig) => http.get<{ items: PublishChannel[] }>(CHANNELS, config),
+  /** accessToken bỏ trống = kênh stub (chạy thử luồng đăng khi chưa có app OAuth). */
+  connect: (
+    body: { platform: Platform; name: string; account?: string; accessToken?: string },
+    config?: AxiosRequestConfig,
+  ) => http.post<PublishChannel>(CHANNELS, body, config),
+  remove: (id: string, config?: AxiosRequestConfig) => http.delete<unknown>(`${CHANNELS}/${encodeURIComponent(id)}`, config),
+};
+
+export interface CreatePublicationBody {
+  videoId: string;
+  channelId?: string;
+  platform?: Platform;
+  caption?: string;
+}
+
+export const publicationApi = {
+  /** Video đã render xong kèm caption/hashtag gợi ý + URL mp4. */
+  queue: (config?: AxiosRequestConfig) => http.get<{ items: PublishQueueItem[] }>(`${PUBLICATIONS}/queue`, config),
+  /** Lịch sử đăng (mới nhất trước). */
+  list: (config?: AxiosRequestConfig) => http.get<{ items: PublicationItem[] }>(PUBLICATIONS, config),
+  /** Tạo bản ghi đăng và giao worker upload (trả 202 ngay). */
+  create: (body: CreatePublicationBody, config?: AxiosRequestConfig) =>
+    http.post<{ publicationId: string; workflowId: string; runId: string | null }>(PUBLICATIONS, body, config),
+  /** Ghi nhận đã đăng tay ngoài hệ thống bằng link bài đăng. */
+  confirm: (id: string, url: string, config?: AxiosRequestConfig) =>
+    http.post<{ id: string; status: string; url: string | null; postedAt: string | null }>(
+      `${PUBLICATIONS}/${encodeURIComponent(id)}/confirm`,
+      { url },
+      config,
+    ),
+};

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Affilio">
+  <title>Affilio</title>
+  <rect width="64" height="64" rx="14" fill="#fbf5ed"/>
+  <g transform="translate(5 0) skewX(-14)">
+    <rect x="10" y="16" width="8" height="32" rx="2" fill="#c9382a"/>
+    <rect x="22" y="24" width="8" height="24" rx="2" fill="#c9382a" opacity=".72"/>
+    <rect x="34" y="32" width="8" height="16" rx="2" fill="#c9382a" opacity=".48"/>
+  </g>
+  <circle cx="51" cy="45" r="4" fill="#c9382a"/>
+</svg>

@@ -11,3 +11,4 @@ export * from '#src/render/index.ts';
 export * from '#src/render/images.ts';
 export * from '#src/video/index.ts';
 export * from '#src/script/index.ts';
+export * from '#src/publish/index.ts';

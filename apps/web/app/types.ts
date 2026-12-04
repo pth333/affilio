@@ -342,6 +342,71 @@ export interface PublishItem {
   color: string;
 }
 
+// ───────────── Đăng tải (/api/channels, /api/publications) ─────────────
+
+export const PLATFORMS = ['tiktok', 'facebook', 'youtube', 'shopee'] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+export const PLATFORM_LABEL: Record<Platform, string> = {
+  tiktok: 'TikTok',
+  facebook: 'Facebook Reels',
+  youtube: 'YouTube Shorts',
+  shopee: 'Shopee Video',
+};
+
+/** Kênh đã nối để đăng video: `stub` = chưa có API thật (chạy thử), `oauth` = đã có token nền tảng. */
+export interface PublishChannel {
+  id: string;
+  platform: Platform;
+  name: string;
+  account: string | null;
+  mode: 'stub' | 'oauth';
+  status: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
+export type PublishStatus = (typeof PUBLISH_STATUSES)[number];
+
+export const PUBLISH_STATUS_LABEL: Record<PublishStatus, string> = {
+  queued: 'Chờ đăng',
+  uploading: 'Đang đăng',
+  published: 'Đã đăng',
+  failed: 'Lỗi',
+};
+
+/** Một video đã render xong (status ready) trong hàng đợi đăng. */
+export interface PublishQueueItem {
+  videoId: string;
+  versionId: string;
+  productId: string;
+  productName: string;
+  affiliateUrl: string;
+  caption: string;
+  hashtags: string[];
+  /** URL mp4 bản final; null nếu chưa render xong. */
+  videoUrl: string | null;
+  postedCount: number;
+  updatedAt: string;
+}
+
+/** Một lần đăng (thành công, đang chạy hoặc lỗi). */
+export interface PublicationItem {
+  id: string;
+  videoId: string;
+  platform: Platform;
+  channelName: string | null;
+  account: string | null;
+  status: PublishStatus;
+  caption: string | null;
+  url: string | null;
+  error: string | null;
+  postedAt: string | null;
+  createdAt: string;
+  productName: string;
+}
+
 /** Một tiêu chí khi chấm điểm gợi ý; matched=false là điểm trừ (vd. vượt giá). */
 export interface SuggestionReason {
   label: string;

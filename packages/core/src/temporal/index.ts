@@ -2,12 +2,14 @@ import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@tempo
 import {
   draftWorkflowId,
   previewWorkflowId,
+  publishWorkflowId,
   renderFinalWorkflowId,
   reviseWorkflowId,
   scriptWriteWorkflowId,
   TASK_QUEUES,
   WORKFLOW_TYPES,
   type VideoDraftInput,
+  type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
   type ScriptWriteInput,
@@ -39,7 +41,12 @@ export interface StartedWorkflow {
  * - đang chạy → dùng lại (USE_EXISTING)
  * - đã xong thành công → không chạy lại; đã thất bại → cho chạy lại (ALLOW_DUPLICATE_FAILED_ONLY)
  */
-async function startOnce(client: Client, workflowType: string, workflowId: string, input: VideoDraftInput | VideoRenderFinalInput | VideoReviseInput | ScriptWriteInput): Promise<StartedWorkflow> {
+async function startOnce(
+  client: Client,
+  workflowType: string,
+  workflowId: string,
+  input: VideoDraftInput | VideoRenderFinalInput | VideoReviseInput | ScriptWriteInput | VideoPublishInput,
+): Promise<StartedWorkflow> {
   try {
     const handle = await client.workflow.start(workflowType, {
       taskQueue: TASK_QUEUES.video,
@@ -74,4 +81,9 @@ export function startReviseWorkflow(client: Client, input: VideoReviseInput): Pr
 /** `fromVersionId`: phiên bản hiện tại trước khi viết (null = lần đầu) — xem scriptWorkflowId. */
 export function startScriptWriteWorkflow(client: Client, input: ScriptWriteInput, fromVersionId: string | null): Promise<StartedWorkflow> {
   return startOnce(client, WORKFLOW_TYPES.scriptWrite, scriptWriteWorkflowId(input.scriptId, fromVersionId), input);
+}
+
+/** Đăng một bản ghi `publication` lên kênh; idempotent theo publicationId. */
+export function startPublishWorkflow(client: Client, input: VideoPublishInput): Promise<StartedWorkflow> {
+  return startOnce(client, WORKFLOW_TYPES.publish, publishWorkflowId(input.publicationId), input);
 }

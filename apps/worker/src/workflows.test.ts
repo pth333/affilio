@@ -26,6 +26,7 @@ interface Mocks {
   reviseScene?: () => Promise<ReviseResult>;
   renderPreview?: () => Promise<RenderResult>;
   renderFinal?: () => Promise<RenderResult>;
+  publishVideo?: () => Promise<{ kind: 'published' } | { kind: 'skipped'; reason: string }>;
 }
 
 /** Activity giả; time-skipping nên backoff retry thật (30s·2^n) không làm test chậm. */
@@ -37,23 +38,36 @@ function fakeActivities(mocks: Mocks) {
   const reviseScene = vi.fn(mocks.reviseScene ?? (async (): Promise<ReviseResult> => ({ kind: 'revised', versionId: 'ver_r1' })));
   const renderPreview = vi.fn(mocks.renderPreview ?? (async (): Promise<RenderResult> => ({ kind: 'done' })));
   const renderFinal = vi.fn(mocks.renderFinal ?? (async (): Promise<RenderResult> => ({ kind: 'done' })));
-  const activities: Activities = { draftScript, draftVideo, reviseScene, renderPreview, renderFinal, markVideoFailed, markScriptFailed };
-  return { activities, draftScript, draftVideo, reviseScene, renderPreview, renderFinal, markVideoFailed, markScriptFailed };
+  const publishVideo = vi.fn(mocks.publishVideo ?? (async (): Promise<{ kind: 'published' }> => ({ kind: 'published' })));
+  const activities: Activities = {
+    draftScript,
+    draftVideo,
+    reviseScene,
+    renderPreview,
+    renderFinal,
+    publishVideo,
+    markVideoFailed,
+    markScriptFailed,
+  };
+  return { activities, draftScript, draftVideo, reviseScene, renderPreview, renderFinal, publishVideo, markVideoFailed, markScriptFailed };
 }
 
-/** Chạy 3 worker (video/llm/render) như main.ts rồi thực thi workflow. */
+/** Chạy các worker (video/llm/render/publish) như main.ts rồi thực thi workflow. */
 async function runWorkflow(workflowType: string, args: unknown[], activities: Activities): Promise<unknown> {
   const { client, nativeConnection } = env;
   const workers = await Promise.all([
     Worker.create({ connection: nativeConnection, taskQueue: TASK_QUEUES.video, workflowsPath: WORKFLOWS_PATH, activities }),
     Worker.create({ connection: nativeConnection, taskQueue: TASK_QUEUES.llm, activities }),
     Worker.create({ connection: nativeConnection, taskQueue: TASK_QUEUES.render, activities }),
+    Worker.create({ connection: nativeConnection, taskQueue: TASK_QUEUES.publish, activities }),
   ]);
-  const [video, llm, render] = workers;
+  const [video, llm, render, publish] = workers;
   return video.runUntil(
     llm.runUntil(
       render.runUntil(
-        client.workflow.execute(workflowType, { taskQueue: TASK_QUEUES.video, workflowId: `test-${crypto.randomUUID()}`, args }),
+        publish.runUntil(
+          client.workflow.execute(workflowType, { taskQueue: TASK_QUEUES.video, workflowId: `test-${crypto.randomUUID()}`, args }),
+        ),
       ),
     ),
   );

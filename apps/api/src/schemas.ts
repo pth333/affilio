@@ -1,4 +1,18 @@
+<<<<<<< Updated upstream
 import { MOTIONS, OUTPUT_SIZES, REVIEW_DECISIONS, SCRIPT_NARRATION_MAX, SCRIPT_STATUSES, VIDEO_STATUSES, editSchema } from '@affilio/core';
+=======
+import {
+  MOTIONS,
+  OUTPUT_SIZES,
+  PLATFORMS,
+  REVIEW_DECISIONS,
+  SCRIPT_NARRATION_MAX,
+  SCRIPT_STATUSES,
+  VIDEO_STATUSES,
+  editSchema,
+  templateContentSchema,
+} from '@affilio/core';
+>>>>>>> Stashed changes
 import { z } from 'zod';
 
 /**
@@ -178,3 +192,51 @@ export const reviseSceneSchema = z.object({
   instruction: z.string().trim().max(1000).optional(),
 });
 export type ReviseSceneInput = z.infer<typeof reviseSceneSchema>;
+<<<<<<< Updated upstream
+=======
+
+// ───────────────────────── Định dạng kịch bản ─────────────────────────
+
+/** Tạo định dạng riêng của workspace; nội dung validate bằng schema của core. */
+export const createTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  content: templateContentSchema,
+});
+export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+
+// ───────────────────────── Đăng tải ─────────────────────────
+
+/** Nối một kênh: chưa có OAuth thì tạo kênh `stub` để chạy thử toàn bộ luồng đăng. */
+export const connectChannelSchema = z.object({
+  platform: z.enum(PLATFORMS),
+  name: z.string().trim().min(1).max(80),
+  account: z.string().trim().max(80).optional(),
+  /** Dán token của nền tảng khi đã có app OAuth; bỏ trống = kênh stub. */
+  accessToken: z.string().trim().min(1).max(4000).optional(),
+  refreshToken: z.string().trim().min(1).max(4000).optional(),
+});
+export type ConnectChannelInput = z.infer<typeof connectChannelSchema>;
+
+/** Đăng một video đã render xong lên kênh (channelId) hoặc chỉ ghi nhận nền tảng (platform). */
+export const createPublicationSchema = z
+  .object({
+    videoId: idSchema,
+    channelId: idSchema.optional(),
+    platform: z.enum(PLATFORMS).optional(),
+    /** Bỏ trống = dùng caption gợi ý từ spec. */
+    caption: z.string().trim().max(2200).optional(),
+  })
+  .refine((value) => Boolean(value.channelId || value.platform), {
+    message: 'cần channelId hoặc platform',
+    path: ['channelId'],
+  });
+export type CreatePublicationInput = z.infer<typeof createPublicationSchema>;
+
+/** Người dùng đăng tay ngoài hệ thống rồi dán link vào để ghi nhận. */
+export const confirmPublicationSchema = z.object({ url: z.url({ protocol: /^https?$/ }).max(2000) });
+export type ConfirmPublicationInput = z.infer<typeof confirmPublicationSchema>;
+
+/** Tham số đường dẫn của một kênh/bản ghi đăng. */
+export const channelParamsSchema = z.object({ id: idSchema });
+export const publicationParamsSchema = z.object({ id: idSchema });
+>>>>>>> Stashed changes

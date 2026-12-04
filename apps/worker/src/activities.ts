@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@temporalio/activity';
@@ -15,12 +15,17 @@ import {
   callProvider,
   canFinalRender,
   checkHardRules,
+  claimPublication,
+  completePublication,
+  createPublisher,
   createScriptVersion,
   createVersion,
   ensureSceneImages,
   eq,
   estimateSceneDuration,
   extractJson,
+  failPublication,
+  loadPublicationForWorker,
   loadScript,
   markScriptFailed,
   markVideoFailed,
@@ -44,6 +49,7 @@ import {
   type ScriptWriteInput,
   type TemplateContent,
   type VideoDraftInput,
+  type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
   type VideoSpec,
@@ -590,6 +596,46 @@ export function createActivities(deps: WorkerDeps) {
     async markScriptFailed({ scriptId, reason }: MarkScriptFailedInput): Promise<void> {
       await markScriptFailed(db, scriptId, reason);
       activityLog().error({ scriptId, reason }, 'AI viết kịch bản thất bại');
+    },
+
+    /**
+     * Đăng mp4 bản final lên kênh đã nối. Idempotent: claim lại được khi Temporal thử lại,
+     * lỗi thì ghi `failed` kèm lý do (để UI thấy) rồi ném để Temporal retry.
+     */
+    async publishVideo({ workspaceId, publicationId }: VideoPublishInput): Promise<{ kind: 'published' } | { kind: 'skipped'; reason: string }> {
+      const ctx = Context.current();
+      const log = activityLog();
+      const loaded = await loadPublicationForWorker(db, publicationId);
+      if (!loaded) return { kind: 'skipped', reason: 'bản ghi đăng không còn tồn tại' };
+      if (loaded.publication.workspaceId !== workspaceId) return { kind: 'skipped', reason: 'bản ghi đăng thuộc workspace khác' };
+      if (loaded.publication.status === 'published') return { kind: 'skipped', reason: 'video này đã đăng rồi' };
+      if (!loaded.channel) return { kind: 'skipped', reason: 'bản ghi đăng không gắn kênh (đăng tay)' };
+      if (!loaded.videoStorageKey) return { kind: 'skipped', reason: 'không tìm thấy mp4 bản final' };
+
+      const claimed = await claimPublication(db, publicationId);
+      if (!claimed) return { kind: 'skipped', reason: 'bản ghi đăng đang được xử lý ở nơi khác' };
+
+      try {
+        // Publisher cần nội dung tệp: materialize để chắc chắn tệp có trên đĩa (R2 thì tải về cache).
+        const bytes = await readFile(await storage.materialize(loaded.videoStorageKey));
+        const publisher = createPublisher(loaded.channel);
+        const result = await publisher.publish({
+          platform: loaded.publication.platform,
+          channel: loaded.channel,
+          fileName: `${loaded.publication.videoId}.mp4`,
+          bytes,
+          caption: loaded.publication.caption ?? '',
+          signal: ctx.cancellationSignal,
+        });
+        await completePublication(db, { publicationId, externalId: result.externalId, url: result.url });
+        log.info({ publicationId, platform: loaded.publication.platform, url: result.url }, 'đã đăng video lên kênh');
+        return { kind: 'published' };
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await failPublication(db, { publicationId, error: reason });
+        log.warn({ publicationId, err }, 'đăng video lỗi');
+        throw err;
+      }
     },
 
     async markVideoFailed({ videoId, step, reason }: MarkFailedInput): Promise<void> {

@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   });
   const providers = createProviders(config);
   const activities = createActivities({ db: handle.db, config, providers, storage: createStorage(config), logger });
-  const { draftScript, draftVideo, reviseScene, renderPreview, renderFinal, markVideoFailed, markScriptFailed } = activities;
+  const { draftScript, draftVideo, reviseScene, renderPreview, renderFinal, publishVideo, markVideoFailed, markScriptFailed } = activities;
 
   const connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
   const common = { connection, namespace: config.TEMPORAL_NAMESPACE, identity, shutdownGraceTime: SHUTDOWN_GRACE_MS };
@@ -41,6 +41,13 @@ async function main(): Promise<void> {
       taskQueue: TASK_QUEUES.render,
       activities: { renderPreview, renderFinal },
       maxConcurrentActivityTaskExecutions: config.WORKER_RENDER_CONCURRENCY,
+    }),
+    // Upload lên nền tảng xếp hàng riêng: chậm nhưng không được chặn render.
+    Worker.create({
+      ...common,
+      taskQueue: TASK_QUEUES.publish,
+      activities: { publishVideo },
+      maxConcurrentActivityTaskExecutions: 1,
     }),
   ]);
   logger.info({ identity, temporal: config.TEMPORAL_ADDRESS, llm: `${providers.llm.provider}/${providers.llm.model}` }, 'worker khởi động');

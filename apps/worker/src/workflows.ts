@@ -7,6 +7,7 @@ import {
   TASK_QUEUES,
   type ScriptWriteInput,
   type VideoDraftInput,
+  type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
 } from '@affilio/core/temporal/shared';
@@ -25,6 +26,8 @@ const render = proxyActivities<Activities>({
 });
 /** Chạy trên task queue của workflow; chỉ ghi DB nên thử nhiều lần. */
 const local = proxyActivities<Activities>({ startToCloseTimeout: '30s', retry: { maximumAttempts: 10 } });
+/** Upload mp4 lên nền tảng: có thể lâu, tách queue riêng để không chặn render. */
+const publish = proxyActivities<Activities>({ taskQueue: TASK_QUEUES.publish, startToCloseTimeout: '10m', heartbeatTimeout: '2m', retry: RETRY });
 
 export type DraftWorkflowResult =
   | { outcome: 'skipped'; reason: string }
@@ -144,4 +147,15 @@ export async function videoReviseWorkflow(input: VideoReviseInput): Promise<Revi
     await failVideo(input.videoId, step, err);
     throw err;
   }
+}
+
+export type PublishWorkflowResult = { outcome: 'published' } | { outcome: 'skipped'; reason: string };
+
+/**
+ * Đăng một video đã render xong lên kênh đã nối. Lỗi upload không đánh dấu video `failed`
+ * (video vẫn `ready` để đăng lại); trạng thái lỗi nằm ở bản ghi `publication`.
+ */
+export async function videoPublishWorkflow(input: VideoPublishInput): Promise<PublishWorkflowResult> {
+  const result = await publish.publishVideo(input);
+  return result.kind === 'published' ? { outcome: 'published' } : { outcome: 'skipped', reason: result.reason };
 }

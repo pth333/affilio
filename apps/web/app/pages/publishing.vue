@@ -1,215 +1,377 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui';
-import { PERFORMANCE, PUBLISH_QUEUE } from '~/data/mock';
-import type { PublishItem } from '~/types';
+// Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
+// Số liệu hiệu quả chưa có nguồn thật nên tab thứ hai là lịch sử đăng, không phải mock cũ.
+import type { Platform, PublicationItem, PublishChannel, PublishQueueItem, PublishStatus } from '~/types';
+import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
 definePageMeta({ title: 'Đăng tải & hiệu quả' });
 
-type PerformanceRow = (typeof PERFORMANCE)[number];
+const tab = ref<'ready' | 'history'>('ready');
+const queue = ref<PublishQueueItem[]>([]);
+const history = ref<PublicationItem[]>([]);
+const channels = ref<PublishChannel[]>([]);
+const loading = ref(true);
+const busy = ref(false);
 
-const RIGHT_ALIGN = { class: { th: 'text-right', td: 'text-right' } } as const;
-const performanceColumns: TableColumn<PerformanceRow>[] = [
-  { accessorKey: 'channel', header: 'Kênh', meta: { class: { td: 'font-medium' } } },
-  { accessorKey: 'views', header: 'Lượt xem', meta: RIGHT_ALIGN },
-  { accessorKey: 'completion', header: 'Xem hết', meta: RIGHT_ALIGN },
-  { accessorKey: 'clicks', header: 'Nhấp link', meta: RIGHT_ALIGN },
-  { accessorKey: 'orders', header: 'Đơn', meta: RIGHT_ALIGN },
-  { accessorKey: 'revenue', header: 'Hoa hồng', meta: { class: { th: 'text-right', td: 'text-right font-semibold' } } },
-];
+const selectedId = ref('');
+/** Mặc định chỉ hiện video chưa đăng kênh nào; tắt để thấy cả video đã đăng (đăng tiếp kênh khác). */
+const onlyUnposted = ref(true);
+const visibleQueue = computed(() => queue.value.filter((item) => !onlyUnposted.value || item.postedCount === 0));
+const current = computed(() => visibleQueue.value.find((item) => item.videoId === selectedId.value) ?? visibleQueue.value[0] ?? null);
 
-const tab = ref<'ready' | 'stats'>('ready');
-const queue = ref<PublishItem[]>(PUBLISH_QUEUE.map((p) => ({ ...p })));
-const selectedId = ref(queue.value[0]?.id ?? '');
-const current = computed(() => queue.value.find((p) => p.id === selectedId.value) ?? queue.value[0] ?? null);
+const captionDraft = ref('');
+const hashtagDraft = ref('');
+const selectedChannelIds = ref<string[]>([]);
 
-// ── Checklist trước khi đăng
-const CHECKLIST = ['Đã tải video về máy', 'Đã dán caption và hashtag', 'Đã gắn link affiliate vào giỏ hàng / bio'];
-const checked = ref<boolean[]>(CHECKLIST.map(() => false));
-const postUrl = ref('');
-const canConfirm = computed(() => checked.value.every(Boolean) && /^https?:\/\/\S+$/.test(postUrl.value.trim()));
+// Chỉ nạp lại bản nháp khi đổi sang video khác — dữ liệu làm mới định kỳ không được xoá lựa chọn đang chỉnh.
+watch(
+  () => current.value?.videoId,
+  () => {
+    captionDraft.value = current.value?.caption ?? '';
+    hashtagDraft.value = (current.value?.hashtags ?? []).join(' ');
+    selectedChannelIds.value = [];
+  },
+  { immediate: true },
+);
 
-watch(selectedId, () => {
-  checked.value = CHECKLIST.map(() => false);
-  postUrl.value = '';
+/** Còn bản ghi đang chờ/đang đăng thì làm mới định kỳ để thấy trạng thái worker. */
+const hasPending = computed(() => history.value.some((item) => item.status === 'queued' || item.status === 'uploading'));
+
+let timer: ReturnType<typeof setInterval> | undefined;
+
+async function loadAll(): Promise<void> {
+  const [channelResult, queueResult, historyResult] = await Promise.all([
+    channelApi.list({ silent: true }),
+    publicationApi.queue({ silent: true }),
+    publicationApi.list({ silent: true }),
+  ]);
+  channels.value = channelResult.items;
+  queue.value = queueResult.items;
+  history.value = historyResult.items;
+  // Bỏ lựa chọn trỏ tới kênh vừa bị xoá.
+  const available = new Set(channels.value.map((channel) => channel.id));
+  selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
+}
+
+onMounted(async () => {
+  try {
+    await loadAll();
+  } finally {
+    loading.value = false;
+  }
+  timer = setInterval(() => {
+    if (hasPending.value) void loadAll();
+  }, 4000);
 });
+onBeforeUnmount(() => clearInterval(timer));
+
+/** Caption gửi đi = caption người dùng sửa + hashtag họ giữ lại (nền tảng đều đọc hashtag trong caption). */
+function captionToSend(): string | undefined {
+  const caption = captionDraft.value.trim();
+  const tags = hashtagDraft.value
+    .split(/\s+/)
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 1)
+    .map((tag) => (tag.startsWith('#') ? tag : `#${tag}`));
+  const combined = [caption, tags.join(' ')].filter((part) => part.length > 0).join('\n\n');
+  return combined || undefined;
+}
+
+/** Giao worker đăng lên các kênh đã chọn (mỗi kênh một bản ghi `publication`). */
+async function publishNow(): Promise<void> {
+  if (!current.value || selectedChannelIds.value.length === 0 || busy.value) return;
+  busy.value = true;
+  try {
+    const videoId = current.value.videoId;
+    for (const channelId of selectedChannelIds.value) {
+      await publicationApi.create({ videoId, channelId, caption: captionToSend() });
+    }
+    message.success(`Đã giao worker đăng lên ${selectedChannelIds.value.length} kênh — theo dõi ở tab Đã đăng.`);
+    selectedChannelIds.value = [];
+    tab.value = 'history';
+    await loadAll();
+  } catch {
+    // interceptor đã hiện lỗi
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** Ghi nhận đăng tay (ngoài hệ thống) bằng link bài đăng. */
+const manualOpen = ref(false);
+const manualPlatform = ref<Platform>('tiktok');
+const manualUrl = ref('');
+const canManual = computed(() => /^https?:\/\/\S+$/.test(manualUrl.value.trim()));
+
+async function recordManual(): Promise<void> {
+  if (!current.value || !canManual.value || busy.value) return;
+  busy.value = true;
+  try {
+    const created = await publicationApi.create({ videoId: current.value.videoId, platform: manualPlatform.value, caption: captionToSend() });
+    await publicationApi.confirm(created.publicationId, manualUrl.value.trim());
+    manualUrl.value = '';
+    manualOpen.value = false;
+    message.success('Đã ghi nhận video đã đăng.');
+    tab.value = 'history';
+    await loadAll();
+  } catch {
+    // interceptor đã hiện lỗi
+  } finally {
+    busy.value = false;
+  }
+}
+
+// ── Kênh
+const connecting = ref(false);
+const newChannel = ref<{ platform: Platform; name: string; account: string; accessToken: string }>({
+  platform: 'tiktok',
+  name: '',
+  account: '',
+  accessToken: '',
+});
+
+async function connectChannel(): Promise<void> {
+  const name = newChannel.value.name.trim();
+  if (!name || connecting.value) return;
+  connecting.value = true;
+  try {
+    await channelApi.connect({
+      platform: newChannel.value.platform,
+      name,
+      ...(newChannel.value.account.trim() ? { account: newChannel.value.account.trim() } : {}),
+      ...(newChannel.value.accessToken.trim() ? { accessToken: newChannel.value.accessToken.trim() } : {}),
+    });
+    message.success(`Đã nối kênh ${name}.`);
+    newChannel.value = { platform: newChannel.value.platform, name: '', account: '', accessToken: '' };
+    await loadAll();
+  } catch {
+    // interceptor đã hiện lỗi
+  } finally {
+    connecting.value = false;
+  }
+}
+
+async function removeChannel(channel: PublishChannel): Promise<void> {
+  if (!window.confirm(`Bỏ kết nối kênh "${channel.name}"?`)) return;
+  try {
+    await channelApi.remove(channel.id);
+    message.success('Đã bỏ kết nối kênh.');
+    await loadAll();
+  } catch {
+    // interceptor đã hiện lỗi
+  }
+}
 
 async function copyText(text: string): Promise<void> {
   if (await copyToClipboard(text)) message.success('Đã sao chép vào bộ nhớ tạm');
   else message.error('Trình duyệt chưa cho phép sao chép. Hãy sao chép thủ công.');
 }
 
-function confirmPublished(): void {
-  if (!current.value || !canConfirm.value) return;
-  const id = current.value.id;
-  queue.value = queue.value.filter((p) => p.id !== id);
-  selectedId.value = queue.value[0]?.id ?? '';
-  message.success('Đã ghi nhận video đã đăng. Nhớ cập nhật số liệu sau 24 giờ nhé.');
-}
-
-// ── Cập nhật số liệu
-type Checkpoint = '1h' | '24h' | '7d';
-const CHECKPOINTS: { key: Checkpoint; label: string }[] = [
-  { key: '1h', label: '1 giờ' },
-  { key: '24h', label: '24 giờ' },
-  { key: '7d', label: '7 ngày' },
-];
-interface PerformanceMetrics {
-  views: number;
-  completion: number;
-  clicks: number;
-}
-
-const checkpoint = ref<Checkpoint>('24h');
-const metrics = ref<PerformanceMetrics>({ views: 0, completion: 0, clicks: 0 });
-
-function savePerformanceMetrics(): void {
-  const value = metrics.value;
-  if (value.views < 0 || value.clicks < 0 || value.completion < 0 || value.completion > 100) {
-    message.warning('Số liệu không hợp lệ. Tỉ lệ xem hết phải từ 0 đến 100%.');
-    return;
+function statusClass(status: PublishStatus): string {
+  switch (status) {
+    case 'published':
+      return 'bg-ok/12 text-ok';
+    case 'failed':
+      return 'bg-bad/12 text-bad';
+    case 'uploading':
+      return 'bg-warn/15 text-warn';
+    default:
+      return 'bg-hover text-muted';
   }
-  const label = CHECKPOINTS.find((c) => c.key === checkpoint.value)?.label ?? '';
-  message.success(`Đã lưu số liệu ${label}.`);
 }
-
-const totals = computed(() => ({
-  views: PERFORMANCE.reduce((s, r) => s + r.views, 0),
-  clicks: PERFORMANCE.reduce((s, r) => s + r.clicks, 0),
-  orders: PERFORMANCE.reduce((s, r) => s + r.orders, 0),
-  revenue: PERFORMANCE.reduce((s, r) => s + r.revenue, 0),
-}));
 </script>
 
 <template>
-  <PageHeader title="Đăng tải & hiệu quả" description="Tải gói nội dung, đăng lên kênh và ghi lại số liệu để AI học cách làm video tốt hơn.">
+  <PageHeader
+    title="Đăng tải & hiệu quả"
+    description="Video đã render xong tự sang đây. Chọn kênh để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận."
+  >
     <template #actions>
-      <button class="btn" @click="message.info('Đang chuẩn bị file xuất dữ liệu…')"><AppIcon name="download" :size="16" /> Xuất dữ liệu</button>
+      <button class="btn" @click="loadAll"><AppIcon name="rotate-ccw" :size="16" /> Làm mới</button>
     </template>
   </PageHeader>
 
-  <div class="tabs mb-5" role="tablist">
-    <button role="tab" class="tab" :class="{ 'tab-active': tab === 'ready' }" :aria-selected="tab === 'ready'" @click="tab = 'ready'">
-      Sẵn sàng đăng <span class="ml-1 text-muted">{{ queue.length }}</span>
-    </button>
-    <button role="tab" class="tab" :class="{ 'tab-active': tab === 'stats' }" :aria-selected="tab === 'stats'" @click="tab = 'stats'">
-      Phân tích hiệu quả
-    </button>
+  <div class="mb-5 flex flex-wrap items-center gap-3">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="tab" :class="{ 'tab-active': tab === 'ready' }" :aria-selected="tab === 'ready'" @click="tab = 'ready'">
+        Sẵn sàng đăng <span class="ml-1 text-muted">{{ visibleQueue.length }}</span>
+      </button>
+      <button role="tab" class="tab" :class="{ 'tab-active': tab === 'history' }" :aria-selected="tab === 'history'" @click="tab = 'history'">
+        Đã đăng <span class="ml-1 text-muted">{{ history.length }}</span>
+      </button>
+    </div>
+    <label v-if="tab === 'ready' && queue.length > 0" class="ml-auto flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted">
+      <input v-model="onlyUnposted" type="checkbox" class="size-4 accent-(--primary)" />
+      Chỉ video chưa đăng kênh nào
+    </label>
   </div>
 
-  <!-- Tab: Sẵn sàng đăng -->
   <template v-if="tab === 'ready'">
-    <div v-if="!current" class="card grid place-items-center gap-2 p-14 text-center">
+    <p v-if="loading" class="text-muted">Đang tải…</p>
+
+    <div v-else-if="!current" class="card grid place-items-center gap-2 p-14 text-center">
       <AppIcon name="circle-check" :size="40" class="text-ok" />
-      <p class="text-[1.15rem] font-semibold">Không còn video chờ đăng</p>
-      <NuxtLink to="/review" class="btn btn-primary mt-2">Về hộp thư duyệt</NuxtLink>
+      <p class="text-[1.15rem] font-semibold">{{ queue.length > 0 ? 'Mọi video đã đăng ít nhất một kênh' : 'Không còn video chờ đăng' }}</p>
+      <p class="text-muted">
+        {{
+          queue.length > 0
+            ? 'Bỏ chọn "Chỉ video chưa đăng" để xem lại và đăng tiếp lên kênh khác.'
+            : 'Video xuất hiện ở đây khi bản cuối đã render xong (trạng thái Sẵn sàng).'
+        }}
+      </p>
+      <NuxtLink v-if="queue.length === 0" to="/review" class="btn btn-primary mt-2">Về hộp thư duyệt</NuxtLink>
+      <button v-else class="btn mt-2" @click="onlyUnposted = false">Xem tất cả video</button>
     </div>
 
-    <div v-else class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div v-else class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
       <section class="card p-5">
         <div class="mb-4 flex flex-wrap gap-2">
           <button
-            v-for="p in queue"
-            :key="p.id"
+            v-for="item in visibleQueue"
+            :key="item.videoId"
             class="flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
-            :class="p.id === current.id ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
-            @click="selectedId = p.id"
+            :class="item.videoId === current.videoId ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
+            @click="selectedId = item.videoId"
           >
-            <ProductThumb :name="p.productName" :color="p.color" :size="28" />
-            <span class="max-w-44 truncate font-medium">{{ p.productName }}</span>
+            <ProductThumb :name="item.productName" :color="'#6366f1'" :size="28" />
+            <span class="max-w-44 truncate font-medium">{{ item.productName }}</span>
+            <span v-if="item.postedCount > 0" class="badge bg-ok/12 text-ok">{{ item.postedCount }} kênh</span>
           </button>
         </div>
 
-        <p class="eyebrow mb-1.5">Caption</p>
-        <div class="flex items-start gap-2 rounded-lg border border-line p-3.5">
-          <p class="flex-1">{{ current.caption }}</p>
-          <button class="icon-btn size-8" aria-label="Sao chép caption" @click="copyText(current.caption)"><AppIcon name="copy" :size="16" /></button>
-        </div>
-
-        <p class="eyebrow mt-5 mb-1.5">Hashtag</p>
-        <div class="flex items-start gap-2 rounded-lg border border-line p-3.5">
-          <p class="flex flex-1 flex-wrap gap-1.5">
-            <span v-for="h in current.hashtags" :key="h" class="badge bg-primary-soft text-primary-strong">{{ h }}</span>
+        <div class="mb-5 overflow-hidden rounded-xl border border-line bg-black/90">
+          <video
+            v-if="current.videoUrl"
+            :key="current.videoUrl"
+            :src="current.videoUrl"
+            class="mx-auto max-h-[420px] w-full object-contain"
+            controls
+            playsinline
+          />
+          <p v-else class="p-8 text-center text-[0.9rem] text-white/70">
+            Chưa có mp4 bản cuối cho video này — quay lại hộp duyệt để render lại.
           </p>
-          <button class="icon-btn size-8" aria-label="Sao chép hashtag" @click="copyText(current.hashtags.join(' '))"><AppIcon name="copy" :size="16" /></button>
         </div>
 
-        <p class="eyebrow mt-5 mb-1.5">Link affiliate</p>
-        <div class="flex items-center gap-2 rounded-lg border border-line p-3.5">
+        <label class="mb-4 block">
+          <span class="eyebrow mb-1.5 block">Caption</span>
+          <textarea v-model="captionDraft" rows="3" maxlength="2200" class="field h-auto w-full py-2 leading-snug" />
+        </label>
+
+        <label class="mb-4 block">
+          <span class="eyebrow mb-1.5 block">Hashtag</span>
+          <input v-model="hashtagDraft" class="field w-full" placeholder="#sanpham #review" />
+        </label>
+
+        <p class="eyebrow mb-1.5">Link affiliate</p>
+        <div class="mb-5 flex items-center gap-2 rounded-lg border border-line p-3.5">
           <AppIcon name="link" :size="16" class="text-muted" />
           <p class="flex-1 truncate text-primary">{{ current.affiliateUrl }}</p>
           <button class="icon-btn size-8" aria-label="Sao chép link" @click="copyText(current.affiliateUrl)"><AppIcon name="copy" :size="16" /></button>
         </div>
 
-        <button class="btn btn-primary mt-6" @click="message.info('Gói nội dung sẽ tải được khi video render xong.')">
-          <AppIcon name="download" :size="16" /> Tải gói nội dung đăng tải
-        </button>
+        <div class="mb-4">
+          <p class="eyebrow mb-1.5">Đăng lên kênh</p>
+          <div v-if="channels.length > 0" class="flex flex-wrap gap-2">
+            <label
+              v-for="channel in channels"
+              :key="channel.id"
+              class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[0.85rem]"
+              :class="selectedChannelIds.includes(channel.id) ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
+            >
+              <input v-model="selectedChannelIds" type="checkbox" :value="channel.id" class="size-4 accent-(--primary)" />
+              <span>{{ PLATFORM_LABEL[channel.platform] }} · {{ channel.name }}</span>
+              <span v-if="channel.mode === 'stub'" class="badge bg-hover text-muted">stub</span>
+            </label>
+          </div>
+          <p v-else class="text-[0.85rem] text-muted">Chưa nối kênh nào — nối ở cột bên phải để đăng trực tiếp.</p>
+        </div>
+
+        <div class="flex flex-wrap items-end gap-2">
+          <a v-if="current.videoUrl" class="btn" :href="current.videoUrl" download>
+            <AppIcon name="download" :size="16" /> Tải mp4
+          </a>
+          <button class="btn btn-primary" :disabled="busy || selectedChannelIds.length === 0" @click="publishNow">
+            <AppIcon :name="busy ? 'rotate-ccw' : 'upload'" :size="16" :class="busy ? 'animate-spin' : ''" />
+            Đăng ngay<span v-if="selectedChannelIds.length > 1"> ({{ selectedChannelIds.length }} kênh)</span>
+          </button>
+          <button class="btn" :disabled="busy" @click="manualOpen = !manualOpen">
+            <AppIcon name="check" :size="16" /> Đã đăng thủ công
+          </button>
+        </div>
+
+        <div v-if="manualOpen" class="mt-4 rounded-lg border border-line p-3.5">
+          <p class="mb-2 text-[0.85rem] text-muted">Đăng tay trên điện thoại/nền tảng rồi dán link bài đăng vào đây để ghi nhận.</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <select v-model="manualPlatform" class="field w-auto">
+              <option v-for="platform in PLATFORMS" :key="platform" :value="platform">{{ PLATFORM_LABEL[platform] }}</option>
+            </select>
+            <input v-model="manualUrl" type="url" class="field min-w-0 flex-1" placeholder="https://www.tiktok.com/@…/video/…" />
+            <button class="btn btn-ok" :disabled="busy || !canManual" @click="recordManual">Ghi nhận</button>
+          </div>
+        </div>
       </section>
 
       <aside class="flex flex-col gap-5">
         <div class="card p-5">
-          <p class="mb-3 font-semibold">Trước khi đăng</p>
-          <label v-for="(item, i) in CHECKLIST" :key="item" class="flex cursor-pointer items-start gap-2.5 py-1.5">
-            <input v-model="checked[i]" type="checkbox" class="mt-1 size-4 accent-(--primary)" />
-            <span>{{ item }}</span>
-          </label>
-          <label class="mt-3 block">
-            <span class="mb-1.5 block text-[0.9rem] text-muted">Link bài đăng</span>
-            <input v-model="postUrl" type="url" class="field w-full" placeholder="https://www.tiktok.com/@…/video/…" />
-          </label>
-          <button class="btn btn-ok mt-4 w-full" :disabled="!canConfirm" @click="confirmPublished">
-            <AppIcon name="check" :size="16" /> Xác nhận đã đăng
-          </button>
-        </div>
+          <p class="mb-3 font-semibold">Kênh đã nối</p>
+          <p v-if="channels.length === 0" class="text-[0.85rem] text-muted">Chưa có kênh. Nối kênh bên dưới để đăng trực tiếp.</p>
+          <ul v-else class="mb-3 space-y-2">
+            <li v-for="channel in channels" :key="channel.id" class="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+              <span class="flex-1 truncate text-[0.9rem]">
+                <span class="font-medium">{{ channel.name }}</span>
+                <span class="text-muted"> · {{ PLATFORM_LABEL[channel.platform] }}</span>
+                <span v-if="channel.account" class="text-muted"> · {{ channel.account }}</span>
+              </span>
+              <span class="badge" :class="channel.mode === 'stub' ? 'bg-hover text-muted' : 'bg-ok/12 text-ok'">
+                {{ channel.mode === 'stub' ? 'stub' : 'đã nối' }}
+              </span>
+              <button class="icon-btn size-7" aria-label="Bỏ kết nối" @click="removeChannel(channel)"><AppIcon name="x" :size="14" /></button>
+            </li>
+          </ul>
 
-        <div class="card p-5">
-          <p class="mb-3 font-semibold">Cập nhật số liệu</p>
-          <div class="tabs mb-4 w-full">
-            <button v-for="c in CHECKPOINTS" :key="c.key" class="tab flex-1" :class="{ 'tab-active': checkpoint === c.key }" @click="checkpoint = c.key">
-              {{ c.label }}
+          <div class="mt-4 grid gap-2">
+            <p class="text-[0.85rem] font-semibold">Nối kênh mới</p>
+            <div class="flex gap-2">
+              <select v-model="newChannel.platform" class="field w-36">
+                <option v-for="platform in PLATFORMS" :key="platform" :value="platform">{{ PLATFORM_LABEL[platform] }}</option>
+              </select>
+              <input v-model="newChannel.name" class="field min-w-0 flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
+            </div>
+            <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />
+            <input v-model="newChannel.accessToken" class="field w-full" placeholder="Access token (bỏ trống = kênh stub để chạy thử)" />
+            <button class="btn btn-primary" :disabled="connecting || !newChannel.name.trim()" @click="connectChannel">
+              <AppIcon name="plus" :size="16" /> Nối kênh
             </button>
+            <p class="text-[0.78rem] text-muted">
+              Kênh <strong>stub</strong> giả lập upload để chạy hết luồng. Khi có app OAuth (TikTok/Meta), dán access token vào đây — adapter thật sẽ dùng token này.
+            </p>
           </div>
-          <form class="grid gap-3" @submit.prevent="savePerformanceMetrics">
-            <label>
-              <span class="mb-1 block text-[0.9rem] text-muted">Lượt xem</span>
-              <input v-model.number="metrics.views" type="number" min="0" class="field w-full" />
-            </label>
-            <label>
-              <span class="mb-1 block text-[0.9rem] text-muted">Tỉ lệ xem hết (%)</span>
-              <input v-model.number="metrics.completion" type="number" min="0" max="100" step="0.1" class="field w-full" />
-            </label>
-            <label>
-              <span class="mb-1 block text-[0.9rem] text-muted">Lượt nhấp link</span>
-              <input v-model.number="metrics.clicks" type="number" min="0" class="field w-full" />
-            </label>
-            <button class="btn mt-1">Lưu số liệu {{ CHECKPOINTS.find((c) => c.key === checkpoint)?.label }}</button>
-          </form>
         </div>
       </aside>
     </div>
   </template>
 
-  <!-- Tab: Phân tích hiệu quả -->
   <template v-else>
-    <section class="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard label="Tổng lượt xem" :value="formatCompact(totals.views)" icon="play" />
-      <StatCard label="Lượt nhấp link" :value="formatNumber(totals.clicks)" icon="link" />
-      <StatCard label="Đơn hàng" :value="formatNumber(totals.orders)" icon="package" />
-      <StatCard label="Hoa hồng ước tính" :value="formatCurrency(totals.revenue)" icon="trending-up" />
-    </section>
     <section class="card overflow-hidden">
-      <UTable
-        :data="PERFORMANCE"
-        :columns="performanceColumns"
-        :ui="{ ...TABLE_UI, base: 'w-full min-w-[640px] border-collapse' }"
-        :meta="{ class: { tr: 'hover:bg-hover' } }"
-        class="tabular-nums"
-      >
-        <template #views-cell="{ row }">{{ formatCompact(row.original.views) }}</template>
-        <template #completion-cell="{ row }">{{ formatPercent(row.original.completion) }}</template>
-        <template #clicks-cell="{ row }">{{ formatNumber(row.original.clicks) }}</template>
-        <template #orders-cell="{ row }">{{ formatNumber(row.original.orders) }}</template>
-        <template #revenue-cell="{ row }">{{ formatCurrency(row.original.revenue) }}</template>
-      </UTable>
+      <p v-if="loading" class="p-6 text-muted">Đang tải…</p>
+      <p v-else-if="history.length === 0" class="p-10 text-center text-muted">Chưa đăng video nào.</p>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="item in history" :key="item.id" class="flex flex-wrap items-center gap-3 p-4">
+          <span class="badge" :class="statusClass(item.status)">{{ PUBLISH_STATUS_LABEL[item.status] }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-medium">{{ item.productName }}</span>
+            <span class="text-[0.82rem] text-muted">
+              {{ PLATFORM_LABEL[item.platform] }}{{ item.channelName ? ` · ${item.channelName}` : '' }}
+              · {{ formatDateTime(item.postedAt ?? item.createdAt) }}
+            </span>
+            <span v-if="item.error" class="block truncate text-[0.82rem] text-bad">{{ item.error }}</span>
+          </span>
+          <a v-if="item.url" class="btn btn-sm" :href="item.url" target="_blank" rel="noreferrer">
+            <AppIcon name="arrow-up-right" :size="14" /> Mở bài đăng
+          </a>
+        </li>
+      </ul>
     </section>
   </template>
 </template>

@@ -8,6 +8,7 @@ export const TASK_QUEUES = {
   video: 'affilio-video',
   llm: 'affilio-llm',
   render: 'affilio-render',
+  publish: 'affilio-publish',
 } as const;
 
 /** Tên workflow type — phải trùng tên hàm export trong apps/worker/src/workflows.ts. */
@@ -17,6 +18,7 @@ export const WORKFLOW_TYPES = {
   preview: 'videoPreviewWorkflow',
   revise: 'videoReviseWorkflow',
   scriptWrite: 'scriptWriteWorkflow',
+  publish: 'videoPublishWorkflow',
 } as const;
 
 export interface VideoDraftInput {
@@ -50,6 +52,12 @@ export interface VideoReviseInput {
   instruction: string | null;
 }
 
+/** Đăng một video đã render xong lên kênh đã nối (bản ghi `publication` tạo trước từ API). */
+export interface VideoPublishInput {
+  workspaceId: string;
+  publicationId: string;
+}
+
 /** Workflow ID cố định theo đối tượng ⇒ start trùng không chạy hai lần (thay idempotency_key của bảng jobs). */
 export function draftWorkflowId(videoId: string): string {
   return `video.draft:${videoId}`;
@@ -74,4 +82,9 @@ export function scriptWriteWorkflowId(scriptId: string, fromVersionId: string | 
 
 export function reviseWorkflowId(versionId: string, sceneId: string): string {
   return `video.revise:${versionId}:${sceneId}`;
+}
+
+/** Mỗi bản ghi đăng một workflow: bấm đăng hai lần không tạo hai lần upload. */
+export function publishWorkflowId(publicationId: string): string {
+  return `video.publish:${publicationId}`;
 }
