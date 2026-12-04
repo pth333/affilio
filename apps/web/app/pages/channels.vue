@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CHANNELS, PRODUCTS } from '~/data/mock';
+import { CHANNELS } from '~/data/mock';
 import type { Channel, ProductSuggestion } from '~/types';
 
 definePageMeta({ title: 'Kênh của tôi' });
@@ -22,15 +22,17 @@ function duplicateChannel(channel: Channel): void {
   message.success(`Đã nhân bản kênh “${channel.name}”`);
 }
 
-// ── Gợi ý sản phẩm theo định hướng kênh (mock: chấm điểm trên PRODUCTS ở client).
-//    Khi có API, thay suggestProductsForChannel bằng endpoint gợi ý trong api/channel.ts.
+// ── Gợi ý sản phẩm theo định hướng kênh: chấm điểm trên sản phẩm thật từ API /products.
+const { products, refresh } = useProductLibrary();
 const suggestionChannel = ref<Channel | null>(null);
 const suggestions = ref<ProductSuggestion[]>([]);
 
 function openProductSuggestions(channel: Channel): void {
-  suggestions.value = suggestProductsForChannel(channel, PRODUCTS);
+  suggestions.value = suggestProductsForChannel(channel, products.value);
   suggestionChannel.value = channel;
 }
+
+onMounted(() => void refresh());
 </script>
 
 <template>

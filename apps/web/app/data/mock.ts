@@ -1,5 +1,5 @@
 // Dữ liệu mẫu cho các màn hình chưa có API. Khi API sẵn sàng, thêm file vào api/ (mỗi tài nguyên một file) rồi gọi ở từng trang.
-import type { Channel, ContentTemplate, Draft, LibraryProduct, NavItem, PublishItem, VideoFormat } from '~/types';
+import type { Channel, ContentTemplate, Draft, NavItem, PublishItem, VideoFormat } from '~/types';
 
 export const MAIN_NAV: NavItem[] = [
   { to: '/', label: 'Tổng quan', icon: 'layout-grid' },
@@ -89,13 +89,6 @@ export const CHANNELS: Channel[] = [
     published: 18,
     trend: [8, 7, 7, 6, 6, 5, 5],
   },
-];
-
-export const PRODUCTS: LibraryProduct[] = [
-  { id: 'p1', name: 'Quạt mini để bàn Jisulife', brand: 'Jisulife', category: 'Công nghệ', price: 289_000, affiliateUrl: 'https://s.shopee.vn/affilio-jisu', hasClip: true, color: '#c9382a' },
-  { id: 'p2', name: 'Tai nghe không dây Baseus', brand: 'Baseus', category: 'Công nghệ', price: 359_000, affiliateUrl: 'https://s.shopee.vn/affilio-baseus', hasClip: true, color: '#3f6f9e' },
-  { id: 'p3', name: 'Đèn ngủ cảm ứng Miffy', brand: 'Miffy', category: 'Nhà cửa', price: 199_000, affiliateUrl: 'https://s.shopee.vn/affilio-miffy', hasClip: false, color: '#4f8a58' },
-  { id: 'p4', name: 'Serum The Ordinary Niacinamide', brand: 'The Ordinary', category: 'Làm đẹp', price: 235_000, affiliateUrl: 'https://s.shopee.vn/affilio-ordinary', hasClip: false, color: '#cf7c2e' },
 ];
 
 const DEFAULT_CHECKS = [
