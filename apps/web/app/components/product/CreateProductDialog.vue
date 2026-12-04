@@ -18,6 +18,7 @@ interface ProductForm {
   category: string;
   price: number | null;
   affiliateUrl: string;
+  description: string;
   imageUrl: string | null;
 }
 
@@ -29,6 +30,7 @@ function createEmptyForm(): ProductForm {
     category: PRODUCT_CATEGORIES[0] ?? 'Công nghệ',
     price: null,
     affiliateUrl: '',
+    description: '',
     imageUrl: null,
   };
 }
@@ -130,6 +132,7 @@ async function createProduct(): Promise<void> {
       category: form.value.category,
       price: Number(form.value.price) || 0,
       affiliateUrl: form.value.affiliateUrl,
+      description: form.value.description,
       imageDataUrl: form.value.imageUrl,
     });
     if (clips.value.length > 0) addClips(product.id, clips.value.map((clip) => clip.file));
@@ -195,6 +198,18 @@ async function createProduct(): Promise<void> {
           <span class="form-label">Link affiliate</span>
           <input v-model="form.affiliateUrl" type="url" class="field w-full" placeholder="https://s.shopee.vn/…" :disabled="saving" />
           <span class="form-hint">Link sản phẩm trên sàn — dùng để gắn vào caption khi đăng.</span>
+        </label>
+
+        <label class="block sm:col-span-2">
+          <span class="form-label">Mô tả sản phẩm</span>
+          <textarea
+            v-model="form.description"
+            class="field min-h-[76px] w-full"
+            maxlength="5000"
+            placeholder="Chất liệu, kích thước, điểm nổi bật… càng cụ thể AI càng viết sát sản phẩm."
+            :disabled="saving"
+          />
+          <span class="form-hint">Tuỳ chọn — nhưng nên có để AI viết kịch bản đúng lợi ích sản phẩm.</span>
         </label>
       </div>
 
