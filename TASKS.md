@@ -30,12 +30,21 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 #### Nền tảng & UI chung
 - [x] Nuxt 4 SPA, Tailwind 4, Nuxt UI; theme đỏ + kem.
 - [x] Màn Sản phẩm, Video, Kịch bản, Templates, Hộp thư duyệt.
-- [x] Dialog tạo sản phẩm (ảnh, affiliate URL, clip điện thoại kéo-thả).
+- [x] Dialog tạo sản phẩm có ảnh + affiliate URL; tạo qua API và upload ảnh chính.
+- [x] Sửa sản phẩm, thay/xoá ảnh chính, lưu trữ sản phẩm; tìm/lọc theo `?q=` + `?category=`.
 - [x] Dialog tạo video từ kịch bản; `UTable` cho danh sách.
 - [x] Nút **Tạo video mới** ở sidebar, Tổng quan, Hộp thư và nút **Tạo video** ở màn Video dùng chung một popup.
 - [x] Pinia setup store, dùng `ref` (không dùng `reactive`).
 - [x] Makefile + `scripts/dev-all.mjs` chạy api/web/worker.
 - [x] Bộ lọc trang lấy từ route query.
+
+#### Sản phẩm
+- [x] Thư viện đọc `GET /api/products` thật; ảnh chính + số ảnh được backend join trong một query.
+- [x] Tạo sản phẩm qua API, upload ảnh chính bằng data URL (png/jpeg/webp ≤ 5MB).
+- [x] Sửa tên/danh mục/mô tả/link affiliate; thay hoặc xoá ảnh chính.
+- [x] Lưu trữ mềm (`DELETE /api/products/:id` → `archived_at`), không xoá dữ liệu.
+- [x] Bộ lọc tìm kiếm/danh mục lấy từ route query và giữ khi back/forward.
+- [x] Các form kịch bản/video dùng chung thư viện API thay cho mock `PRODUCTS`.
 
 #### Storage & media
 - [x] Storage abstraction `local` / `r2`; chọn bằng `STORAGE_DRIVER`.
@@ -275,6 +284,8 @@ POST  /api/videos/:id/notes {versionId, sceneId, text}
 ### 5.6 Sản phẩm & ảnh
 ```
 GET/POST /api/products
+PATCH /api/products/:id {name?, affiliateUrl?, description?, category?}
+DELETE /api/products/:id                              lưu trữ mềm (archived_at)
 POST /api/products/:id/images {dataUrl, alt?, isPrimary?}   data URL base64 png/jpeg/webp ≤ 5MB
 GET  /api/products/:id/images                               thứ tự theo product_image.position
 DELETE /api/products/:id/images/:imageId                    chỉ xoá liên kết, giữ tệp
@@ -407,6 +418,7 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 | `scene_cache` | Có bảng nhưng **chưa dùng** → render lại toàn bộ cảnh mỗi lần |
 | `render` + `asset kind=render` | ✅ Đã ghi (preview/final, preset_version=1) |
 | Lưu trữ R2 | Đã có driver R2 + cache local; render dùng `storage.materialize()`; chưa test với bucket thật |
+| Sản phẩm | Đã có API list/create/update/archive + ảnh chính; **chưa có** cột giá/brand và bảng clip sản phẩm |
 | Lịch sử/khôi phục version | Đã có tab phiên bản và restore append-only; chưa hỗ trợ `rejected_auto`/`published` |
 | Kênh (channel) | Web dùng mock `CHANNELS`; chưa có bảng `channel`, `video` chưa có `channel_id` |
 | Lô, thử nghiệm, xuất bản, đo lường, hook template | Có bảng, **chưa có luồng/API** |
