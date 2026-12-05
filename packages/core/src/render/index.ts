@@ -351,7 +351,7 @@ export interface TextFiltersOptions {
  * Chuỗi filter drawtext cho các lớp chữ. Spec chưa có thời điểm nên mọi lớp hiện suốt video.
  * `size` trong spec tính theo canvas rộng 1080 → quy đổi theo độ rộng preset thật.
  */
-export async function buildTextFilters({ layers, width, height, fontDir, platform }: TextFiltersOptions): Promise<string> {
+export async function buildTextFilters({ layers, width, height: _height, fontDir, platform }: TextFiltersOptions): Promise<string> {
   const filters: string[] = [];
   for (const layer of layers) {
     const fontPath = await resolveFontPath(layer.font, {
