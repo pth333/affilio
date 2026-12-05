@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { Db } from "#src/db/index.ts";
 import { newId } from "#src/db/id.ts";
 import { aiCallLog, quotaUsage, type AiPurpose } from "#src/db/schema.ts";
+import { createTts, type TtsProvider } from "#src/providers/tts.ts";
+
+export * from "#src/providers/tts.ts";
 
 /**
  * Provider AI dùng chung một interface để đổi nhà cung cấp mà không sửa nghiệp vụ (mục 6 plan v4).
@@ -46,15 +49,6 @@ export interface ImageGenProvider {
   estimateUnits(req: ImageRequest): number;
   generate(
     req: ImageRequest,
-    signal?: AbortSignal,
-  ): Promise<ProviderResult<Buffer>>;
-}
-
-export interface TtsProvider {
-  readonly provider: string;
-  synthesize(
-    text: string,
-    voice: { name: string; rate: number },
     signal?: AbortSignal,
   ): Promise<ProviderResult<Buffer>>;
 }
@@ -464,6 +458,7 @@ export class CloudflareImageGen implements ImageGenProvider {
 export interface ProviderSet {
   llm: LlmProvider;
   image: ImageGenProvider;
+  tts: TtsProvider;
   /** Hạn mức ngày theo provider; không có = không giới hạn (stub). */
   dailyLimits: Record<string, number>;
 }
@@ -490,6 +485,9 @@ export function createProviders(config: {
   CF_DAILY_NEURONS?: number;
   /** URL Workers AI tuỳ biến (thay cho account id + endpoint mặc định). */
   CF_WORKER_AI_URL?: string;
+  /** TTS: `auto` thử Google rồi fallback im lặng; `google`; `stub`. */
+  TTS_PROVIDER?: "auto" | "google" | "stub";
+  TTS_LANGUAGE?: string;
 }): ProviderSet {
   const apiToken = config.CF_API_TOKEN;
   const accountId = config.CF_ACCOUNT_ID ?? "";
@@ -521,6 +519,10 @@ export function createProviders(config: {
           model: config.CF_IMAGE_MODEL ?? DEFAULT_CF_IMAGE_MODEL,
         })
       : new StubImageGen(),
+    tts: createTts({
+      mode: config.TTS_PROVIDER ?? "auto",
+      ...(config.TTS_LANGUAGE ? { language: config.TTS_LANGUAGE } : {}),
+    }),
     dailyLimits: cloudflare
       ? { cloudflare: config.CF_DAILY_NEURONS ?? DEFAULT_CF_DAILY_NEURONS }
       : {},
