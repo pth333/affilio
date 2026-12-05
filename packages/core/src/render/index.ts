@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
+import { shouldPadImage, type ImageSize } from '#src/render/image-size.ts';
 import { sha256, stableStringify } from '#src/spec/hash.ts';
 import type { Motion, OutputSize, Scene, VideoSpec } from '#src/spec/schema.ts';
 
@@ -121,28 +122,27 @@ export function imageKey(input: {
 
 const ZOOM_MAX = 1.25;
 
-/** Biểu thức zoompan cho 5 kiểu chuyển động. */
-export function motionFilter(motion: Motion, frames: number, width: number, height: number, fps: number): string {
+/** Biểu thức zoompan (`z`, `x`, `y`) cho 5 kiểu chuyển động. */
+function motionExpression(motion: Motion, frames: number): string {
   const step = ((ZOOM_MAX - 1) / Math.max(frames, 1)).toFixed(6);
   const center = `x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
-  let expr: string;
   switch (motion) {
     case 'static':
-      expr = `z='1':${center}`;
-      break;
+      return `z='1':${center}`;
     case 'zoom_in':
-      expr = `z='min(zoom+${step},${ZOOM_MAX})':${center}`;
-      break;
+      return `z='min(zoom+${step},${ZOOM_MAX})':${center}`;
     case 'zoom_out':
-      expr = `z='if(eq(on,0),${ZOOM_MAX},max(zoom-${step},1))':${center}`;
-      break;
+      return `z='if(eq(on,0),${ZOOM_MAX},max(zoom-${step},1))':${center}`;
     case 'pan_left':
-      expr = `z='${ZOOM_MAX}':x='(iw-iw/zoom)*(1-on/${frames})':y='ih/2-(ih/zoom/2)'`;
-      break;
+      return `z='${ZOOM_MAX}':x='(iw-iw/zoom)*(1-on/${frames})':y='ih/2-(ih/zoom/2)'`;
     case 'pan_right':
-      expr = `z='${ZOOM_MAX}':x='(iw-iw/zoom)*on/${frames}':y='ih/2-(ih/zoom/2)'`;
-      break;
+      return `z='${ZOOM_MAX}':x='(iw-iw/zoom)*on/${frames}':y='ih/2-(ih/zoom/2)'`;
   }
+}
+
+/** Filter cover (ảnh gần đúng tỉ lệ khung): phủ kín khung rồi cắt phần thừa rất nhỏ. */
+export function motionFilter(motion: Motion, frames: number, width: number, height: number, fps: number): string {
+  const expr = motionExpression(motion, frames);
   // Phóng ảnh gấp 2 trước khi zoompan để chuyển động mượt, không giật pixel.
   return [
     `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase`,
@@ -152,6 +152,23 @@ export function motionFilter(motion: Motion, frames: number, width: number, heig
   ].join(',');
 }
 
+/**
+ * Filter cho ảnh lệch tỉ lệ với khung xuất (vd. ảnh AI vuông 1024×1024 render 16:9): nền là chính
+ * ảnh đó phóng to + làm mờ, ảnh gốc đặt giữa (blur-pad) để **không cắt mất nội dung**, rồi mới zoompan.
+ * Trả chuỗi filter_complex, cần map thêm nhãn `[v]`.
+ */
+export function padMotionFilter(motion: Motion, frames: number, width: number, height: number, fps: number): string {
+  const canvasWidth = width * 2;
+  const canvasHeight = height * 2;
+  const expr = motionExpression(motion, frames);
+  return [
+    `[0:v]split=2[bgsrc][fgsrc]`,
+    `[bgsrc]scale=${canvasWidth}:${canvasHeight}:force_original_aspect_ratio=increase,crop=${canvasWidth}:${canvasHeight},gblur=sigma=25[bg]`,
+    `[fgsrc]scale=${canvasWidth}:${canvasHeight}:force_original_aspect_ratio=decrease[fg]`,
+    `[bg][fg]overlay=(W-w)/2:(H-h)/2,zoompan=${expr}:d=${frames}:s=${width}x${height}:fps=${fps},format=yuv420p[v]`,
+  ].join(';');
+}
+
 export interface ImageSceneArgs {
   image: string;
   audio?: string;
@@ -159,14 +176,23 @@ export interface ImageSceneArgs {
   durationSec: number;
   motion: Motion;
   preset: RenderPreset;
+  /** Kích thước ảnh gốc (đọc từ file); biết thì chọn được cover hay blur-pad. */
+  sourceSize?: ImageSize;
 }
 
 /** Cảnh ảnh tĩnh + chuyển động (+ giọng đọc nếu có). */
-export function buildImageSceneArgs({ image, audio, output, durationSec, motion, preset }: ImageSceneArgs): string[] {
+export function buildImageSceneArgs({ image, audio, output, durationSec, motion, preset, sourceSize }: ImageSceneArgs): string[] {
   const frames = Math.max(1, Math.round(durationSec * preset.fps));
   const args = ['-y', '-loop', '1', '-i', image];
   if (audio) args.push('-i', audio);
-  args.push('-vf', motionFilter(motion, frames, preset.width, preset.height, preset.fps));
+  // Ảnh lệch tỉ lệ >2% thì blur-pad để không cắt nội dung; cùng tỉ lệ thì cover cho kín khung.
+  if (sourceSize && shouldPadImage(sourceSize, preset)) {
+    args.push('-filter_complex', padMotionFilter(motion, frames, preset.width, preset.height, preset.fps));
+    args.push('-map', '[v]');
+    if (audio) args.push('-map', '1:a');
+  } else {
+    args.push('-vf', motionFilter(motion, frames, preset.width, preset.height, preset.fps));
+  }
   args.push('-t', durationSec.toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));
   if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');

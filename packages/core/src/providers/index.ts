@@ -210,9 +210,19 @@ type CfBody = { json: unknown } | { form: FormData };
 /** Model ảnh chỉ nhận multipart/form-data (dòng FLUX.2 trở lên). */
 const CF_MULTIPART_IMAGE_MODEL = /flux-2/i;
 
-function imageForm(req: ImageRequest): FormData {
+/**
+ * Model nhận `width`/`height` để sinh ảnh đúng tỉ lệ. flux-1-schnell không nhận (luôn trả ảnh vuông)
+ * nên không gửi kèm để tránh bị từ chối body; render sẽ tự blur-pad cho ảnh lệch tỉ lệ.
+ */
+const CF_SIZED_IMAGE_MODEL = /flux-2|stable-diffusion|sdxl/i;
+
+function imageForm(req: ImageRequest, includeSize: boolean): FormData {
   const form = new FormData();
   form.append("prompt", req.prompt);
+  if (includeSize) {
+    form.append("width", String(req.width));
+    form.append("height", String(req.height));
+  }
   return form;
 }
 
@@ -421,8 +431,11 @@ export class CloudflareImageGen implements ImageGenProvider {
     req: ImageRequest,
     signal?: AbortSignal,
   ): Promise<ProviderResult<Buffer>> {
-    const json: CfBody = { json: { prompt: req.prompt, steps: req.steps } };
-    const form: CfBody = { form: imageForm(req) };
+    const includeSize = CF_SIZED_IMAGE_MODEL.test(this.model);
+    const json: CfBody = {
+      json: { prompt: req.prompt, steps: req.steps, ...(includeSize ? { width: req.width, height: req.height } : {}) },
+    };
+    const form: CfBody = { form: imageForm(req, includeSize) };
 
     // FLUX.2 chỉ nhận multipart; các model cũ (flux-1-schnell, SDXL) nhận JSON.
     // Nếu model lạ báo cần multipart thì gửi lại dạng form đúng một lần.

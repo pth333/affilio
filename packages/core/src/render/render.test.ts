@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
+import { aiImageSize } from '#src/render/images.ts';
 import { buildImageSceneArgs, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
 
 describe('renderPreset theo tỉ lệ xuất', () => {
@@ -18,6 +19,52 @@ describe('renderPreset theo tỉ lệ xuất', () => {
         expect(preset.height % 2).toBe(0);
       }
     }
+  });
+});
+
+describe('aiImageSize theo tỉ lệ xuất', () => {
+  it('ảnh yêu cầu bám theo khung xuất, giữ steps', () => {
+    expect(aiImageSize('9:16')).toMatchObject({ width: 768, height: 1344, steps: 4 });
+    expect(aiImageSize('16:9')).toMatchObject({ width: 1344, height: 768 });
+    expect(aiImageSize('1:1')).toMatchObject({ width: 1024, height: 1024 });
+    expect(aiImageSize('4:5')).toMatchObject({ width: 1024, height: 1280 });
+  });
+
+  it('kích thước là bội số của 8 (yêu cầu của model ảnh)', () => {
+    for (const size of ['9:16', '16:9', '1:1', '4:5'] as const) {
+      const { width, height } = aiImageSize(size);
+      expect(width % 8).toBe(0);
+      expect(height % 8).toBe(0);
+    }
+  });
+});
+
+describe('chọn cover hay blur-pad theo kích thước ảnh', () => {
+  const preset = renderPreset('preview', '9:16');
+  const base = { image: 'a.jpg', output: 'o.mp4', durationSec: 3, motion: 'zoom_in' as const, preset };
+
+  it('ảnh lệch tỉ lệ (vuông) dùng filter_complex có blur + map [v]', () => {
+    const args = buildImageSceneArgs({ ...base, sourceSize: { width: 1024, height: 1024 } });
+    expect(args).toContain('-filter_complex');
+    expect(args.join(' ')).toContain('gblur');
+    expect(args).toContain('[v]');
+    expect(args).not.toContain('-vf');
+  });
+
+  it('ảnh lệch tỉ lệ + có audio thì map thêm track tiếng', () => {
+    const args = buildImageSceneArgs({ ...base, audio: 'a.mp3', sourceSize: { width: 1024, height: 1024 } });
+    expect(args.join(' ')).toContain('-map 1:a');
+  });
+
+  it('ảnh đúng tỉ lệ khung thì vẫn cover bằng -vf', () => {
+    const args = buildImageSceneArgs({ ...base, sourceSize: { width: 768, height: 1344 } });
+    expect(args).toContain('-vf');
+    expect(args.join(' ')).not.toContain('gblur');
+  });
+
+  it('không biết kích thước thì giữ hành vi cũ (cover)', () => {
+    const args = buildImageSceneArgs({ ...base, motion: 'static' });
+    expect(args).toContain('-vf');
   });
 });
 

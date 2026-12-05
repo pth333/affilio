@@ -5,16 +5,31 @@ import { newId } from '#src/db/id.ts';
 import { asset } from '#src/db/schema.ts';
 import { callProvider, type ProviderSet } from '#src/providers/index.ts';
 import { imageKey } from '#src/render/index.ts';
+import { readImageSize } from '#src/render/image-size.ts';
 import type { Storage } from '#src/storage/index.ts';
 import { isStorageObjectMissing } from '#src/storage/index.ts';
 import { aiImageKey } from '#src/storage/keys.ts';
-import type { VideoSpec } from '#src/spec/schema.ts';
+import type { OutputSize, VideoSpec } from '#src/spec/schema.ts';
 
 /**
  * Ảnh AI cho các cảnh `ai_image`: sinh bằng provider ảnh (Cloudflare FLUX) rồi lưu Storage + `asset`.
- * Một kích thước dùng chung cho mọi preset (render tự scale) nên mỗi cảnh chỉ tốn một ảnh.
+ * Kích thước yêu cầu bám theo tỉ lệ xuất của video; model nào không nhận size sẽ trả ảnh vuông và
+ * render tự blur-pad (xem `shouldPadImage`) thay vì cắt mất nội dung.
  */
 export const AI_IMAGE_SIZE = { width: 768, height: 1344, steps: 4 } as const;
+
+/** Kích thước ảnh AI yêu cầu theo tỉ lệ xuất (cạnh dài ~1344, đều là bội số của 8 cho model ảnh). */
+export const AI_IMAGE_DIMENSIONS: Record<OutputSize, { width: number; height: number }> = {
+  '9:16': { width: 768, height: 1344 },
+  '16:9': { width: 1344, height: 768 },
+  '1:1': { width: 1024, height: 1024 },
+  '4:5': { width: 1024, height: 1280 },
+};
+
+/** Kích thước + steps cho một lần sinh ảnh theo tỉ lệ xuất; mặc định 9:16. */
+export function aiImageSize(outputSize: OutputSize = '9:16'): { width: number; height: number; steps: number } {
+  return { ...AI_IMAGE_DIMENSIONS[outputSize], steps: AI_IMAGE_SIZE.steps };
+}
 
 /** Ảnh sẵn sàng cho một cảnh; `path` là đường dẫn tuyệt đối để ffmpeg đọc. */
 export interface SceneImageAsset {
@@ -66,10 +81,16 @@ async function materializeIfPresent(storage: Storage, key: string): Promise<stri
 async function generateImageBytes(
   db: Db,
   providers: ProviderSet,
-  params: { workspaceId: string; prompt: string; videoId?: string | undefined; signal?: AbortSignal | undefined },
+  params: {
+    workspaceId: string;
+    prompt: string;
+    size: { width: number; height: number; steps: number };
+    videoId?: string | undefined;
+    signal?: AbortSignal | undefined;
+  },
 ): Promise<Buffer> {
   const provider = providers.image;
-  const request = { prompt: params.prompt, ...AI_IMAGE_SIZE };
+  const request = { prompt: params.prompt, ...params.size };
   const outcome = await callProvider(
     db,
     {
@@ -120,6 +141,8 @@ export async function ensureSceneImages(
 ): Promise<SceneImagesResult> {
   const { workspaceId, spec } = params;
   const provider = providers.image;
+  // Kích thước ảnh yêu cầu bám theo tỉ lệ xuất của video (9:16 mặc định).
+  const size = aiImageSize(spec.edit?.outputSize ?? '9:16');
   const images: SceneImageAsset[] = [];
   let generated = 0;
   let reused = 0;
@@ -145,7 +168,7 @@ export async function ensureSceneImages(
     }
 
     const prompt = scene.visual.prompt;
-    const cacheKey = imageKey({ model: provider.model, prompt, variant: scene.visual.variant, ...AI_IMAGE_SIZE });
+    const cacheKey = imageKey({ model: provider.model, prompt, variant: scene.visual.variant, ...size });
     const cached = await findAssetBy(db, and(eq(asset.workspaceId, workspaceId), eq(asset.cacheKey, cacheKey)));
     if (cached) {
       const ready = await materializeIfPresent(storage, cached.storageKey);
@@ -158,6 +181,7 @@ export async function ensureSceneImages(
       const bytes = await generateImageBytes(db, providers, {
         workspaceId,
         prompt,
+        size,
         videoId: params.videoId,
         signal: params.signal,
       });
@@ -170,11 +194,14 @@ export async function ensureSceneImages(
     const bytes = await generateImageBytes(db, providers, {
       workspaceId,
       prompt,
+      size,
       videoId: params.videoId,
       signal: params.signal,
     });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const format = detectImageFormat(bytes);
+    // Model có thể bỏ qua width/height yêu cầu (flux-1-schnell trả ảnh vuông) → lưu kích thước THẬT.
+    const actual = readImageSize(bytes) ?? { width: size.width, height: size.height };
     const storageKey = aiImageKey(workspaceId, `${cacheKey}.${format.ext}`);
     await storage.put(storageKey, bytes);
 
@@ -192,7 +219,7 @@ export async function ensureSceneImages(
         prompt,
         model: provider.model,
         cacheKey,
-        meta: { w: AI_IMAGE_SIZE.width, h: AI_IMAGE_SIZE.height },
+        meta: { w: actual.width, h: actual.height },
         lastUsedAt: new Date(),
       })
       .onConflictDoNothing()

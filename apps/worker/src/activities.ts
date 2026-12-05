@@ -34,6 +34,7 @@ import {
   product,
   productImageIds,
   RENDER_PRESET_VERSION,
+  readImageSize,
   render,
   renderPreset,
   renderSpecHash,
@@ -50,6 +51,7 @@ import {
   type SceneImageAsset,
   type ScriptWriteInput,
   type TemplateContent,
+  type ImageSize,
   type VideoDraftInput,
   type VideoPublishInput,
   type VideoRenderFinalInput,
@@ -77,6 +79,21 @@ const REVISE_SYSTEM_PROMPT = [
 ].join('\n');
 
 const revisedSceneSchema = z.object({ narration: z.string().trim().min(1).max(400) });
+
+/** Kích thước ảnh thật của một cảnh, đọc 1 lần mỗi tệp (chọn cover hay blur-pad khi render). */
+const imageSizeCache = new Map<string, ImageSize | null>();
+
+async function probeImageSize(path: string): Promise<ImageSize | null> {
+  if (imageSizeCache.has(path)) return imageSizeCache.get(path) ?? null;
+  let size: ImageSize | null;
+  try {
+    size = readImageSize(await readFile(path));
+  } catch {
+    size = null;
+  }
+  imageSizeCache.set(path, size);
+  return size;
+}
 
 /** Dữ liệu ghép prompt sửa cảnh: phải đủ ngữ cảnh để cảnh mới khớp các cảnh còn lại. */
 interface RevisePromptInput {
@@ -196,8 +213,17 @@ export function createActivities(deps: WorkerDeps) {
         const durationSec = estimateSceneDuration(scene);
         const output = join(dir, `scene-${index + 1}.mp4`);
         const image = images.find((item) => item.sceneId === scene.id);
+        // Ảnh lệch tỉ lệ khung (vd. AI trả ảnh vuông) sẽ được blur-pad thay vì cắt mất nội dung.
+        const sourceSize = image?.path ? await probeImageSize(image.path) : null;
         const args = image?.path
-          ? buildImageSceneArgs({ image: image.path, output, durationSec, motion: scene.visual.motion, preset })
+          ? buildImageSceneArgs({
+              image: image.path,
+              output,
+              durationSec,
+              motion: scene.visual.motion,
+              preset,
+              ...(sourceSize ? { sourceSize } : {}),
+            })
           : // ai_clip chưa có provider sinh clip → dùng nền màu để video vẫn ra được.
             buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset });
 

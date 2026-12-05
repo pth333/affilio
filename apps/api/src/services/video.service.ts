@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  AI_IMAGE_SIZE,
+  aiImageSize,
   attachCachedRender,
   editScene,
   ensureSceneImages,
@@ -128,6 +128,8 @@ async function sceneImageUrls(
 ): Promise<Record<string, string>> {
   const scenes = spec?.scenes ?? [];
   if (scenes.length === 0) return {};
+  // Ảnh AI sinh theo tỉ lệ xuất của phiên bản — phải dùng đúng kích thước này để khớp cache key.
+  const imageSize = aiImageSize(spec?.edit?.outputSize ?? '9:16');
 
   const assetIds = [...new Set(scenes.map((scene) => scene.visual.asset_id).filter((id): id is string => Boolean(id)))];
   const cacheKeys = [
@@ -139,7 +141,7 @@ async function sceneImageUrls(
             model: imageModel,
             prompt: scene.visual.prompt ?? '',
             variant: scene.visual.variant,
-            ...AI_IMAGE_SIZE,
+            ...imageSize,
           }),
         ),
     ),
@@ -162,7 +164,7 @@ async function sceneImageUrls(
               model: imageModel,
               prompt: scene.visual.prompt,
               variant: scene.visual.variant,
-              ...AI_IMAGE_SIZE,
+              ...imageSize,
             }),
           )
         : undefined;
