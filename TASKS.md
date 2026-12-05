@@ -25,7 +25,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 | Render video thật bằng FFmpeg | ✅ Done | `renderPreview` 540×960@25, `renderFinal` 1080×1920@30, ghi `render` + asset |
 | Preview phát trong hộp duyệt | ✅ Done | `GET /videos/:id` trả `renders`; version chưa có mp4 → tự dựng preview |
 | Text/Music burn vào video + TTS | ⏳ Chưa xong | Mới lưu spec, chưa burn chữ/nhạc, chưa có tiếng |
-| Xuất bản, kênh, đo hiệu quả | ❌ Chưa làm | Mới có schema/mock UI |
+| Xuất bản, kênh, đo hiệu quả | ✅ Done (worktree feat/publish-channels) | Kênh stub/oauth, đăng qua worker, lịch sử; đo hiệu quả nhập tay + trang /metrics |
 
 ### 0.2 Đã hoàn thành
 
@@ -420,7 +420,7 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 | `render` + `asset kind=render` | ✅ Đã ghi (preview/final, preset_version=1) |
 | Lưu trữ R2 | Đã có driver R2 + cache local; render dùng `storage.materialize()`; chưa test với bucket thật |
 | Lịch sử/khôi phục version | Đã có tab phiên bản và restore append-only; chưa hỗ trợ `rejected_auto`/`published` |
-| Kênh (channel) | Web dùng mock `CHANNELS`; chưa có bảng `channel`, `video` chưa có `channel_id` |
+| Kênh (channel) | ✅ Đã có bảng `channel` + API `/api/channels` + trang `/channels` |
 | Lô, thử nghiệm, xuất bản, đo lường, hook template | Có bảng, **chưa có luồng/API** |
 | Template do người dùng tạo | ✅ Đã có API tạo bản riêng (`POST /api/templates`, append-only, version 1); **chưa có sửa/xoá** mẫu đã tạo |
 | `jobs` (hàng đợi Postgres) | Còn code + bảng nhưng đã thay bằng Temporal (`@deprecated`) |
