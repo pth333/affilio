@@ -1,6 +1,8 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '#src/db/index.ts';
-import { newId } from '#src/db/id.ts';
+import {
+  newId } from '#src/db/id.ts';
 import {
   asset,
   channel,
@@ -10,9 +12,12 @@ import {
   video,
   videoVersion,
   type PublishStatus,
+  metricSnapshot,
 } from '#src/db/schema.ts';
-import { usesAi, type VideoSpec } from '#src/spec/schema.ts';
-import { transitionVideo } from '#src/video/index.ts';
+import {
+  usesAi, type VideoSpec } from '#src/spec/schema.ts';
+import {
+  transitionVideo } from '#src/video/index.ts';
 
 /**
  * Xuất bản: hàng đợi video đã render xong, kênh đã nối, và bản ghi `publication`.
@@ -420,4 +425,146 @@ export async function listPublications(db: Db, { workspaceId, limit = 50 }: { wo
     createdAt: row.createdAt,
     productName,
   }));
+}
+// ───────────────────────── Đo hiệu quả (metric_snapshot) ─────────────────────────
+
+export const METRIC_CHECKPOINTS = ['1h', '24h', '7d', 'manual'] as const;
+export type MetricCheckpoint = (typeof METRIC_CHECKPOINTS)[number];
+
+export interface MetricSnapshotView {
+  id: string;
+  checkpoint: MetricCheckpoint;
+  takenAt: string;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number | null;
+  completionRate: number | null;
+}
+
+export interface AddMetricInput {
+  checkpoint: MetricCheckpoint;
+  views: number;
+  clicks?: number;
+  orders?: number;
+  revenue?: number | null;
+  completionRate?: number | null;
+  takenAt?: Date;
+}
+
+function toMetricView(row: typeof metricSnapshot.$inferSelect): MetricSnapshotView {
+  return {
+    id: row.id,
+    checkpoint: row.checkpoint,
+    takenAt: row.takenAt.toISOString(),
+    views: row.views,
+    clicks: row.clicks,
+    orders: row.orders,
+    revenue: row.revenue,
+    completionRate: row.completionRate,
+  };
+}
+
+/** Ghi một lần đo hiệu quả cho bản ghi đăng; null nếu bản ghi không thuộc workspace. */
+export async function addMetricSnapshot(
+  db: Db,
+  { workspaceId, publicationId, input }: { workspaceId: string; publicationId: string; input: AddMetricInput },
+): Promise<MetricSnapshotView | null> {
+  const [found] = await db
+    .select({ id: publication.id })
+    .from(publication)
+    .where(and(eq(publication.id, publicationId), eq(publication.workspaceId, workspaceId)));
+  if (!found) return null;
+
+  const [row] = await db
+    .insert(metricSnapshot)
+    .values({
+      id: newId('metric'),
+      publicationId,
+      checkpoint: input.checkpoint,
+      takenAt: input.takenAt ?? new Date(),
+      views: input.views,
+      clicks: input.clicks ?? 0,
+      orders: input.orders ?? 0,
+      revenue: input.revenue ?? null,
+      completionRate: input.completionRate ?? null,
+    })
+    .returning();
+  return row ? toMetricView(row) : null;
+}
+
+export interface PublicationMetricRow {
+  publicationId: string;
+  videoId: string;
+  platform: string;
+  caption: string | null;
+  url: string | null;
+  postedAt: string | null;
+  /** Lần đo mới nhất (null = chưa nhập số liệu). */
+  latest: MetricSnapshotView | null;
+}
+
+/** Mỗi lần đăng kèm lần đo mới nhất — dựng bảng hiệu quả. */
+export async function listPublicationMetrics(
+  db: Db,
+  { workspaceId, limit = 50 }: { workspaceId: string; limit?: number },
+): Promise<PublicationMetricRow[]> {
+  const pubs = await db
+    .select({
+      id: publication.id,
+      videoId: publication.videoId,
+      platform: publication.platform,
+      caption: publication.caption,
+      url: publication.url,
+      postedAt: publication.postedAt,
+    })
+    .from(publication)
+    .where(eq(publication.workspaceId, workspaceId))
+    .orderBy(desc(publication.createdAt))
+    .limit(limit);
+  if (pubs.length === 0) return [];
+
+  const snaps = await db
+    .select()
+    .from(metricSnapshot)
+    .where(inArray(metricSnapshot.publicationId, pubs.map((pub) => pub.id)))
+    .orderBy(desc(metricSnapshot.takenAt));
+  const latest = new Map<string, MetricSnapshotView>();
+  for (const snap of snaps) {
+    if (!latest.has(snap.publicationId)) latest.set(snap.publicationId, toMetricView(snap));
+  }
+
+  return pubs.map((pub) => ({
+    publicationId: pub.id,
+    videoId: pub.videoId,
+    platform: pub.platform,
+    caption: pub.caption,
+    url: pub.url,
+    postedAt: pub.postedAt ? pub.postedAt.toISOString() : null,
+    latest: latest.get(pub.id) ?? null,
+  }));
+}
+
+export interface MetricsSummary {
+  publications: number;
+  measured: number;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number;
+}
+
+/** Tổng hợp theo lần đo mới nhất của từng bản ghi. */
+export async function metricsSummary(db: Db, { workspaceId, limit = 50 }: { workspaceId: string; limit?: number }): Promise<MetricsSummary> {
+  const rows = await listPublicationMetrics(db, { workspaceId, limit });
+  const summary: MetricsSummary = { publications: rows.length, measured: 0, views: 0, clicks: 0, orders: 0, revenue: 0 };
+  for (const row of rows) {
+    if (!row.latest) continue;
+    summary.measured += 1;
+    summary.views += row.latest.views;
+    summary.clicks += row.latest.clicks;
+    summary.orders += row.latest.orders;
+    summary.revenue += row.latest.revenue ?? 0;
+  }
+  return summary;
 }

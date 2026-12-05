@@ -441,3 +441,38 @@ export interface ProductSuggestion {
   score: number;
   reasons: SuggestionReason[];
 }
+/** Một lần đo hiệu quả của bài đăng. */
+export interface MetricSnapshot {
+  id: string;
+  checkpoint: '1h' | '24h' | '7d' | 'manual';
+  takenAt: string;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number | null;
+  completionRate: number | null;
+}
+
+export interface PublicationMetricItem {
+  publicationId: string;
+  videoId: string;
+  platform: Platform;
+  caption: string | null;
+  url: string | null;
+  postedAt: string | null;
+  latest: MetricSnapshot | null;
+}
+
+export interface MetricsSummary {
+  publications: number;
+  measured: number;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number;
+}
+
+export interface MetricsOverview {
+  summary: MetricsSummary;
+  publications: PublicationMetricItem[];
+}

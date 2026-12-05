@@ -1,16 +1,20 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
+  addPublicationMetricsSchema,
   channelParamsSchema,
   confirmPublicationSchema,
   connectChannelSchema,
+  metricsQuerySchema,
   createPublicationSchema,
   publicationParamsSchema,
 } from '#src/schemas.ts';
 import {
+  addMetrics as addMetricsService,
   confirmPublished,
   connectChannel,
   disconnectChannel,
   getChannels,
+  getMetrics,
   getPublications,
   getPublishQueue,
   publishNow,
@@ -68,5 +72,20 @@ export const publishController = {
   async history(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, session } = req.server.deps;
     return reply.send({ items: await getPublications(db, session.workspaceId) });
+  },
+  /** Nhập số liệu hiệu quả (views/clicks/orders/revenue) cho một lần đăng. */
+  async addMetrics(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(publicationParamsSchema, req.params);
+    const body = validate(addPublicationMetricsSchema, req.body);
+    const { db, session } = req.server.deps;
+    const snapshot = await addMetricsService(db, session.workspaceId, id, body);
+    return reply.status(201).send(snapshot);
+  },
+
+  /** Tổng hợp hiệu quả + bảng từng lần đăng (lần đo mới nhất). */
+  async metrics(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const query = validate(metricsQuerySchema, req.query);
+    const { db, session } = req.server.deps;
+    return reply.send(await getMetrics(db, session.workspaceId, query.limit));
   },
 };

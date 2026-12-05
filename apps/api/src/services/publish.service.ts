@@ -1,17 +1,23 @@
 import {
+  addMetricSnapshot,
   confirmPublication as confirmPublicationRecord,
   createChannel,
   createPublication as createPublicationRecord,
   deleteChannel,
   listChannels,
+  listPublicationMetrics,
   listPublications,
+  metricsSummary,
   publishQueue,
   startPublishWorkflow,
   videoUrlFor,
+  type AddMetricInput,
   type ChannelRow,
+  type MetricsSummary,
   type Db,
   type PublicationFailure,
   type PublicationListItem,
+  type PublicationMetricRow,
   type PublishQueueItem,
   type TemporalClient,
 } from '@affilio/core';
@@ -135,4 +141,23 @@ export async function confirmPublished(
 
 export async function getPublications(db: Db, workspaceId: string): Promise<PublicationListItem[]> {
   return listPublications(db, { workspaceId });
+}
+export interface MetricsOverview {
+  summary: MetricsSummary;
+  publications: PublicationMetricRow[];
+}
+
+/** Nhập số liệu hiệu quả cho một lần đăng; 404 nếu không thuộc workspace. */
+export async function addMetrics(db: Db, workspaceId: string, publicationId: string, input: AddMetricInput) {
+  const snapshot = await addMetricSnapshot(db, { workspaceId, publicationId, input });
+  if (!snapshot) throw notFound('Không tìm thấy lần đăng');
+  return snapshot;
+}
+
+/** Tổng hợp + bảng hiệu quả theo lần đo mới nhất của từng lần đăng. */
+export async function getMetrics(db: Db, workspaceId: string, limit: number): Promise<MetricsOverview> {
+  return {
+    summary: await metricsSummary(db, { workspaceId, limit }),
+    publications: await listPublicationMetrics(db, { workspaceId, limit }),
+  };
 }
