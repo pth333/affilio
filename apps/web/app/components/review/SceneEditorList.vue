@@ -26,6 +26,8 @@ const narrationDraft = ref<Record<string, string>>({});
 const motionDraft = ref<Record<string, string>>({});
 const reviseInstruction = ref<Record<string, string>>({});
 const openRevise = ref<Record<string, boolean>>({});
+const promptScene = ref<Scene | null>(null);
+const promptDraft = ref('');
 
 const items = computed(() => buildSceneTimeline(props.scenes));
 
@@ -85,8 +87,16 @@ function canAskAi(_scene: Scene): boolean {
 }
 
 async function save(scene: Scene): Promise<void> {
-  const ok = await store.saveScene(scene, narrationDraft.value[scene.id] ?? '', resolvedMotion(scene));
-  if (ok) emit('preview', scene.id);
+  const narration = narrationDraft.value[scene.id] ?? '';
+  const ok = await store.saveScene(scene, narration, resolvedMotion(scene));
+  if (!ok) return;
+
+  // Với cảnh ảnh AI: lưu lời thoại xong gọi AI tạo ảnh mới dựa trên kịch bản vừa sửa.
+  if (scene.visual.type === 'ai_image') {
+    const latest = store.detail?.version?.spec.scenes.find((item) => item.id === scene.id) ?? scene;
+    await store.regenerateSceneImage(latest, buildSceneImagePrompt(narration, latest.visual.prompt));
+  }
+  emit('preview', scene.id);
 }
 
 async function revise(scene: Scene): Promise<void> {
@@ -97,19 +107,26 @@ async function revise(scene: Scene): Promise<void> {
   }
 }
 
-/** Sinh lại ảnh AI của riêng cảnh này từ prompt hiện có; lời thoại và cảnh khác giữ nguyên. */
-async function regenerateImage(scene: Scene): Promise<void> {
-  const ok = await store.regenerateSceneImage(scene, scene.visual.prompt ?? '');
-  if (ok) emit('preview', scene.id);
+/** Mở popup nhập prompt để tạo lại ảnh khi ảnh AI hiện tại chưa ưng ý. */
+function openImagePrompt(scene: Scene): void {
+  if (!canRegenerateImage(scene)) return;
+  promptScene.value = scene;
+  promptDraft.value = scene.visual.prompt ?? '';
+}
+
+async function submitImagePrompt(): Promise<void> {
+  const scene = promptScene.value;
+  const prompt = promptDraft.value.trim();
+  if (!scene || prompt.length < 3 || regeneratingSceneId.value) return;
+  const ok = await store.regenerateSceneImage(scene, prompt);
+  if (ok) {
+    promptScene.value = null;
+    emit('preview', scene.id);
+  }
 }
 
 function canRegenerateImage(scene: Scene): boolean {
-  return (
-    props.canReview &&
-    !props.busy &&
-    scene.visual.type === 'ai_image' &&
-    (scene.visual.prompt ?? '').trim().length >= 3
-  );
+  return props.canReview && !props.busy && scene.visual.type === 'ai_image';
 }
 </script>
 
@@ -178,13 +195,28 @@ function canRegenerateImage(scene: Scene): boolean {
         </label>
 
         <div class="flex flex-wrap items-center justify-end gap-1.5">
-          <button class="btn btn-sm btn-primary px-2 text-[0.8rem]" :disabled="!canReview || busy || !isDirty(item.scene)" @click="save(item.scene)">
+          <button
+            class="btn btn-sm btn-primary px-2 text-[0.8rem]"
+            :disabled="!canReview || busy || !isDirty(item.scene)"
+            :title="
+              item.scene.visual.type === 'ai_image'
+                ? 'Lưu lời thoại rồi gọi AI tạo lại ảnh dựa trên kịch bản vừa sửa'
+                : 'Lưu lời thoại và hiệu ứng của cảnh'
+            "
+            @click="save(item.scene)"
+          >
             <AppIcon
-              :name="savingSceneId === item.scene.id ? 'rotate-ccw' : 'check'"
+              :name="
+                savingSceneId === item.scene.id || regeneratingSceneId === item.scene.id
+                  ? 'rotate-ccw'
+                  : item.scene.visual.type === 'ai_image'
+                    ? 'sparkles'
+                    : 'check'
+              "
               :size="15"
-              :class="savingSceneId === item.scene.id ? 'animate-spin' : ''"
+              :class="savingSceneId === item.scene.id || regeneratingSceneId === item.scene.id ? 'animate-spin' : ''"
             />
-            Lưu cảnh
+            {{ item.scene.visual.type === 'ai_image' ? 'Lưu & tạo ảnh AI' : 'Lưu cảnh' }}
           </button>
           <button
             class="btn btn-sm px-2 text-[0.8rem]"
@@ -198,8 +230,8 @@ function canRegenerateImage(scene: Scene): boolean {
             v-if="item.scene.visual.type === 'ai_image'"
             class="btn btn-sm px-2 text-[0.8rem]"
             :disabled="!canRegenerateImage(item.scene)"
-            title="Tạo lại ảnh AI từ prompt hiện tại; lời thoại giữ nguyên"
-            @click="regenerateImage(item.scene)"
+            title="Nhập prompt mới để tạo lại ảnh AI khi ảnh hiện tại chưa ưng ý"
+            @click="openImagePrompt(item.scene)"
           >
             <AppIcon
               :name="regeneratingSceneId === item.scene.id ? 'rotate-ccw' : 'image'"
@@ -216,4 +248,47 @@ function canRegenerateImage(scene: Scene): boolean {
       </div>
     </li>
   </ul>
+
+  <AppModal
+    :open="promptScene !== null"
+    title="Tạo lại ảnh AI"
+    description="Nhập prompt mô tả ảnh mới. Lời thoại và các cảnh khác giữ nguyên."
+    :width="560"
+    :busy="regeneratingSceneId !== null"
+    @close="promptScene = null"
+  >
+    <label class="block">
+      <span class="form-label">Prompt ảnh</span>
+      <textarea
+        v-model="promptDraft"
+        rows="5"
+        maxlength="1024"
+        class="field h-auto w-full py-2 leading-snug"
+        placeholder="Ví dụ: cận cảnh tai nghe Baseus trên bàn gỗ, ánh sáng ấm, nền mờ…"
+        :disabled="regeneratingSceneId !== null"
+      />
+    </label>
+    <p class="mt-2 text-[0.8rem] text-muted">
+      Prompt càng rõ bố cục/ánh sáng/chủ thể, ảnh càng đúng ý. {{ promptDraft.length }}/1024
+    </p>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn" :disabled="regeneratingSceneId !== null" @click="promptScene = null">Huỷ</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="regeneratingSceneId !== null || promptDraft.trim().length < 3"
+          @click="submitImagePrompt"
+        >
+          <AppIcon
+            :name="regeneratingSceneId !== null ? 'rotate-ccw' : 'sparkles'"
+            :size="16"
+            :class="regeneratingSceneId !== null ? 'animate-spin' : ''"
+          />
+          {{ regeneratingSceneId !== null ? 'Đang tạo…' : 'Tạo ảnh mới' }}
+        </button>
+      </div>
+    </template>
+  </AppModal>
 </template>

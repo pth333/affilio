@@ -241,6 +241,22 @@ export function estimateSceneSeconds(scene: Pick<Scene, 'narration' | 'duration'
   return Math.max(1.5, scene.narration.length / 15 / rate);
 }
 
+const IMAGE_PROMPT_CONTEXT = ' | Ngữ cảnh lời thoại: ';
+
+/**
+ * Ghép prompt ảnh AI từ prompt cũ + lời thoại vừa sửa.
+ * Bỏ phần ngữ cảnh của lần trước để prompt không dài dần sau mỗi lần lưu.
+ */
+export function buildSceneImagePrompt(narration: string, basePrompt?: string | null): string {
+  const base =
+    basePrompt?.split(IMAGE_PROMPT_CONTEXT)[0]?.trim() || 'Ảnh minh họa cho video bán hàng, phong cách chân thực';
+  const context = narration.trim();
+  if (!context) return base.slice(0, 1024);
+  const suffix = `${IMAGE_PROMPT_CONTEXT}${context}`;
+  const room = Math.max(0, 1024 - suffix.length);
+  return `${base.slice(0, room)}${suffix}`.slice(0, 1024);
+}
+
 /** 76 → "1:16"; 3.4 → "0:03". */
 export function formatTimecode(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
