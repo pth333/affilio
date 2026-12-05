@@ -7,4 +7,6 @@ export const publicationRoutes: FastifyPluginAsync = async (app) => {
   app.get('/queue', publishController.queue);
   app.post('/', publishController.create);
   app.post('/:id/confirm', publishController.confirm);
+  app.post('/:id/metrics', publishController.addMetrics);
+  app.get('/metrics/overview', publishController.metrics);
 };

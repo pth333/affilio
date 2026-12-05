@@ -1,7 +1,7 @@
 // Endpoint đăng tải — kênh đã nối + hàng đợi video đã render xong + bản ghi đăng.
 // Nuxt tự import `channelApi` / `publicationApi`.
 import type { AxiosRequestConfig } from 'axios';
-import type { Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
+import type { MetricsOverview, MetricSnapshot, Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
 import { http } from '~/utils/http';
 
 const CHANNELS = '/channels';
@@ -39,4 +39,21 @@ export const publicationApi = {
       { url },
       config,
     ),
+};
+export interface AddMetricsBody {
+  checkpoint: '1h' | '24h' | '7d' | 'manual';
+  views: number;
+  clicks?: number;
+  orders?: number;
+  revenue?: number;
+  completionRate?: number;
+}
+
+export const metricsApi = {
+  /** Nhập số liệu hiệu quả cho một lần đăng. */
+  add: (publicationId: string, body: AddMetricsBody, config?: AxiosRequestConfig) =>
+    http.post<MetricSnapshot>(`${PUBLICATIONS}/${encodeURIComponent(publicationId)}/metrics`, body, config),
+  /** Tổng hợp + bảng hiệu quả (lần đo mới nhất của mỗi lần đăng). */
+  overview: (params: { limit?: number } = {}, config?: AxiosRequestConfig) =>
+    http.get<MetricsOverview>(`${PUBLICATIONS}/metrics/overview`, { ...config, params }),
 };

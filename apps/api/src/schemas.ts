@@ -241,3 +241,16 @@ export type ConfirmPublicationInput = z.infer<typeof confirmPublicationSchema>;
 /** Tham số đường dẫn của một kênh/bản ghi đăng. */
 export const channelParamsSchema = z.object({ id: idSchema });
 export const publicationParamsSchema = z.object({ id: idSchema });
+/** Nhập số liệu hiệu quả cho một lần đăng (views bắt buộc, các chỉ số khác tuỳ chọn). */
+export const addPublicationMetricsSchema = z.object({
+  checkpoint: z.enum(['1h', '24h', '7d', 'manual']),
+  views: z.coerce.number().int().min(0),
+  clicks: z.coerce.number().int().min(0).optional(),
+  orders: z.coerce.number().int().min(0).optional(),
+  revenue: z.coerce.number().min(0).optional(),
+  completionRate: z.coerce.number().min(0).max(1).optional(),
+});
+export type AddPublicationMetricsInput = z.infer<typeof addPublicationMetricsSchema>;
+
+/** Lọc bảng hiệu quả. */
+export const metricsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
