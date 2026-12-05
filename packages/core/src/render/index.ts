@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { resolveFromRepo } from '#src/paths.ts';
 import { shouldPadImage, type ImageSize } from '#src/render/image-size.ts';
 import { sha256, stableStringify } from '#src/spec/hash.ts';
-import type { Motion, OutputSize, Scene, VideoSpec } from '#src/spec/schema.ts';
+import type { Motion, OutputSize, Scene, TextFont, TextLayer, VideoSpec } from '#src/spec/schema.ts';
 
 /** Đổi preset render (độ phân giải, codec, filter…) thì tăng số này để cache cảnh cũ không bị dùng nhầm. */
 export const RENDER_PRESET_VERSION = 1;
@@ -202,28 +204,15 @@ export function buildImageSceneArgs({ image, audio, output, durationSec, motion,
 }
 
 /** Cảnh dự phòng khi cảnh không có ảnh (vd. ai_clip chưa có provider sinh clip): nền màu đặc. */
-export function buildColorSceneArgs({ color, output, durationSec, preset }: { color: string; output: string; durationSec: number; preset: RenderPreset }): string[] {
-  return [
-    '-y',
-    '-f',
-    'lavfi',
-    '-i',
-    `color=c=${color}:s=${preset.width}x${preset.height}:r=${preset.fps}`,
-    '-t',
-    durationSec.toFixed(3),
-    '-c:v',
-    'libx264',
-    '-preset',
-    preset.x264Preset,
-    '-crf',
-    String(preset.crf),
-    '-pix_fmt',
-    'yuv420p',
-    '-an',
-    '-movflags',
-    '+faststart',
-    output,
-  ];
+export function buildColorSceneArgs({ color, audio, output, durationSec, preset }: { color: string; audio?: string; output: string; durationSec: number; preset: RenderPreset }): string[] {
+  const args = ['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=${preset.width}x${preset.height}:r=${preset.fps}`];
+  if (audio) args.push('-i', audio);
+  args.push('-t', durationSec.toFixed(3));
+  args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-pix_fmt', 'yuv420p');
+  if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');
+  else args.push('-an');
+  args.push('-movflags', '+faststart', output);
+  return args;
 }
 
 /** Ghi file danh sách cho concat demuxer của FFmpeg (dùng `/` để khỏi vướng escape trên Windows). */
@@ -295,6 +284,208 @@ export function runFfmpeg(args: string[], { bin = 'ffmpeg', signal }: { bin?: st
     child.on('close', (code) => {
       if (code === 0) resolve();
       else reject(new Error(`ffmpeg thoát mã ${code}: ${stderr.trim()}`));
+    });
+  });
+}
+
+// ───────────────────────── Chữ burn vào video (drawtext) ─────────────────────────
+
+/** File font Windows có sẵn cho từng font thiết kế (đều hỗ trợ tiếng Việt). */
+const SYSTEM_FONT_FALLBACKS: Record<TextFont, readonly string[]> = {
+  'be-vietnam': ['segoeui.ttf', 'arial.ttf'],
+  montserrat: ['arialbd.ttf', 'seguisb.ttf', 'segoeui.ttf'],
+  nunito: ['segoeui.ttf', 'arial.ttf'],
+  oswald: ['impact.ttf', 'arialbd.ttf'],
+  playfair: ['georgia.ttf', 'times.ttf'],
+  lora: ['georgia.ttf', 'times.ttf'],
+  dancing: ['segoesc.ttf', 'georgiai.ttf', 'georgia.ttf'],
+};
+const WINDOWS_FONT_DIR = 'C:\\Windows\\Fonts';
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    const info = await stat(path);
+    return info.isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tìm file font cho một lớp chữ: `fontDir/<font>.ttf|otf` trước, sau đó font hệ thống Windows.
+ * Trả null nếu không có file nào (lớp chữ đó bị bỏ qua, không làm chết render).
+ */
+export async function resolveFontPath(
+  font: TextFont,
+  options: { fontDir?: string; platform?: NodeJS.Platform } = {},
+): Promise<string | null> {
+  const dir = resolveFromRepo(options.fontDir ?? './assets/fonts');
+  for (const ext of ['ttf', 'otf']) {
+    for (const name of new Set([font, font.replace(/-/g, ''), font.replace(/-/g, '_')])) {
+      const candidate = join(dir, `${name}.${ext}`);
+      if (await isFile(candidate)) return candidate;
+    }
+  }
+  if ((options.platform ?? process.platform) !== 'win32') return null;
+  for (const file of SYSTEM_FONT_FALLBACKS[font]) {
+    const candidate = join(WINDOWS_FONT_DIR, file);
+    if (await isFile(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Escape giá trị cho drawtext (`\`, `:`, `'`, `%`) và bỏ xuống dòng. */
+export function escapeDrawtext(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'").replace(/%/g, '\\%').replace(/\r?\n/g, ' ');
+}
+
+export interface TextFiltersOptions {
+  layers: readonly TextLayer[];
+  width: number;
+  height: number;
+  fontDir?: string;
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * Chuỗi filter drawtext cho các lớp chữ. Spec chưa có thời điểm nên mọi lớp hiện suốt video.
+ * `size` trong spec tính theo canvas rộng 1080 → quy đổi theo độ rộng preset thật.
+ */
+export async function buildTextFilters({ layers, width, height, fontDir, platform }: TextFiltersOptions): Promise<string> {
+  const filters: string[] = [];
+  for (const layer of layers) {
+    const fontPath = await resolveFontPath(layer.font, {
+      ...(fontDir ? { fontDir } : {}),
+      ...(platform ? { platform } : {}),
+    });
+    if (!fontPath) continue;
+    const size = Math.max(10, Math.round((layer.size * width) / 1080));
+    const x = '(w-text_w)/2';
+    const y = layer.position === 'top' ? 'h*0.12' : layer.position === 'center' ? '(h-text_h)/2' : 'h-text_h-h*0.12';
+    const box = layer.background ? ':box=1:boxcolor=black@0.45:boxborderw=14' : '';
+    filters.push(
+      `drawtext=fontfile='${fontPath.replace(/\\/g, '/').replace(/:/g, '\\:')}':text='${escapeDrawtext(layer.content)}':fontsize=${size}:fontcolor=${layer.color}:x=${x}:y=${y}${box}`,
+    );
+  }
+  return filters.join(',');
+}
+
+export interface TextBurnArgs {
+  input: string;
+  output: string;
+  /** Chuỗi filter drawtext (từ `buildTextFilters`). */
+  filters: string;
+  preset: RenderPreset;
+}
+
+/** Xuất lại video có chữ (phải re-encode hình; audio copy nguyên). */
+export function buildTextBurnArgs({ input, output, filters, preset }: TextBurnArgs): string[] {
+  return [
+    '-y',
+    '-i',
+    input,
+    '-vf',
+    filters,
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset.x264Preset,
+    '-crf',
+    String(preset.crf),
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'copy',
+    '-movflags',
+    '+faststart',
+    output,
+  ];
+}
+
+// ───────────────────────── Nhạc nền ─────────────────────────
+
+export interface MusicMixTrack {
+  path: string;
+  /** 0..1, lấy từ `AudioLayer.volume`. */
+  volume: number;
+}
+
+/**
+ * Mix nhạc nền vào audio hiện có (giọng đọc): amix với weight theo âm lượng,
+ * `duration=first` để nhạc tự cắt theo video, `-shortest` chốt theo hình.
+ */
+export function buildMusicMixArgs({ input, tracks, output }: { input: string; tracks: readonly MusicMixTrack[]; output: string }): string[] {
+  const inputs = tracks.flatMap((track) => ['-stream_loop', '-1', '-i', track.path]);
+  const weights = ['1', ...tracks.map((track) => Math.min(1, Math.max(0, track.volume)).toFixed(2))].join(' ');
+  const mixInputs = ['[0:a]', ...tracks.map((_, index) => `[${index + 1}:a]`)].join('');
+  const filter = `${mixInputs}amix=inputs=${tracks.length + 1}:duration=first:dropout_transition=0:weights='${weights}'[a]`;
+  return [
+    '-y',
+    '-i',
+    input,
+    ...inputs,
+    '-filter_complex',
+    filter,
+    '-map',
+    '0:v',
+    '-map',
+    '[a]',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-shortest',
+    '-movflags',
+    '+faststart',
+    output,
+  ];
+}
+
+/** Tìm file nhạc thật cho các lớp nhạc trong `spec.edit` (thiếu file thì bỏ qua, không làm chết render). */
+export async function resolveMusicTracks(
+  musicDir: string,
+  layers: readonly { track: string; volume: number }[],
+): Promise<MusicMixTrack[]> {
+  const dir = resolveFromRepo(musicDir);
+  const tracks: MusicMixTrack[] = [];
+  for (const layer of layers) {
+    for (const ext of ['mp3', 'm4a', 'wav']) {
+      const path = join(dir, `${layer.track}.${ext}`);
+      if (await isFile(path)) {
+        tracks.push({ path, volume: layer.volume });
+        break;
+      }
+    }
+  }
+  return tracks;
+}
+
+/** ffprobe đi kèm ffmpeg: suy ra từ FFMPEG_BIN khi người dùng không đặt FFPROBE_BIN riêng. */
+export function deriveFfprobeBin(ffmpegBin: string): string {
+  return /ffmpeg(\.exe)?$/i.test(ffmpegBin) ? ffmpegBin.replace(/ffmpeg(\.exe)?$/i, (m) => m.replace(/ffmpeg/i, 'ffprobe')) : 'ffprobe';
+}
+
+/** Đọc độ dài (giây) của một tệp media bằng ffprobe. */export function probeDuration(path: string, { bin = 'ffprobe', signal }: { bin?: string; signal?: AbortSignal } = {}): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      ...(signal ? { signal } : {}),
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-2000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const value = Number.parseFloat(stdout.trim());
+      if (code === 0 && Number.isFinite(value)) resolve(value);
+      else reject(new Error(`ffprobe không đọc được độ dài ${path}: ${stderr.trim()}`));
     });
   });
 }

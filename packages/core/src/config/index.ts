@@ -42,6 +42,16 @@ const envSchema = z.object({
 
   /** Đường dẫn/binary FFmpeg; đổi nếu không nằm trong PATH. */
   FFMPEG_BIN: z.string().default('ffmpeg'),
+  /** ffprobe (cùng bộ với FFmpeg) — dùng để đọc độ dài ảnh/audio. */
+  FFPROBE_BIN: z.string().default('ffprobe'),
+
+  /** TTS: auto = thử Google rồi fallback im lặng; google; stub. */
+  TTS_PROVIDER: z.enum(['auto', 'google', 'stub']).default('auto'),
+  TTS_LANGUAGE: z.string().default('vi'),
+  /** Thư mục font .ttf/.otf cho chữ burn vào video (tương đối tính từ gốc repo). */
+  FONT_DIR: z.string().default('./assets/fonts'),
+  /** Thư mục nhạc nền `<track>.mp3` cho mix nhạc. */
+  MUSIC_DIR: z.string().default('./assets/music'),
 
   SEED_WORKSPACE_NAME: z.string().default('My Channel'),
   SEED_USER_EMAIL: z.string().email().default('admin@gmail.com'),

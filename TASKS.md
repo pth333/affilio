@@ -22,9 +22,9 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 | Hộp thư duyệt | ✅ Done | Đa trạng thái, sửa cảnh, duyệt, duyệt lại |
 | Quản lý version + khôi phục | ✅ Done | Lịch sử, xem chi tiết, restore |
 | Editor preview (Phase 1) | ✅ Done | Khung hình, timeline, text/music, upload ảnh cảnh |
-| Render video thật bằng FFmpeg | ✅ Done | `renderPreview` 540×960@25, `renderFinal` 1080×1920@30, ghi `render` + asset |
+| Render video thật bằng FFmpeg | ✅ Done | FFmpeg preview/final, có giọng đọc + chữ + nhạc (nhánh riêng) |
 | Preview phát trong hộp duyệt | ✅ Done | `GET /videos/:id` trả `renders`; version chưa có mp4 → tự dựng preview |
-| Text/Music burn vào video + TTS | ⏳ Chưa xong | Mới lưu spec, chưa burn chữ/nhạc, chưa có tiếng |
+| Text/Music burn vào video + TTS | ✅ Done (worktree feat/text-music-tts) | TTS Google/auto + fallback im lặng; burn chữ drawtext; mix nhạc nền (`node scripts/generate-music.mjs` để tạo 8 track) |
 | Xuất bản, kênh, đo hiệu quả | ❌ Chưa làm | Mới có schema/mock UI |
 
 ### 0.2 Đã hoàn thành

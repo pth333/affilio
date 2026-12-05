@@ -12,6 +12,9 @@ import {
   buildDraftSpec,
   buildDraftSystemPrompt,
   buildImageSceneArgs,
+  buildMusicMixArgs,
+  buildTextBurnArgs,
+  buildTextFilters,
   callProvider,
   canFinalRender,
   checkHardRules,
@@ -20,7 +23,10 @@ import {
   createPublisher,
   createScriptVersion,
   createVersion,
+  deriveFfprobeBin,
   ensureSceneImages,
+  ensureSceneAudio,
+  resolveMusicTracks,
   eq,
   estimateSceneDuration,
   extractJson,
@@ -48,6 +54,7 @@ import {
   videoVersion,
   writeConcatList,
   type RenderPreset,
+  type SceneAudio,
   type SceneImageAsset,
   type ScriptWriteInput,
   type TemplateContent,
@@ -134,6 +141,7 @@ function buildRevisePrompt(input: RevisePromptInput): string {
 export function createActivities(deps: WorkerDeps) {
   const { db, providers, storage } = deps;
   const ffmpegBin = deps.config.FFMPEG_BIN;
+  const ffprobeBin = deps.config.FFPROBE_BIN !== 'ffprobe' ? deps.config.FFPROBE_BIN : deriveFfprobeBin(ffmpegBin);
 
   function activityLog() {
     const info = Context.current().info;
@@ -185,10 +193,12 @@ export function createActivities(deps: WorkerDeps) {
     versionId: string;
     spec: VideoSpec;
     images: readonly SceneImageAsset[];
+    /** Giọng đọc từng cảnh (đã tổng hợp/tái dùng ở `ensureSceneAudio`). */
+    audios: readonly SceneAudio[];
     preset: RenderPreset;
     signal?: AbortSignal;
   }): Promise<{ assetId: string; storageKey: string; durationSec: number }> {
-    const { workspaceId, videoId, versionId, spec, images, preset } = params;
+    const { workspaceId, videoId, versionId, spec, images, audios, preset } = params;
     const specHash = renderSpecHash(spec, preset);
     const estimatedTotal = spec.scenes.reduce((sum, scene) => sum + estimateSceneDuration(scene), 0);
     const reusable = await findReusableRender(db, storage, {
@@ -210,7 +220,9 @@ export function createActivities(deps: WorkerDeps) {
       let total = 0;
 
       for (const [index, scene] of spec.scenes.entries()) {
-        const durationSec = estimateSceneDuration(scene);
+        const audio = audios.find((item) => item.sceneId === scene.id);
+        // Cảnh dài bằng giọng đọc thật (nếu có) để khớp tiếng và hình.
+        const durationSec = Math.max(estimateSceneDuration(scene), audio ? audio.durationSec + 0.15 : 0);
         const output = join(dir, `scene-${index + 1}.mp4`);
         const image = images.find((item) => item.sceneId === scene.id);
         // Ảnh lệch tỉ lệ khung (vd. AI trả ảnh vuông) sẽ được blur-pad thay vì cắt mất nội dung.
@@ -223,9 +235,10 @@ export function createActivities(deps: WorkerDeps) {
               motion: scene.visual.motion,
               preset,
               ...(sourceSize ? { sourceSize } : {}),
+              ...(audio ? { audio: audio.path } : {}),
             })
           : // ai_clip chưa có provider sinh clip → dùng nền màu để video vẫn ra được.
-            buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset });
+            buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset, ...(audio ? { audio: audio.path } : {}) });
 
         await runFfmpeg(args, { bin: ffmpegBin, signal: params.signal });
         clips.push(output);
@@ -238,8 +251,37 @@ export function createActivities(deps: WorkerDeps) {
       const outputPath = join(dir, `${preset.name}.mp4`);
       await runFfmpeg(buildConcatArgs({ listPath, output: outputPath }), { bin: ffmpegBin, signal: params.signal });
 
+      // Burn chữ vào hình (re-encode một lần) rồi mix nhạc nền với giọng đọc.
+      let finalPath = outputPath;
+      const textFilters = await buildTextFilters({
+        layers: spec.edit?.textLayers ?? [],
+        width: preset.width,
+        height: preset.height,
+        fontDir: deps.config.FONT_DIR,
+      });
+      if (textFilters) {
+        const burned = join(dir, 'text.mp4');
+        await runFfmpeg(buildTextBurnArgs({ input: finalPath, output: burned, filters: textFilters, preset }), {
+          bin: ffmpegBin,
+          signal: params.signal,
+        });
+        finalPath = burned;
+        ctx.heartbeat({ stage: 'text' });
+      }
+
+      const musicTracks = await resolveMusicTracks(deps.config.MUSIC_DIR, spec.edit?.audioTracks ?? []);
+      if (musicTracks.length > 0) {
+        const mixed = join(dir, 'music.mp4');
+        await runFfmpeg(buildMusicMixArgs({ input: finalPath, tracks: musicTracks, output: mixed }), {
+          bin: ffmpegBin,
+          signal: params.signal,
+        });
+        finalPath = mixed;
+        ctx.heartbeat({ stage: 'music' });
+      }
+
       const storageKey = renderVideoKey(workspaceId, videoId, `${versionId}-${preset.name}.mp4`);
-      const stored = await storage.putFile(storageKey, outputPath);
+      const stored = await storage.putFile(storageKey, finalPath);
 
       const [existing] = await db
         .select()
@@ -591,12 +633,22 @@ export function createActivities(deps: WorkerDeps) {
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho cảnh AI');
 
+      const audio = await ensureSceneAudio(db, storage, providers, {
+        workspaceId: v.workspaceId,
+        spec: version.spec,
+        videoId,
+        signal: ctx.cancellationSignal,
+        ffprobeBin: ffprobeBin,
+      });
+      log.info({ versionId, generated: audio.generated, reused: audio.reused }, 'đã chuẩn bị giọng đọc');
+
       const rendered = await renderSpecVideo({
         workspaceId: v.workspaceId,
         videoId,
         versionId,
         spec: version.spec,
         images: images.images,
+        audios: audio.audios,
         preset: renderPreset('preview', version.spec.edit?.outputSize ?? '9:16'),
         signal: ctx.cancellationSignal,
       });
@@ -634,12 +686,22 @@ export function createActivities(deps: WorkerDeps) {
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho bản cuối');
 
+      const audio = await ensureSceneAudio(db, storage, providers, {
+        workspaceId: v.workspaceId,
+        spec: version.spec,
+        videoId,
+        signal: ctx.cancellationSignal,
+        ffprobeBin: ffprobeBin,
+      });
+      log.info({ versionId, generated: audio.generated, reused: audio.reused }, 'đã chuẩn bị giọng đọc cho bản cuối');
+
       const rendered = await renderSpecVideo({
         workspaceId: v.workspaceId,
         videoId,
         versionId,
         spec: version.spec,
         images: images.images,
+        audios: audio.audios,
         preset: renderPreset('final', version.spec.edit?.outputSize ?? '9:16'),
         signal: ctx.cancellationSignal,
       });
