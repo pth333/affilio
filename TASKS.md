@@ -119,6 +119,8 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Đổi prompt ảnh AI một cảnh: `POST /api/videos/:id/scenes/:sceneId/image/generate {versionId, prompt}` → version mới + sinh ảnh ngay (chỉ cảnh đó).
 - [x] `STORAGE_DIR` tương đối tính từ gốc repo → api/worker dùng chung một thư mục (trước đó mỗi bên một chỗ nên ảnh 404).
 
+- [x] Migration `0006_cheerful_jackpot`: thêm `render.spec_hash` + index `render_cache_idx` (cache preview theo spec + khung hình).
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.
