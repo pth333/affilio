@@ -41,6 +41,8 @@ export interface ImageRequest {
   width: number;
   height: number;
   steps: number;
+  /** Ảnh tham chiếu (vd. ảnh sản phẩm) cho model image-to-image; model text-to-image bỏ qua. */
+  reference?: { bytes: Buffer; mime: string };
 }
 
 export interface ImageGenProvider {
@@ -174,6 +176,8 @@ export interface CloudflareOptions {
   model: string;
   /** URL Workers AI tuỳ biến; hỗ trợ placeholder ${CF_ACCOUNT_ID}, ${CF_MODEL}, ${CF_IMAGE_MODEL}. */
   urlTemplate?: string;
+  /** Ép tên field ảnh tham chiếu (bỏ trống = tự dò input_image/image/init_image). */
+  imageRefField?: string;
   timeoutMs?: number;
 }
 
@@ -210,15 +214,26 @@ const CF_MULTIPART_IMAGE_MODEL = /flux-2/i;
  */
 const CF_SIZED_IMAGE_MODEL = /flux-2|stable-diffusion|sdxl/i;
 
-function imageForm(req: ImageRequest, includeSize: boolean): FormData {
+function imageForm(req: ImageRequest, includeSize: boolean, refField?: string): FormData {
   const form = new FormData();
   form.append("prompt", req.prompt);
   if (includeSize) {
     form.append("width", String(req.width));
     form.append("height", String(req.height));
   }
+  if (req.reference && refField) {
+    const ext = req.reference.mime.includes("png") ? "png" : req.reference.mime.includes("webp") ? "webp" : "jpg";
+    form.append(refField, new Blob([new Uint8Array(req.reference.bytes)], { type: req.reference.mime }), `reference.${ext}`);
+  }
   return form;
 }
+
+/**
+ * Tên field ảnh đầu vào mà Workers AI có thể dùng cho dòng flux-2; dò lần lượt và nhớ field chạy được
+ * để các ảnh sau không phải thử lại (tránh tốn 1 request lỗi mỗi lần).
+ */
+const CF_REF_FIELDS = ["input_image", "image", "init_image"] as const;
+const cfRefFieldByModel = new Map<string, string>();
 
 function isMultipartError(err: unknown): boolean {
   return err instanceof Error && /multipart/i.test(err.message);
@@ -431,6 +446,33 @@ export class CloudflareImageGen implements ImageGenProvider {
     };
     const form: CfBody = { form: imageForm(req, includeSize) };
 
+    const parse = (value: unknown): ProviderResult<Buffer> => {
+      const parsed = cfImageResult.safeParse(value);
+      if (!parsed.success) throw new Error("Cloudflare image không trả về trường image");
+      return { value: Buffer.from(parsed.data.image, "base64"), units: this.estimateUnits(req) };
+    };
+
+    // Ảnh tham chiếu (image-to-image) chỉ gửi được qua multipart của dòng flux-2.
+    // Tên field khác nhau giữa các bản model → thử lần lượt và nhớ field chạy được.
+    if (req.reference && CF_MULTIPART_IMAGE_MODEL.test(this.model)) {
+      const preferred = this.opts.imageRefField ?? cfRefFieldByModel.get(this.model);
+      const fields = preferred ? [preferred, ...CF_REF_FIELDS.filter((field) => field !== preferred)] : [...CF_REF_FIELDS];
+      let lastError: unknown;
+      for (const field of fields) {
+        try {
+          const result = await cfRun(this.opts, { form: imageForm(req, includeSize, field) }, signal);
+          cfRefFieldByModel.set(this.model, field);
+          return parse(result);
+        } catch (err) {
+          lastError = err;
+          const text = err instanceof Error ? err.message : String(err);
+          // Chỉ thử field tiếp khi lỗi do model không nhận field/ảnh đó; lỗi mạng/hạn mức thì dừng.
+          if (!/400|bad input|invalid|unknown|unexpected|required/i.test(text)) throw err;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("Cloudflare không nhận ảnh tham chiếu");
+    }
+
     // FLUX.2 chỉ nhận multipart; các model cũ (flux-1-schnell, SDXL) nhận JSON.
     // Nếu model lạ báo cần multipart thì gửi lại dạng form đúng một lần.
     let result: unknown;
@@ -445,13 +487,7 @@ export class CloudflareImageGen implements ImageGenProvider {
       }
     }
 
-    const parsed = cfImageResult.safeParse(result);
-    if (!parsed.success)
-      throw new Error("Cloudflare image không trả về trường image");
-    return {
-      value: Buffer.from(parsed.data.image, "base64"),
-      units: this.estimateUnits(req),
-    };
+    return parse(result);
   }
 }
 
@@ -485,6 +521,8 @@ export function createProviders(config: {
   CF_DAILY_NEURONS?: number;
   /** URL Workers AI tuỳ biến (thay cho account id + endpoint mặc định). */
   CF_WORKER_AI_URL?: string;
+  /** Ép tên field ảnh tham chiếu cho flux-2; bỏ trống = tự dò. */
+  CF_IMAGE_REF_FIELD?: string;
   /** TTS: `auto` thử Google rồi fallback im lặng; `google`; `stub`. */
   TTS_PROVIDER?: "auto" | "google" | "stub";
   TTS_LANGUAGE?: string;
@@ -494,7 +532,12 @@ export function createProviders(config: {
   const urlTemplate = config.CF_WORKER_AI_URL;
   const cloudflare =
     config.cloudflareEnabled && apiToken && (accountId || urlTemplate)
-      ? { accountId, apiToken, ...(urlTemplate ? { urlTemplate } : {}) }
+      ? {
+          accountId,
+          apiToken,
+          ...(urlTemplate ? { urlTemplate } : {}),
+          ...(config.CF_IMAGE_REF_FIELD ? { imageRefField: config.CF_IMAGE_REF_FIELD } : {}),
+        }
       : null;
   const groqKey = config.GROQ_API_KEY?.trim();
 

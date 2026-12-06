@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, asc, eq, type SQL } from 'drizzle-orm';
 import type { Db } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
-import { asset } from '#src/db/schema.ts';
+import { asset, productImage } from '#src/db/schema.ts';
 import { callProvider, type ProviderSet } from '#src/providers/index.ts';
 import { imageKey } from '#src/render/index.ts';
 import { readImageSize } from '#src/render/image-size.ts';
@@ -10,6 +10,27 @@ import type { Storage } from '#src/storage/index.ts';
 import { isStorageObjectMissing } from '#src/storage/index.ts';
 import { aiImageKey } from '#src/storage/keys.ts';
 import type { OutputSize, VideoSpec } from '#src/spec/schema.ts';
+
+/**
+ * Ảnh tham chiếu cho ảnh AI: ảnh **chính** của sản phẩm (is_primary, không có thì theo position).
+ * Trả cả storage key để lấy bytes khi gọi model image-to-image.
+ */
+export interface ProductReferenceImage {
+  assetId: string;
+  storageKey: string;
+  mime: string;
+}
+
+export async function primaryProductImage(db: Db, productId: string): Promise<ProductReferenceImage | null> {
+  const [row] = await db
+    .select({ assetId: asset.id, storageKey: asset.storageKey, mime: asset.mime })
+    .from(productImage)
+    .innerJoin(asset, eq(asset.id, productImage.assetId))
+    .where(eq(productImage.productId, productId))
+    .orderBy(asc(productImage.position))
+    .limit(1);
+  return row ?? null;
+}
 
 /**
  * Ảnh AI cho các cảnh `ai_image`: sinh bằng provider ảnh (Cloudflare FLUX) rồi lưu Storage + `asset`.
@@ -85,12 +106,16 @@ async function generateImageBytes(
     workspaceId: string;
     prompt: string;
     size: { width: number; height: number; steps: number };
+    /** Ảnh tham chiếu (sản phẩm) cho model image-to-image. */
+    reference?: { bytes: Buffer; mime: string } | undefined;
     videoId?: string | undefined;
     signal?: AbortSignal | undefined;
   },
 ): Promise<Buffer> {
   const provider = providers.image;
-  const request = { prompt: params.prompt, ...params.size };
+  // Ảnh tham chiếu: nhắc model giữ đúng sản phẩm; prompt gốc vẫn giữ nguyên để cache không đổi.
+  const prompt = params.reference ? `Keep the exact product shown in the reference image. ${params.prompt}` : params.prompt;
+  const request = { prompt, ...params.size, ...(params.reference ? { reference: params.reference } : {}) };
   const outcome = await callProvider(
     db,
     {
@@ -143,6 +168,11 @@ export async function ensureSceneImages(
   const provider = providers.image;
   // Kích thước ảnh yêu cầu bám theo tỉ lệ xuất của video (9:16 mặc định).
   const size = aiImageSize(spec.edit?.outputSize ?? '9:16');
+  // Ảnh sản phẩm làm tham chiếu cho MỌI cảnh ảnh AI → model giữ đúng mẫu mã thay vì chỉ đọc mô tả.
+  const reference = await primaryProductImage(db, spec.product_id);
+  const referenceBytes = reference ? await storage.get(reference.storageKey).catch(() => null) : null;
+  const referenceInput =
+    reference && referenceBytes ? { bytes: referenceBytes, mime: reference.mime } : undefined;
   const images: SceneImageAsset[] = [];
   let generated = 0;
   let reused = 0;
@@ -168,7 +198,13 @@ export async function ensureSceneImages(
     }
 
     const prompt = scene.visual.prompt;
-    const cacheKey = imageKey({ model: provider.model, prompt, variant: scene.visual.variant, ...size });
+    const cacheKey = imageKey({
+      model: provider.model,
+      prompt,
+      variant: scene.visual.variant,
+      ...(reference ? { reference: reference.assetId } : {}),
+      ...size,
+    });
     const cached = await findAssetBy(db, and(eq(asset.workspaceId, workspaceId), eq(asset.cacheKey, cacheKey)));
     if (cached) {
       const ready = await materializeIfPresent(storage, cached.storageKey);
@@ -182,6 +218,7 @@ export async function ensureSceneImages(
         workspaceId,
         prompt,
         size,
+        reference: referenceInput,
         videoId: params.videoId,
         signal: params.signal,
       });
@@ -195,6 +232,7 @@ export async function ensureSceneImages(
       workspaceId,
       prompt,
       size,
+      reference: referenceInput,
       videoId: params.videoId,
       signal: params.signal,
     });

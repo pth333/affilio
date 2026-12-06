@@ -62,6 +62,8 @@ const envSchema = z.object({
   CF_IMAGE_MODEL: z.string().default('@cf/black-forest-labs/flux-1-schnell'),
   CF_DAILY_NEURONS: z.coerce.number().int().min(0).default(10_000),
   CF_WORKER_AI_URL: optionalString,
+  /** Tên field ảnh tham chiếu cho flux-2 (bỏ trống = tự dò input_image/image/init_image). */
+  CF_IMAGE_REF_FIELD: optionalString,
 
   GROQ_API_KEY: optionalString,
   GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),

@@ -121,6 +121,11 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 
 - [x] Migration `0006_cheerful_jackpot`: thêm `render.spec_hash` + index `render_cache_idx` (cache preview theo spec + khung hình).
 
+#### Ảnh AI bám sản phẩm
+- [x] Ảnh AI dùng **ảnh sản phẩm chính làm tham chiếu** (image-to-image flux-2, multipart input_image tự dò); imageKey gồm reference asset nên đổi ảnh sản phẩm là sinh lại.
+- [x] Prompt kèm câu "Keep the exact product shown in the reference image"; model text-to-image (flux-1) bỏ qua ảnh tham chiếu.
+- [ ] Thử field/prompt thật với Cloudflare để tinh chỉnh độ bám sản phẩm (cần mạng).
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.

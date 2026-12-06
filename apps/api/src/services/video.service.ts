@@ -7,6 +7,7 @@ import {
   findTemplate,
   imageKey,
   newId,
+  primaryProductImage,
   requestDraft,
   requestSceneRevision,
   reviewVideo,
@@ -118,7 +119,7 @@ export async function listVideoPage(db: Db, params: ListVideosParams): Promise<P
  * URL ảnh cho từng cảnh:
  * - cảnh `image` (ảnh thật): tra theo `visual.asset_id`
  * - cảnh `ai_image`: spec chỉ có `prompt` (không ghi asset vào version vì append-only) nên tra
- *   `asset.cacheKey` = `imageKey(prompt, model, kích thước)` — đúng khoá mà worker dùng khi sinh ảnh.
+ *   `asset.cacheKey` = `imageKey(prompt, model, kích thước, ảnh tham chiếu)` — đúng khoá worker dùng.
  */
 async function sceneImageUrls(
   db: Db,
@@ -130,6 +131,9 @@ async function sceneImageUrls(
   if (scenes.length === 0) return {};
   // Ảnh AI sinh theo tỉ lệ xuất của phiên bản — phải dùng đúng kích thước này để khớp cache key.
   const imageSize = aiImageSize(spec?.edit?.outputSize ?? '9:16');
+  // Ảnh AI dùng ảnh chính của sản phẩm làm tham chiếu → khoá cache phải gồm đúng asset đó.
+  const reference = spec ? await primaryProductImage(db, spec.product_id) : null;
+  const referenceKey = reference ? { reference: reference.assetId } : {};
 
   const assetIds = [...new Set(scenes.map((scene) => scene.visual.asset_id).filter((id): id is string => Boolean(id)))];
   const cacheKeys = [
@@ -141,6 +145,7 @@ async function sceneImageUrls(
             model: imageModel,
             prompt: scene.visual.prompt ?? '',
             variant: scene.visual.variant,
+            ...referenceKey,
             ...imageSize,
           }),
         ),
@@ -164,6 +169,7 @@ async function sceneImageUrls(
               model: imageModel,
               prompt: scene.visual.prompt,
               variant: scene.visual.variant,
+              ...referenceKey,
               ...imageSize,
             }),
           )

@@ -107,6 +107,8 @@ export function imageKey(input: {
   steps: number;
   /** Biến thể (nút Tạo lại ảnh) để cùng prompt vẫn sinh ảnh mới. */
   variant?: string | undefined;
+  /** Asset ảnh tham chiếu (ảnh sản phẩm) — đổi ảnh sản phẩm thì phải sinh lại. */
+  reference?: string | undefined;
 }): string {
   return sha256(
     stableStringify({
@@ -116,6 +118,7 @@ export function imageKey(input: {
       height: input.height,
       steps: input.steps,
       ...(input.variant ? { variant: input.variant } : {}),
+      ...(input.reference ? { reference: input.reference } : {}),
     }),
   );
 }

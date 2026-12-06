@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
 import { aiImageSize } from '#src/render/images.ts';
-import { buildImageSceneArgs, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+import { buildImageSceneArgs, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
 
 describe('renderPreset theo tỉ lệ xuất', () => {
   it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {
@@ -126,5 +126,12 @@ describe('ffmpeg args', () => {
     const silent = buildImageSceneArgs({ image: 'a.jpg', output: 'o.mp4', durationSec: 3, motion: 'static', preset });
     expect(silent).toContain('-an');
     expect(silent).not.toContain('-shortest');
+  });
+});
+describe('imageKey — ảnh tham chiếu', () => {
+  const base = { model: 'flux-2', prompt: 'lamp', width: 768, height: 1344, steps: 4 };
+  it('đổi ảnh tham chiếu thì khoá cache đổi', () => {
+    expect(imageKey({ ...base, reference: 'a_1' })).not.toBe(imageKey({ ...base, reference: 'a_2' }));
+    expect(imageKey(base)).not.toBe(imageKey({ ...base, reference: 'a_1' }));
   });
 });

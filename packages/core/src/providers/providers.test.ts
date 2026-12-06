@@ -105,3 +105,49 @@ describe('CloudflareImageGen — định dạng body theo dòng model', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ prompt: 'desk lamp', steps: 4 });
   });
 });
+describe('CloudflareImageGen — ảnh tham chiếu (image-to-image)', () => {
+  it('flux-2 gửi ảnh tham chiếu và tự đổi field khi model từ chối', async () => {
+    const bodies: FormData[] = [];
+    let calls = 0;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(init.body as FormData);
+      calls += 1;
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ success: false, errors: [{ message: 'unknown field input_image' }] }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true, result: { image: Buffer.from('ref-png').toString('base64') } }) };
+    });
+
+    const gen = new CloudflareImageGen({ accountId: 'acc', apiToken: 'tok', model: '@cf/black-forest-labs/flux-2-klein-9b' });
+    const out = await gen.generate({
+      prompt: 'earbuds on desk',
+      width: 768,
+      height: 1344,
+      steps: 4,
+      reference: { bytes: Buffer.from('product'), mime: 'image/jpeg' },
+    });
+
+    expect(out.value.toString()).toBe('ref-png');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.get('input_image')).toBeInstanceOf(File);
+    expect(bodies[1]?.get('image')).toBeInstanceOf(File);
+    expect(bodies[1]?.get('prompt')).toBe('earbuds on desk');
+    vi.unstubAllGlobals();
+  });
+
+  it('flux-1 (text-only) bỏ qua ảnh tham chiếu', async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      seen.push(init);
+      return { ok: true, status: 200, json: async () => ({ success: true, result: { image: Buffer.from('png').toString('base64') } }) };
+    });
+    const gen = new CloudflareImageGen({ accountId: 'acc', apiToken: 'tok', model: '@cf/black-forest-labs/flux-1-schnell' });
+    await gen.generate({ prompt: 'lamp', width: 768, height: 1344, steps: 4, reference: { bytes: Buffer.from('x'), mime: 'image/jpeg' } });
+    expect(typeof seen[0]?.body).toBe('string');
+    vi.unstubAllGlobals();
+  });
+});
