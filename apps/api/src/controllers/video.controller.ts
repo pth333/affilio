@@ -11,6 +11,7 @@ import {
   sceneParamsSchema,
   updateSceneSchema,
   uploadSceneImageSchema,
+  uploadSceneVideoSchema,
   updateVideoEditSchema,
   updateOutputSizeSchema,
   versionParamsSchema,
@@ -32,6 +33,7 @@ import {
   updateOutputSize,
   updateVideoEdit as saveVideoEdit,
   uploadSceneImage,
+  uploadSceneVideo,
 } from '#src/services/video.service.ts';
 import { validate } from '#src/shared.ts';
 
@@ -50,11 +52,13 @@ export const videoController = {
 
   async detail(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id } = validate(idParamsSchema, req.params);
-    const { db, session, providers } = req.server.deps;
+    const { db, session, providers, storage, config } = req.server.deps;
     const detail = await getVideoDetail(db, {
       workspaceId: session.workspaceId,
       videoId: id,
       imageModel: providers.image.model,
+      storage,
+      ffprobeBin: config.FFPROBE_BIN,
     });
     return reply.status(200).send(detail);
   },
@@ -183,6 +187,22 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, sceneId, assetId: result.assetId }, 'người dùng upload ảnh cảnh');
+    return reply.status(201).send(result);
+  },
+
+  /** Upload clip thật cho một cảnh (đường "ghép video" thay cho ảnh). */
+  async uploadSceneVideo(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const body = validate(uploadSceneVideoSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await uploadSceneVideo(db, storage, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      sceneId,
+      ...body,
+    });
+    req.log.info({ videoId: id, sceneId, assetId: result.assetId, durationSec: result.durationSec }, 'người dùng upload clip cảnh');
     return reply.status(201).send(result);
   },
 

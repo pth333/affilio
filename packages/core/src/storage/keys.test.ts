@@ -7,6 +7,7 @@ import {
   remapLegacyStorageKey,
   renderVideoKey,
   sceneImageKey,
+  sceneVideoKey,
 } from '#src/storage/keys.ts';
 
 const WS = 'ws_01M80RQZ5H976Q75QY89A8QQ78';
@@ -18,6 +19,7 @@ describe('khóa storage theo layout images/ – videos/', () => {
     expect(productImageKey(WS, 'prd_1', 'x.png')).toBe(`images/${WS}/products/prd_1/x.png`);
     expect(sceneImageKey(WS, 'vid_1', 'y.jpg')).toBe(`images/${WS}/scenes/vid_1/y.jpg`);
     expect(renderVideoKey(WS, 'vid_1', 'vv_1-preview.mp4')).toBe(`videos/${WS}/renders/vid_1/vv_1-preview.mp4`);
+    expect(sceneVideoKey(WS, 'vid_1', 'clip.mp4')).toBe(`videos/${WS}/scenes/vid_1/clip.mp4`);
   });
 
   it('bỏ dấu / thừa ở hai đầu segment', () => {

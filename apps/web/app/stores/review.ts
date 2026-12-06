@@ -363,6 +363,42 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
+  /** Upload clip thật cho một cảnh; video ready/failed sẽ quay về chờ duyệt. */
+  async function uploadSceneVideo(sceneId: string, file: File): Promise<boolean> {
+    const version = detail.value?.version;
+    if (!version || !canUploadSceneImage.value || busy.value) return false;
+    if (!file.type.startsWith('video/')) {
+      message.error('Chỉ chọn được tệp video mp4, webm hoặc mov.');
+      return false;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      message.error('Clip tối đa 25 MB.');
+      return false;
+    }
+
+    const previousStatus = status.value;
+    uploadingSceneId.value = sceneId;
+    busy.value = true;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      // Clip nặng hơn ảnh nên nới timeout riêng cho request upload.
+      await videoApi.uploadSceneVideo(selectedId.value, sceneId, { versionId: version.id, dataUrl }, { timeout: 180_000 });
+      message.success(
+        previousStatus === 'pending_review'
+          ? 'Đã cập nhật clip cho cảnh.'
+          : 'Đã cập nhật clip — video quay về chờ duyệt.',
+      );
+      await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
+      return true;
+    } catch {
+      // interceptor đã hiện thông báo lỗi
+      return false;
+    } finally {
+      uploadingSceneId.value = null;
+      busy.value = false;
+    }
+  }
+
   /** Đổi lớp chữ/nhạc tuỳ chọn; tạo phiên bản mới và vẫn giữ video trong hộp duyệt. */
   async function saveEdit(edit: VideoEdit): Promise<boolean> {
     const version = detail.value?.version;
@@ -586,6 +622,7 @@ export const useReviewStore = defineStore('review', () => {
     regenerateSceneImage,
     requestPreview,
     uploadSceneImage,
+    uploadSceneVideo,
     saveEdit,
     saveOutputSize,
     restoreVersion,

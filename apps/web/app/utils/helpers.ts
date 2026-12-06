@@ -1,7 +1,7 @@
 // Các hàm dùng lại nhiều nơi — gom vào một file (quy ước repo). Nuxt tự import, không cần `import`.
 import axios from 'axios';
 import { VIDEO_STATUSES } from '~/types';
-import type { Channel, LibraryProduct, ProductSuggestion, Scene, ScriptListItem, ScriptTemplate, SuggestionReason, VideoStatus } from '~/types';
+import type { Channel, LibraryProduct, ProductSuggestion, Scene, SceneTiming, ScriptListItem, ScriptTemplate, SuggestionReason, VideoStatus } from '~/types';
 
 const LOCALE = 'vi-VN';
 
@@ -271,12 +271,18 @@ export interface SceneTimelineItem {
 }
 
 /** Dựng timeline: mỗi cảnh có mốc bắt đầu và thời lượng ước tính (dùng chung timeline + danh sách cảnh). */
-export function buildSceneTimeline(scenes: readonly Scene[]): SceneTimelineItem[] {
+export function buildSceneTimeline(
+  scenes: readonly Scene[],
+  timings?: readonly SceneTiming[] | null,
+): SceneTimelineItem[] {
+  const byId = new Map((timings ?? []).map((timing) => [timing.sceneId, timing]));
   let cursor = 0;
   return scenes.map((scene, index) => {
-    const seconds = estimateSceneSeconds(scene);
-    const item = { scene, index, start: cursor, seconds };
-    cursor += seconds;
+    const timing = byId.get(scene.id);
+    const seconds = timing?.duration ?? estimateSceneSeconds(scene);
+    const start = timing?.start ?? cursor;
+    const item = { scene, index, start, seconds };
+    cursor = start + seconds;
     return item;
   });
 }

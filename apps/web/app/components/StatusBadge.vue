@@ -15,9 +15,14 @@ const TONE: Partial<Record<VideoStatus, string>> = {
   rejected: 'bg-bad-soft text-bad',
   rejected_auto: 'bg-bad-soft text-bad',
 };
+const PROCESSING: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previewing', 'revising', 'rendering'];
 const tone = computed(() => TONE[props.status] ?? 'bg-hover text-muted');
+const processing = computed(() => PROCESSING.includes(props.status));
 </script>
 
 <template>
-  <span class="badge" :class="tone">{{ STATUS_LABEL[status] }}</span>
+  <span class="badge inline-flex items-center gap-1.5" :class="tone">
+    <AppIcon v-if="processing" name="rotate-ccw" :size="12" class="animate-spin" />
+    {{ STATUS_LABEL[status] }}
+  </span>
 </template>

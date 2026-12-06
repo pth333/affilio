@@ -226,8 +226,12 @@ function handleAiSubmitted(): void {
           <div class="flex gap-2">
             <button type="button" class="btn" :disabled="submitting" @click="emit('close')">Huỷ</button>
             <button type="button" class="btn btn-primary" :disabled="submitting || selectedIds.length === 0" @click="submit">
-              <AppIcon name="film" :size="16" :class="submitting ? 'animate-pulse' : ''" />
-              {{ submitting ? 'Đang tạo…' : `Tạo video (${selectedIds.length})` }}
+              <AppIcon
+                :name="submitting ? 'rotate-ccw' : 'film'"
+                :size="16"
+                :class="submitting ? 'animate-spin' : ''"
+              />
+              {{ submitting ? 'Đang tạo video…' : `Tạo video (${selectedIds.length})` }}
             </button>
           </div>
         </div>

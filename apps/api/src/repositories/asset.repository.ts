@@ -1,5 +1,5 @@
 import { and, eq, inArray } from '@affilio/core';
-import type { AssetKind, AssetSource, Executor } from '@affilio/core';
+import type { AssetKind, AssetMeta, AssetSource, Executor } from '@affilio/core';
 import { asset } from '@affilio/core';
 
 /**
@@ -58,6 +58,36 @@ export interface InsertAssetInput {
   mime: string;
   source: AssetSource;
   productId?: string | null;
+}
+
+/** TTS asset theo `ttsKey` của từng cảnh, kèm metadata duration nếu đã từng được đo. */
+export interface TtsAssetRow {
+  id: string;
+  storageKey: string;
+  cacheKey: string;
+  meta: AssetMeta;
+}
+
+export async function listTtsAssetsByKeys(
+  db: Executor,
+  { workspaceId, cacheKeys }: { workspaceId: string; cacheKeys: readonly string[] },
+): Promise<TtsAssetRow[]> {
+  if (cacheKeys.length === 0) return [];
+  const rows = await db
+    .select({ id: asset.id, storageKey: asset.storageKey, cacheKey: asset.cacheKey, meta: asset.meta })
+    .from(asset)
+    .where(
+      and(
+        eq(asset.workspaceId, workspaceId),
+        eq(asset.kind, 'tts'),
+        inArray(asset.cacheKey, [...cacheKeys]),
+      ),
+    );
+  return rows.filter((row): row is TtsAssetRow => typeof row.cacheKey === 'string');
+}
+
+export async function updateAssetMeta(db: Executor, assetId: string, meta: AssetMeta): Promise<void> {
+  await db.update(asset).set({ meta }).where(eq(asset.id, assetId));
 }
 
 export async function insertAsset(db: Executor, input: InsertAssetInput & { id: string }): Promise<Asset> {

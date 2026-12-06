@@ -1,23 +1,27 @@
 <script setup lang="ts">
 // Sân khấu xem trước kiểu editor: khung ngoài cố định, khung nội dung đổi theo tỉ lệ xuất.
 // Có mp4 render xong thì phát video; chưa có thì hiện ảnh của cảnh đang chọn.
-import type { OutputSize, Scene } from '~/types';
+import type { OutputSize, Scene, SceneTiming } from '~/types';
 import { OUTPUT_SIZE_RATIO, fitAspect } from '~/utils/editor';
 
 const props = defineProps<{
   productName: string;
   scenes: Scene[];
   sceneImages?: Record<string, string>;
+  /** sceneId → URL clip nguồn; cảnh clip phát ngay bằng video thay vì ảnh bìa. */
+  sceneVideos?: Record<string, string>;
   outputSize: OutputSize;
   activeSceneId?: string | null;
   /** Tăng mỗi lần bấm timeline (kể cả cảnh đang chọn) để buộc seek lại. */
   seekToken?: number;
   /** URL mp4 của bản render (preview hoặc final) để phát trong khung. */
   videoUrl?: string | null;
+  /** Mốc thời gian thực tế trong mp4; có thì timeline/seek khớp chính xác với video. */
+  sceneTimings?: SceneTiming[] | null;
 }>();
 
-const totalSeconds = computed(() => props.scenes.reduce((sum, scene) => sum + estimateSceneSeconds(scene), 0));
-const timeline = computed(() => buildSceneTimeline(props.scenes));
+const timeline = computed(() => buildSceneTimeline(props.scenes, props.sceneTimings));
+const totalSeconds = computed(() => timeline.value.reduce((sum, item) => sum + item.seconds, 0));
 const gradient = computed(() => `linear-gradient(160deg, ${pickAccentColor(props.productName)}, #241a16 85%)`);
 const activeIndex = computed(() => {
   const index = props.scenes.findIndex((scene) => scene.id === props.activeSceneId);
@@ -28,6 +32,12 @@ const videoRef = ref<HTMLVideoElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const stageSize = ref({ width: 0, height: 0 });
 let stageObserver: ResizeObserver | null = null;
+/** Bỏ qua một lần seek khi activeSceneId vừa được đồng bộ từ chính video đang phát. */
+let skipNextSeek = false;
+/** Đang seek do code/browser: chặn timeupdate cập nhật highlight lung tung giữa chừng. */
+let programmaticSeek = false;
+
+const emit = defineEmits<{ 'scene-change': [sceneId: string] }>();
 
 /** Khung ngoài cố định; chỉ khung nội dung đổi kích thước theo tỉ lệ xuất. */
 const contentStyle = computed(() => {
@@ -63,6 +73,12 @@ const coverUrl = computed<string | null>(() => {
   return scene ? (props.sceneImages?.[scene.id] ?? null) : null;
 });
 
+/** Clip nguồn của cảnh đang chọn (cảnh `video`) — phát thay ảnh bìa khi chưa có bản render. */
+const coverVideoUrl = computed<string | null>(() => {
+  const scene = activeScene.value;
+  return scene ? (props.sceneVideos?.[scene.id] ?? null) : null;
+});
+
 /**
  * Nhảy video mp4 tới đúng mốc bắt đầu của cảnh đang chọn.
  * Cộng một epsilon nhỏ vì frame ở đúng ranh giới vẫn có thể là frame cuối của cảnh trước.
@@ -77,17 +93,52 @@ function seekToActiveScene(): void {
   const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
   const sceneEnd = item.start + item.seconds;
   const target = Math.min(item.start + SEEK_EPSILON_SECONDS, Math.max(0, sceneEnd - 0.02));
+  const position = duration ? Math.min(target, Math.max(0, duration - 0.05)) : target;
+  if (Math.abs(video.currentTime - position) < 0.02) return;
   try {
     // Chưa có metadata thì vẫn thử đặt; nếu browser từ chối, loadedmetadata sẽ gọi lại.
-    video.currentTime = duration ? Math.min(target, Math.max(0, duration - 0.05)) : target;
+    programmaticSeek = true;
+    video.currentTime = position;
+    requestAnimationFrame(() => {
+      programmaticSeek = false;
+    });
   } catch {
+    programmaticSeek = false;
     // Bỏ qua; sự kiện loadedmetadata bên dưới sẽ seek lại khi video sẵn sàng.
   }
+}
+
+/** Video đang phát tới cảnh khác → báo lên page để timeline đổi highlight theo. */
+function syncSceneFromPlayback(): void {
+  const video = videoRef.value;
+  if (!video || !props.videoUrl || video.seeking || programmaticSeek) return;
+  const current = video.currentTime;
+  const item =
+    timeline.value.find((entry) => current >= entry.start && current < entry.start + entry.seconds) ??
+    timeline.value.at(-1);
+  if (!item || item.scene.id === props.activeSceneId) return;
+
+  skipNextSeek = true;
+  emit('scene-change', item.scene.id);
+  // Nếu page không đổi (ví dụ cảnh đã active), mở lại seek cho lần bấm sau.
+  requestAnimationFrame(() => {
+    skipNextSeek = false;
+  });
+}
+
+/** Seek (cả code lẫn tua tay) xong mới đồng bộ highlight theo đúng cảnh đích. */
+function handleVideoSeeked(): void {
+  programmaticSeek = false;
+  syncSceneFromPlayback();
 }
 
 watch(
   () => [props.activeSceneId, props.videoUrl, props.seekToken] as const,
   async () => {
+    if (skipNextSeek) {
+      skipNextSeek = false;
+      return;
+    }
     await nextTick();
     seekToActiveScene();
   },
@@ -114,6 +165,18 @@ watch(
           playsinline
           loop
           @loadedmetadata="seekToActiveScene"
+          @timeupdate="syncSceneFromPlayback"
+          @seeked="handleVideoSeeked"
+        />
+        <video
+          v-if="coverVideoUrl && !videoUrl"
+          :key="coverVideoUrl"
+          :src="coverVideoUrl"
+          class="absolute inset-0 size-full object-cover"
+          muted
+          loop
+          autoplay
+          playsinline
         />
         <img
           v-else-if="coverUrl"

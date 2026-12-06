@@ -166,12 +166,18 @@ async function persist(): Promise<string> {
 }
 
 async function save(): Promise<void> {
+  const creating = isCreate.value;
   const ok = await run('save', async () => {
     await persist();
   });
   if (!ok) return;
-  message.success('Đã lưu kịch bản.');
+  message.success(
+    creating
+      ? 'Đã tạo kịch bản. Kịch bản vẫn ở màn Kịch bản — chuyển sang màn Video khi muốn tạo video.'
+      : 'Đã lưu kịch bản.',
+  );
   emit('changed');
+  if (creating) emit('close');
 }
 
 async function regenerate(): Promise<void> {

@@ -1,8 +1,10 @@
 import type { ProviderResult } from '#src/providers/index.ts';
+import { EdgeTts } from '#src/providers/tts-edge.ts';
 
 /**
  * TTS (chuyển lời thoại thành giọng đọc).
- * - `GoogleTts`: endpoint công khai của Google Translate (miễn phí, không cần key) — hợp cho dev/demo.
+ * - `EdgeTts`: Edge Read Aloud — nhiều giọng tiếng Việt (nữ/nam), miễn phí, không cần key; đọc `voice.name`.
+ * - `GoogleTts`: endpoint công khai của Google Translate (miễn phí, không cần key) — chỉ một giọng/ngôn ngữ.
  * - `StubTts`: tạo WAV im lặng đúng độ dài ước tính — luôn chạy được khi offline.
  */
 
@@ -103,9 +105,9 @@ export class GoogleTts implements TtsProvider {
   }
 }
 
-/** `auto` = thử Google, lỗi thì rơi về giọng im lặng để render không chết. */
+/** `auto` = Edge (nhiều giọng) → Google → im lặng; `edge`/`google` ép dùng đúng provider đó trước. */
 export interface CreateTtsOptions {
-  mode?: 'auto' | 'google' | 'stub';
+  mode?: 'auto' | 'edge' | 'google' | 'stub';
   language?: string;
 }
 
@@ -113,7 +115,9 @@ export function createTts(options: CreateTtsOptions = {}): TtsProvider {
   const mode = options.mode ?? 'auto';
   if (mode === 'stub') return new StubTts();
   const google = new GoogleTts({ ...(options.language ? { language: options.language } : {}) });
-  return new FallbackTts(google, new StubTts());
+  if (mode === 'google') return new FallbackTts(google, new StubTts());
+  // Edge là provider chính vì mới chọn được giọng theo template; lỗi mạng thì vẫn có tiếng (Google) rồi mới tới im lặng.
+  return new FallbackTts(new EdgeTts(), new FallbackTts(google, new StubTts()));
 }
 
 /** Dùng provider chính; lỗi mạng/HTTP thì dùng provider dự phòng. */

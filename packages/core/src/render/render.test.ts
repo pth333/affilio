@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
 import { aiImageSize } from '#src/render/images.ts';
-import { buildImageSceneArgs, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+import { buildImageSceneArgs, buildVideoSceneArgs, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
 
 describe('renderPreset theo tỉ lệ xuất', () => {
   it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {
@@ -65,6 +65,63 @@ describe('chọn cover hay blur-pad theo kích thước ảnh', () => {
   it('không biết kích thước thì giữ hành vi cũ (cover)', () => {
     const args = buildImageSceneArgs({ ...base, motion: 'static' });
     expect(args).toContain('-vf');
+  });
+
+  it('khai báo framerate cho ảnh tĩnh để số frame khớp preset', () => {
+    const args = buildImageSceneArgs({ ...base });
+    expect(args).toContain('-framerate');
+    expect(args[args.indexOf('-framerate') + 1]).toBe('25');
+  });
+});
+
+describe('canvas phóng to trước zoompan (chống giật)', () => {
+  it('preview dùng canvas 4×, final 3×', () => {
+    const preview = buildImageSceneArgs({
+      image: 'a.jpg',
+      output: 'o.mp4',
+      durationSec: 3,
+      motion: 'zoom_in',
+      preset: renderPreset('preview', '9:16'),
+      sourceSize: { width: 768, height: 1344 },
+    });
+    expect(preview.join(' ')).toContain('scale=2160:3840');
+
+    const final = buildImageSceneArgs({
+      image: 'a.jpg',
+      output: 'o.mp4',
+      durationSec: 3,
+      motion: 'zoom_in',
+      preset: renderPreset('final', '9:16'),
+      sourceSize: { width: 1080, height: 1920 },
+    });
+    expect(final.join(' ')).toContain('scale=3240:5760');
+  });
+});
+
+describe('cảnh dựng từ clip (ghép video)', () => {
+  const preset = renderPreset('preview', '9:16');
+  const base = { clip: 'clip.mp4', output: 'o.mp4', durationSec: 4.2, preset };
+
+  it('giữ tiếng của clip: map 0:a:0, không chèn track im lặng', () => {
+    const args = buildVideoSceneArgs({ ...base, hasAudio: true });
+    expect(args).toContain('-map');
+    expect(args.join(' ')).toContain('0:a:0');
+    expect(args.join(' ')).not.toContain('anullsrc');
+  });
+
+  it('clip không tiếng: chèn anullsrc và map track im lặng để concat đồng nhất', () => {
+    const args = buildVideoSceneArgs({ ...base, hasAudio: false });
+    expect(args.join(' ')).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
+    expect(args.join(' ')).toContain('1:a:0');
+  });
+
+  it('chuẩn hoá khung/fps/codec theo preset và cắt đúng độ dài', () => {
+    const args = buildVideoSceneArgs({ ...base, hasAudio: true });
+    expect(args.join(' ')).toContain('scale=540:960');
+    expect(args.join(' ')).toContain('fps=25');
+    expect(args).toContain('4.200');
+    expect(args.join(' ')).toContain('libx264');
+    expect(args.join(' ')).toContain('aac');
   });
 });
 

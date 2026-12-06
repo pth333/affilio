@@ -67,7 +67,9 @@ async function submit(): Promise<void> {
         `Đã giao ${started}/${items.length} kịch bản; số còn lại lỗi khi khởi chạy — bấm “AI viết lại” ở mục Kịch bản.`,
       );
     } else {
-      message.success(`AI đang viết ${items.length} kịch bản ở nền. Xong sẽ hiện ở mục Kịch bản với nhãn “Mới”.`);
+      message.success(
+        `AI đang viết ${items.length} kịch bản ở nền. Xong sẽ hiện ở mục Kịch bản — sau đó chuyển sang màn Video nếu muốn tạo video.`,
+      );
     }
     emit('submitted', items.length);
   } catch {

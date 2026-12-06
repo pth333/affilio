@@ -14,6 +14,8 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:id/preview', videoController.requestPreview);
   app.patch('/:id/scenes/:sceneId', videoController.updateScene);
   app.post('/:id/scenes/:sceneId/image', { bodyLimit: 8 * 1024 * 1024 }, videoController.uploadSceneImage);
+  // Clip 25 MB base64 ≈ 34 MB; bodyLimit riêng cho route này.
+  app.post('/:id/scenes/:sceneId/video', { bodyLimit: 40 * 1024 * 1024 }, videoController.uploadSceneVideo);
   app.post('/:id/scenes/:sceneId/image/generate', videoController.regenerateSceneImage);
   app.post('/:id/scenes/:sceneId/revise', videoController.reviseScene);
   app.patch('/:id/edit', videoController.updateEdit);

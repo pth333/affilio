@@ -100,9 +100,58 @@ const llmScriptSchema = z.object({
 /** Lấy khối JSON đầu tiên trong câu trả lời (LLM hay kèm chữ thừa hoặc ```json). */
 export function extractJson(text: string): unknown {
   const start = text.indexOf('{');
+  if (start < 0) throw new Error('câu trả lời LLM không chứa JSON');
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('câu trả lời LLM không chứa JSON');
-  return JSON.parse(text.slice(start, end + 1));
+  // Thử bản "đến `}` cuối" trước (bỏ chữ thừa sau JSON), rồi tới bản tới hết chuỗi (JSON bị cắt cụt
+  // vẫn có `}` bên trong nên không được cắt ở `}` cuối).
+  const slices = end > start ? [text.slice(start, end + 1), text.slice(start)] : [text.slice(start)];
+  let lastError: unknown;
+  for (const slice of slices) {
+    try {
+      return JSON.parse(slice);
+    } catch (err) {
+      lastError = err;
+    }
+    // Hay gặp: model reasoning bị hết max_tokens → JSON đứt ở cuối. Chỉ vá khi chỗ đứt nằm NGOÀI
+    // chuỗi (thiếu ngoặc/đuôi phẩy), không đoán nội dung khi cắt giữa chuỗi để tránh lưu chữ cụt.
+    const repaired = repairTruncatedJson(slice);
+    if (repaired !== null) {
+      try {
+        return JSON.parse(repaired);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+  const reason = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`JSON trả về không đọc được (có thể bị cắt do hết token): ${reason}`);
+}
+
+/**
+ * Vá JSON bị cắt ở cuối: đóng ngoặc còn thiếu và bỏ dấu phẩy treo.
+ * Trả null khi không chắc (đang ở giữa chuỗi, hoặc JSON đã cân bằng ngoặc mà vẫn lỗi).
+ */
+function repairTruncatedJson(text: string): string | null {
+  let inString = false;
+  let escaped = false;
+  const open: string[] = [];
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') open.push('}');
+    else if (ch === '[') open.push(']');
+    else if (ch === '}' || ch === ']') {
+      if (open.pop() !== ch) return null;
+    }
+  }
+  if (inString || open.length === 0) return null;
+  const body = text.trimEnd().replace(/,$/, '');
+  return body + open.reverse().join('');
 }
 
 export interface AssembleSpecInput {

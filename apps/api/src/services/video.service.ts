@@ -4,22 +4,27 @@ import {
   attachCachedRender,
   editScene,
   ensureSceneImages,
+  estimateSceneDuration,
   findTemplate,
   imageKey,
   newId,
   primaryProductImage,
+  probeDuration,
   requestDraft,
   requestSceneRevision,
   reviewVideo,
   restoreVideoVersion as restoreVersion,
   SCENE_IMAGE_STATUSES,
   sceneImageKey,
+  sceneVideoKey,
   setSceneImage as applySceneImage,
   setSceneImagePrompt,
+  setSceneVideo as applySceneVideo,
   startRenderFinalWorkflow,
   startPreviewWorkflow,
   templateContentFor,
   templateSceneMotion,
+  ttsKey,
   updateVideoEdit as applyVideoEdit,
   updateVideoOutputSize as applyOutputSize,
   type Db,
@@ -27,13 +32,14 @@ import {
   type OutputSize,
   type ProviderSet,
   type ReviewDecision,
+  type SceneTiming,
   type SceneWriteFailure,
   type Storage,
   type TemporalClient,
   type VideoEdit,
   type VideoSpec,
 } from '@affilio/core';
-import { findAssetBySha, insertAsset, listAssetMedia, listAssetMediaByCacheKeys } from '#src/repositories/asset.repository.ts';
+import { findAssetBySha, insertAsset, listAssetMedia, listAssetMediaByCacheKeys, listTtsAssetsByKeys, updateAssetMeta } from '#src/repositories/asset.repository.ts';
 import { listVersionRenders } from '#src/repositories/render.repository.ts';
 import {
   findOwnedVersion,
@@ -67,6 +73,8 @@ export interface VideoRenderOutput {
   /** URL media của mp4; null khi chưa render xong. */
   url: string | null;
   finishedAt: string | null;
+  /** Mốc cảnh thực tế trong mp4 để timeline/seek khớp với video. */
+  sceneTimings?: SceneTiming[];
 }
 
 export type VideoDetail = VideoWithProduct & VersionBundle & {
@@ -74,22 +82,67 @@ export type VideoDetail = VideoWithProduct & VersionBundle & {
   product: VideoWithProduct['product'] & { imageUrl: string | null };
   /** sceneId → URL media của ảnh cảnh đó (spec chỉ lưu asset_id/prompt, không lưu URL). */
   sceneImages: Record<string, string>;
+  /** sceneId → URL clip nguồn của cảnh `video` (nếu có) để UI phát trước khi render. */
+  sceneVideos: Record<string, string>;
   /** sceneId → hiệu ứng mặc định của template để UI hiện "Theo mẫu" và quay về được. */
   sceneMotionDefaults: Record<string, Motion>;
   /** Bản render của version đang xem để UI phát lại. */
   renders: { preview: VideoRenderOutput | null; final: VideoRenderOutput | null };
 };
 
+/**
+ * Tái tạo mốc cảnh cho các bản render cũ chưa lưu sceneTimings.
+ * Dùng đúng công thức worker: max(thời lượng ước tính, độ dài TTS thật + 0.15s).
+ */
+async function resolveSceneTimings(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; spec: VideoSpec; ffprobeBin?: string },
+): Promise<SceneTiming[]> {
+  const keys = params.spec.scenes.map((scene) => ttsKey(scene.narration, scene.voice));
+  const rows = await listTtsAssetsByKeys(db, { workspaceId: params.workspaceId, cacheKeys: keys });
+  const byKey = new Map(rows.map((row) => [row.cacheKey, row]));
+
+  let cursor = 0;
+  const timings: SceneTiming[] = [];
+  for (const scene of params.spec.scenes) {
+    const row = byKey.get(ttsKey(scene.narration, scene.voice));
+    let audioSeconds = typeof row?.meta?.duration === 'number' ? row.meta.duration : null;
+    if (row && audioSeconds === null) {
+      try {
+        const path = await storage.materialize(row.storageKey);
+        audioSeconds = await probeDuration(path, { ...(params.ffprobeBin ? { bin: params.ffprobeBin } : {}) });
+        await updateAssetMeta(db, row.id, { ...row.meta, duration: audioSeconds });
+      } catch {
+        // Không đọc được TTS thì fallback về ước tính, không chặn màn review.
+      }
+    }
+    const duration = Math.max(estimateSceneDuration(scene), audioSeconds === null ? 0 : audioSeconds + 0.15);
+    timings.push({ sceneId: scene.id, start: cursor, duration });
+    cursor += duration;
+  }
+  return timings;
+}
+
 /** Bản render (preview/final) của version hiện tại, kèm URL media để phát. */
 async function versionRenders(
   db: Db,
   { videoId, versionId }: { videoId: string; versionId: string },
+  fallback?: { workspaceId: string; storage: Storage; spec: VideoSpec; ffprobeBin?: string },
 ): Promise<VideoDetail['renders']> {
   const rows = await listVersionRenders(db, { videoId, versionId });
+  const needsFallback = Boolean(fallback) && rows.some((row) => !row.meta?.sceneTimings?.length);
+  const fallbackTimings =
+    needsFallback && fallback ? await resolveSceneTimings(db, fallback.storage, fallback) : null;
   const toOutput = (row: (typeof rows)[number]): VideoRenderOutput => ({
     status: row.status,
     url: row.storageKey ? mediaUrl(row.storageKey) : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+    ...(row.meta?.sceneTimings?.length
+      ? { sceneTimings: row.meta.sceneTimings }
+      : fallbackTimings?.length
+        ? { sceneTimings: fallbackTimings }
+        : {}),
   });
   const preview = rows.find((row) => row.kind === 'preview');
   const final = rows.find((row) => row.kind === 'final');
@@ -135,7 +188,14 @@ async function sceneImageUrls(
   const reference = spec ? await primaryProductImage(db, spec.product_id) : null;
   const referenceKey = reference ? { reference: reference.assetId } : {};
 
-  const assetIds = [...new Set(scenes.map((scene) => scene.visual.asset_id).filter((id): id is string => Boolean(id)))];
+  const assetIds = [
+    ...new Set(
+      scenes
+        .filter((scene) => scene.visual.type === 'image' && scene.visual.asset_id)
+        .map((scene) => scene.visual.asset_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
   const cacheKeys = [
     ...new Set(
       scenes
@@ -161,9 +221,10 @@ async function sceneImageUrls(
 
   const result: Record<string, string> = {};
   for (const scene of scenes) {
-    const url = scene.visual.asset_id
-      ? idUrls.get(scene.visual.asset_id)
-      : scene.visual.type === 'ai_image' && scene.visual.prompt
+    const url =
+      scene.visual.type === 'image' && scene.visual.asset_id
+        ? idUrls.get(scene.visual.asset_id)
+        : scene.visual.type === 'ai_image' && scene.visual.prompt
         ? keyUrls.get(
             imageKey({
               model: imageModel,
@@ -174,6 +235,28 @@ async function sceneImageUrls(
             }),
           )
         : undefined;
+    if (url) result[scene.id] = url;
+  }
+  return result;
+}
+
+/**
+ * URL clip cho các cảnh `video` (spec chỉ lưu `asset_id`, không lưu URL).
+ * UI dùng để phát clip nguồn trước khi có bản render.
+ */
+async function sceneVideoUrls(db: Db, workspaceId: string, spec: VideoSpec | undefined): Promise<Record<string, string>> {
+  const scenes = (spec?.scenes ?? []).filter(
+    (scene) => scene.visual.type === 'video' && Boolean(scene.visual.asset_id),
+  );
+  if (scenes.length === 0) return {};
+  const assetIds = [
+    ...new Set(scenes.map((scene) => scene.visual.asset_id).filter((id): id is string => Boolean(id))),
+  ];
+  const rows = await listAssetMedia(db, { workspaceId, assetIds });
+  const byId = new Map(rows.map((row) => [row.id, `/api/media/${row.storageKey}`]));
+  const result: Record<string, string> = {};
+  for (const scene of scenes) {
+    const url = scene.visual.asset_id ? byId.get(scene.visual.asset_id) : undefined;
     if (url) result[scene.id] = url;
   }
   return result;
@@ -195,7 +278,14 @@ async function sceneDefaultMotions(
 
 export async function getVideoDetail(
   db: Db,
-  params: { workspaceId: string; videoId: string; imageModel: string },
+  params: {
+    workspaceId: string;
+    videoId: string;
+    imageModel: string;
+    /** Có storage thì có thể tái tạo sceneTimings cho bản render cũ. */
+    storage?: Storage;
+    ffprobeBin?: string;
+  },
 ): Promise<VideoDetail> {
   const row = await findVideoWithProduct(db, params);
   if (!row) throw notFound('Không tìm thấy video');
@@ -210,9 +300,21 @@ export async function getVideoDetail(
     product: { ...row.product, imageUrl: imageUrls.get(row.product.id) ?? null },
     ...bundle,
     sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
+    sceneVideos: await sceneVideoUrls(db, params.workspaceId, bundle.version?.spec),
     sceneMotionDefaults: await sceneDefaultMotions(db, params.workspaceId, bundle.version?.spec),
     renders: bundle.version
-      ? await versionRenders(db, { videoId: params.videoId, versionId: bundle.version.id })
+      ? await versionRenders(
+          db,
+          { videoId: params.videoId, versionId: bundle.version.id },
+          params.storage && bundle.version.spec
+            ? {
+                workspaceId: params.workspaceId,
+                storage: params.storage,
+                spec: bundle.version.spec,
+                ...(params.ffprobeBin ? { ffprobeBin: params.ffprobeBin } : {}),
+              }
+            : undefined,
+        )
       : { preview: null, final: null },
   };
 }
@@ -417,8 +519,113 @@ export async function uploadSceneImage(
   };
 }
 
-export interface ReviseVideoSceneParams {
+export interface UploadSceneVideoParams {
   workspaceId: string;
+  userId: string;
+  videoId: string;
+  sceneId: string;
+  versionId: string;
+  dataUrl: string;
+}
+
+export interface UploadedSceneVideo {
+  assetId: string;
+  url: string;
+  versionId: string;
+  versionNo: number;
+  durationSec: number;
+}
+
+const SCENE_VIDEO_DATA_URL = /^data:(video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/;
+const SCENE_VIDEO_EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
+const SCENE_VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+const SCENE_VIDEO_MAX_SECONDS = 60;
+
+/**
+ * Upload clip thật cho một cảnh (đường "ghép từ video"): lưu `asset(kind=scene_clip)` rồi gắn vào
+ * spec bằng version mới. Clip giữ nguyên tiếng của nó — worker không sinh TTS đè lên cảnh `video`.
+ */
+export async function uploadSceneVideo(
+  db: Db,
+  storage: Storage,
+  params: UploadSceneVideoParams,
+): Promise<UploadedSceneVideo> {
+  const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
+  if (!found) throw notFound('Không tìm thấy video');
+  if (!SCENE_IMAGE_STATUSES.includes(found.video.status)) {
+    throw conflict('Chỉ đổi clip được khi video chờ duyệt, cần sửa, sẵn sàng hoặc lỗi');
+  }
+  const version = await findOwnedVersion(db, {
+    workspaceId: params.workspaceId,
+    videoId: params.videoId,
+    versionId: params.versionId,
+  });
+  if (!version) throw notFound('Không tìm thấy phiên bản video');
+  if (!version.spec.scenes.some((scene) => scene.id === params.sceneId)) throw badRequest(`Không có cảnh ${params.sceneId}`);
+
+  const match = SCENE_VIDEO_DATA_URL.exec(params.dataUrl);
+  const mime = match?.[1];
+  const base64 = match?.[2];
+  if (!mime || !base64) throw badRequest('Clip phải là data URL base64 (mp4, webm hoặc mov)');
+  const ext = SCENE_VIDEO_EXT[mime];
+  if (!ext) throw badRequest(`Định dạng clip chưa hỗ trợ: ${mime}`);
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.byteLength === 0) throw badRequest('Clip rỗng');
+  if (bytes.byteLength > SCENE_VIDEO_MAX_BYTES) throw badRequest('Clip tối đa 25 MB');
+
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let asset = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+  let durationSec: number;
+  if (asset) {
+    durationSec = await probeDuration(await storage.materialize(asset.storageKey));
+  } else {
+    const storageKey = sceneVideoKey(params.workspaceId, params.videoId, `${randomUUID()}.${ext}`);
+    const stored = await storage.put(storageKey, bytes);
+    try {
+      durationSec = await probeDuration(storage.path(stored.key));
+    } catch {
+      throw badRequest('Không đọc được clip — kiểm tra ffprobe trong môi trường API');
+    }
+    if (!Number.isFinite(durationSec) || durationSec < 0.5) throw badRequest('Clip quá ngắn (tối thiểu 0.5 giây)');
+    if (durationSec > SCENE_VIDEO_MAX_SECONDS) throw badRequest(`Clip tối đa ${SCENE_VIDEO_MAX_SECONDS} giây`);
+    try {
+      asset = await insertAsset(db, {
+        id: newId('asset'),
+        workspaceId: params.workspaceId,
+        kind: 'scene_clip',
+        storageKey: stored.key,
+        sha256,
+        mime,
+        productId: found.product.id,
+        source: 'self',
+      });
+    } catch (err) {
+      const raced = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+      if (!raced) throw err;
+      asset = raced;
+    }
+  }
+
+  if (!asset) throw new Error('không tạo được asset clip cảnh');
+  const result = await applySceneVideo(db, {
+    workspaceId: params.workspaceId,
+    userId: params.userId,
+    videoId: params.videoId,
+    sceneId: params.sceneId,
+    versionId: params.versionId,
+    assetId: asset.id,
+  });
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return {
+    assetId: asset.id,
+    url: mediaUrl(asset.storageKey),
+    versionId: result.versionId,
+    versionNo: result.versionNo,
+    durationSec: Math.round(durationSec * 100) / 100,
+  };
+}
+
+export interface ReviseVideoSceneParams {  workspaceId: string;
   userId: string;
   videoId: string;
   sceneId: string;

@@ -178,8 +178,8 @@ export async function ensureSceneImages(
   let reused = 0;
 
   for (const scene of spec.scenes) {
-    // Cảnh dùng ảnh sản phẩm thật: chỉ cần tra đường dẫn của asset có sẵn.
-    if (scene.visual.type === 'image') {
+    // Cảnh ảnh/clip đã có asset: chỉ cần tra đường dẫn. `ai_clip` chưa có provider sinh clip thì để trống.
+    if (scene.visual.type === 'image' || scene.visual.type === 'video' || scene.visual.type === 'ai_clip') {
       const assetId = scene.visual.asset_id;
       const row = assetId
         ? await findAssetBy(db, and(eq(asset.id, assetId), eq(asset.workspaceId, workspaceId)))

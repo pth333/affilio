@@ -31,6 +31,11 @@ export function sceneImageKey(workspaceId: string, videoId: string, fileName: st
   return joinKey('images', workspaceId, 'scenes', videoId, fileName);
 }
 
+/** Clip người dùng tải lên cho một cảnh (hoặc clip AI đã có asset): `videos/<ws>/scenes/<videoId>/<file>`. */
+export function sceneVideoKey(workspaceId: string, videoId: string, fileName: string): string {
+  return joinKey('videos', workspaceId, 'scenes', videoId, fileName);
+}
+
 /** Bản render (preview/final): `videos/<ws>/renders/<videoId>/<file>.mp4`. */
 export function renderVideoKey(workspaceId: string, videoId: string, fileName: string): string {
   return joinKey('videos', workspaceId, 'renders', videoId, fileName);

@@ -34,7 +34,7 @@ const button = ref<HTMLButtonElement | null>(null);
 const menu = ref<HTMLElement | null>(null);
 const open = ref(false);
 /** Vị trí menu (fixed) tính lại mỗi lần mở/scroll/resize. */
-const position = ref({ top: 0, left: 0, minWidth: 0, maxHeight: 320 });
+const position = ref({ top: 0, bottom: null as number | null, left: 0, minWidth: 0, maxHeight: 320 });
 
 const selected = computed(() => {
   const value = props.modelValue;
@@ -48,13 +48,17 @@ function placeMenu(): void {
   if (!rect) return;
   const gap = 4;
   const edge = 12;
+  const menuHeight = menu.value?.offsetHeight ?? 200;
   const spaceBelow = window.innerHeight - rect.bottom - edge;
   const spaceAbove = rect.top - edge;
-  const openUp = spaceBelow < 200 && spaceAbove > spaceBelow;
+  // Chỉ lật lên khi menu thật sự không vừa bên dưới. Menu ngắn vẫn mở xuống.
+  const openUp = spaceBelow < Math.min(menuHeight, 240) && spaceAbove > spaceBelow;
   const maxHeight = Math.max(160, Math.min(340, openUp ? spaceAbove : spaceBelow));
   const left = Math.min(Math.max(edge, rect.left), Math.max(edge, window.innerWidth - Math.min(rect.width, 320) - edge));
   position.value = {
-    top: openUp ? Math.max(edge, rect.top - gap - maxHeight) : rect.bottom + gap,
+    // Khi lật lên, neo theo `bottom` để menu sát nút dù chiều cao thực nhỏ hơn maxHeight.
+    top: openUp ? 0 : rect.bottom + gap,
+    bottom: openUp ? window.innerHeight - rect.top + gap : null,
     left,
     minWidth: rect.width,
     maxHeight,
@@ -143,7 +147,8 @@ onBeforeUnmount(() => {
         class="fixed z-[60] w-max max-w-[min(360px,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-[0_18px_45px_-15px_#2c211c66]"
         :class="props.menuClass"
         :style="{
-          top: `${position.top}px`,
+          top: position.bottom === null ? `${position.top}px` : 'auto',
+          bottom: position.bottom === null ? 'auto' : `${position.bottom}px`,
           left: `${position.left}px`,
           minWidth: `${position.minWidth}px`,
           maxHeight: `${position.maxHeight}px`,

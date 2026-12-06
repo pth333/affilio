@@ -151,6 +151,16 @@ export const updateSceneSchema = z.object({
 });
 export type UpdateSceneInput = z.infer<typeof updateSceneSchema>;
 
+/** Upload clip thật (mp4/webm/mov) cho một cảnh — đường "ghép video" không dùng ảnh. */
+export const uploadSceneVideoSchema = z.object({
+  versionId: idSchema,
+  dataUrl: z
+    .string()
+    .max(34_000_000, 'Clip tối đa 25 MB')
+    .regex(/^data:video\/(?:mp4|webm|quicktime);base64,[A-Za-z0-9+/=]+$/, 'Clip phải là data URL base64 (mp4, webm hoặc mov)'),
+});
+export type UploadSceneVideoInput = z.infer<typeof uploadSceneVideoSchema>;
+
 /** Upload ảnh thật cho một cảnh trong video đang chờ duyệt. */
 export const uploadSceneImageSchema = z.object({
   versionId: idSchema,

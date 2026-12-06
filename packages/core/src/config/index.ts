@@ -45,8 +45,8 @@ const envSchema = z.object({
   /** ffprobe (cùng bộ với FFmpeg) — dùng để đọc độ dài ảnh/audio. */
   FFPROBE_BIN: z.string().default('ffprobe'),
 
-  /** TTS: auto = thử Google rồi fallback im lặng; google; stub. */
-  TTS_PROVIDER: z.enum(['auto', 'google', 'stub']).default('auto'),
+  /** TTS: auto = Edge (nhiều giọng) → Google → im lặng; edge; google; stub. */
+  TTS_PROVIDER: z.enum(['auto', 'edge', 'google', 'stub']).default('auto'),
   TTS_LANGUAGE: z.string().default('vi'),
   /** Thư mục font .ttf/.otf cho chữ burn vào video (tương đối tính từ gốc repo). */
   FONT_DIR: z.string().default('./assets/fonts'),
@@ -68,6 +68,12 @@ const envSchema = z.object({
   GROQ_API_KEY: optionalString,
   GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  /**
+   * Trần token cho phần sinh nội dung. gpt-oss là model reasoning nên token bị tiêu cả cho suy luận;
+   * để thấp (vd. 800) thì JSON kịch bản bị cắt cụt giữa chừng → parse lỗi.
+   */
+  LLM_SCRIPT_MAX_TOKENS: z.coerce.number().int().min(256).max(32_000).default(3000),
+  LLM_REVISE_MAX_TOKENS: z.coerce.number().int().min(256).max(32_000).default(2000),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & {

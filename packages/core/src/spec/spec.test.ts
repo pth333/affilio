@@ -20,7 +20,34 @@ describe('validateSpec', () => {
     demo.visual = { type: 'ai_image', prompt: 'x', asset_id: null };
     const r = validateSpec(input);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.join('\n')).toContain('chỉ dùng ảnh sản phẩm thật');
+    if (!r.ok) expect(r.errors.join('\n')).toContain('chỉ dùng ảnh hoặc clip sản phẩm thật');
+  });
+
+  it('cho phép cảnh demo dùng clip thật và bắt buộc asset_id', () => {
+    const withClip = specInput();
+    const demo = withClip.scenes[1];
+    if (!demo) throw new Error('thiếu cảnh demo');
+    demo.visual = { type: 'video', asset_id: 'ast_clip' };
+    expect(validateSpec(withClip).ok).toBe(true);
+
+    const missing = specInput();
+    const missingDemo = missing.scenes[1];
+    if (!missingDemo) throw new Error('thiếu cảnh demo');
+    missingDemo.visual = { type: 'video', asset_id: null };
+    const invalid = validateSpec(missing);
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) expect(invalid.errors.join('\n')).toContain('cảnh clip phải có asset_id');
+  });
+
+  it('clip thật không tính là dùng AI nếu mọi cảnh đều là ảnh/clip thật', () => {
+    const input = specInput();
+    const [hook, demo] = input.scenes;
+    if (!hook || !demo) throw new Error('thiếu cảnh');
+    hook.visual = { type: 'image', asset_id: 'ast_1' };
+    demo.visual = { type: 'video', asset_id: 'ast_clip' };
+    const r = validateSpec(input);
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    expect(usesAi(r.value)).toBe(false);
   });
 
   it('chặn trùng scene id và clip AI sai vai trò', () => {

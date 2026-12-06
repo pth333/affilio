@@ -524,7 +524,7 @@ export function createProviders(config: {
   /** Ép tên field ảnh tham chiếu cho flux-2; bỏ trống = tự dò. */
   CF_IMAGE_REF_FIELD?: string;
   /** TTS: `auto` thử Google rồi fallback im lặng; `google`; `stub`. */
-  TTS_PROVIDER?: "auto" | "google" | "stub";
+  TTS_PROVIDER?: "auto" | "edge" | "google" | "stub";
   TTS_LANGUAGE?: string;
 }): ProviderSet {
   const apiToken = config.CF_API_TOKEN;

@@ -63,7 +63,15 @@ const retrying = computed(() => status.value === 'failed');
 const rendering = computed(() => status.value === 'approved' || status.value === 'rendering');
 const productName = computed(() => detail.value?.product.name ?? '');
 const versionNo = computed(() => detail.value?.version?.versionNo ?? null);
-const totalSeconds = computed(() => scenes.value.reduce((sum, scene) => sum + estimateSceneSeconds(scene), 0));
+/** Bản render đang phát (ưu tiên preview) để lấy đúng mốc thời gian cảnh. */
+const activeRender = computed(() => {
+  const renders = detail.value?.renders;
+  return renders?.preview?.url ? renders.preview : renders?.final?.url ? renders.final : null;
+});
+const sceneTimings = computed(() => activeRender.value?.sceneTimings ?? null);
+const totalSeconds = computed(() =>
+  buildSceneTimeline(scenes.value, sceneTimings.value).reduce((sum, item) => sum + item.seconds, 0),
+);
 
 /** Đồng bộ video đang chọn lên URL để mở lại/đọc link là thấy đúng video. */
 function syncQuery(id: string): void {
@@ -96,9 +104,16 @@ function selectScene(sceneId: string): void {
   previewSeekToken.value += 1;
 }
 
-async function uploadSceneImage(sceneId: string, file: File): Promise<void> {
+/** Video đang phát sang cảnh khác: chỉ đổi highlight, không seek ngược video. */
+function syncSceneFromPlayback(sceneId: string): void {
+  if (sceneId && sceneId !== activeSceneId.value) activeSceneId.value = sceneId;
+}
+
+/** Timeline nhận cả ảnh và clip: chọn đúng đường upload theo loại tệp. */
+async function uploadSceneMedia(sceneId: string, file: File): Promise<void> {
   selectScene(sceneId);
-  await store.uploadSceneImage(sceneId, file);
+  if (file.type.startsWith('video/')) await store.uploadSceneVideo(sceneId, file);
+  else await store.uploadSceneImage(sceneId, file);
 }
 
 function askDecision(decision: ReviewDecision): void {
@@ -304,20 +319,25 @@ watch(
         :product-name="productName"
         :scenes="scenes"
         :scene-images="detail.sceneImages ?? {}"
+        :scene-videos="detail.sceneVideos ?? {}"
         :output-size="previewSize"
         :active-scene-id="activeSceneId"
         :seek-token="previewSeekToken"
-        :video-url="detail.renders?.preview?.url ?? detail.renders?.final?.url ?? null"
+        :video-url="activeRender?.url ?? null"
+        :scene-timings="sceneTimings"
+        @scene-change="syncSceneFromPlayback"
       >
         <template #timeline>
           <SceneTimeline
             :scenes="scenes"
             :scene-images="detail.sceneImages ?? {}"
+            :scene-videos="detail.sceneVideos ?? {}"
             :active-scene-id="activeSceneId"
             :can-upload="canUploadSceneImage"
             :uploading-scene-id="uploadingSceneId"
+            :scene-timings="sceneTimings"
             @select="selectScene"
-            @upload="uploadSceneImage"
+            @upload="uploadSceneMedia"
           />
         </template>
       </ReviewVideoPreview>
@@ -343,6 +363,7 @@ watch(
           :can-review="canReview"
           :busy="busy"
           :scene-images="detail.sceneImages ?? {}"
+          :scene-videos="detail.sceneVideos ?? {}"
           :motion-defaults="detail.sceneMotionDefaults ?? {}"
           @preview="selectScene"
         />

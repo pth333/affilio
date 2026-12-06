@@ -12,12 +12,14 @@ const props = defineProps<{
   busy: boolean;
   /** sceneId → URL media để hiện ảnh của cảnh. */
   sceneImages?: Record<string, string>;
+  /** sceneId → URL clip nguồn của cảnh `video` (để phát thay ảnh). */
+  sceneVideos?: Record<string, string>;
   /** sceneId → hiệu ứng mặc định của template đã chọn cho video. */
   motionDefaults?: Record<string, string>;
 }>();
 
 const store = useReviewStore();
-const { savingSceneId, revisingSceneId, regeneratingSceneId } = storeToRefs(store);
+const { savingSceneId, revisingSceneId, regeneratingSceneId, uploadingSceneId } = storeToRefs(store);
 
 /** Giá trị đặc biệt của select: giữ hiệu ứng theo template thay vì chọn hiệu ứng riêng. */
 const TEMPLATE_MOTION = 'template';
@@ -36,6 +38,27 @@ const emit = defineEmits<{ preview: [sceneId: string] }>();
 /** Ảnh của cảnh (ảnh sản phẩm thật hoặc ảnh AI đã sinh), null nếu chưa có. */
 function sceneImage(scene: Scene): string | null {
   return props.sceneImages?.[scene.id] ?? null;
+}
+
+/** Clip nguồn của cảnh `video` (người dùng tải lên / clip AI đã có asset). */
+function sceneVideo(scene: Scene): string | null {
+  return props.sceneVideos?.[scene.id] ?? null;
+}
+
+/** Tải clip thật cho một cảnh; cảnh chuyển sang nguồn `video` và giữ nguyên tiếng của clip. */
+const uploadingVideoId = ref<string | null>(null);
+
+async function pickVideo(scene: Scene, event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || uploadingVideoId.value) return;
+  uploadingVideoId.value = scene.id;
+  try {
+    if (await store.uploadSceneVideo(scene.id, file)) emit('preview', scene.id);
+  } finally {
+    uploadingVideoId.value = null;
+  }
 }
 
 /** Hiệu ứng mặc định của template cho cảnh này (không có template/khai báo = không hiệu ứng). */
@@ -144,8 +167,18 @@ function canRegenerateImage(scene: Scene): boolean {
       </div>
 
       <div class="flex gap-3">
+        <video
+          v-if="sceneVideo(item.scene)"
+          :src="sceneVideo(item.scene) ?? ''"
+          :aria-label="`Clip cảnh ${item.index + 1}`"
+          class="size-16 shrink-0 rounded-lg border border-line object-cover"
+          muted
+          loop
+          playsinline
+          preload="metadata"
+        />
         <img
-          v-if="sceneImage(item.scene)"
+          v-else-if="sceneImage(item.scene)"
           :src="sceneImage(item.scene) ?? ''"
           :alt="`Ảnh cảnh ${item.index + 1}`"
           class="size-16 shrink-0 rounded-lg border border-line object-cover"
@@ -195,6 +228,25 @@ function canRegenerateImage(scene: Scene): boolean {
         </label>
 
         <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <label
+            class="btn btn-sm px-2 text-[0.8rem]"
+            :class="{ 'pointer-events-none opacity-60': !canReview || busy }"
+            title="Tải clip mp4/webm cho cảnh này — clip giữ nguyên tiếng của nó, không sinh TTS đè"
+          >
+            <AppIcon
+              :name="uploadingSceneId === item.scene.id ? 'rotate-ccw' : 'film'"
+              :size="15"
+              :class="uploadingSceneId === item.scene.id ? 'animate-spin' : ''"
+            />
+            {{ item.scene.visual.type === 'video' ? 'Đổi clip' : 'Tải clip' }}
+            <input
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              class="hidden"
+              :disabled="!canReview || busy"
+              @change="pickVideo(item.scene, $event)"
+            />
+          </label>
           <button
             class="btn btn-sm btn-primary px-2 text-[0.8rem]"
             :disabled="!canReview || busy || !isDirty(item.scene)"

@@ -98,12 +98,20 @@ export type AssetKind = (typeof ASSET_KINDS)[number];
 export const ASSET_SOURCES = ['shop', 'self', 'ai', 'library'] as const;
 export type AssetSource = (typeof ASSET_SOURCES)[number];
 
+export interface SceneTiming {
+  sceneId: string;
+  start: number;
+  duration: number;
+}
+
 export interface AssetMeta {
   w?: number;
   h?: number;
   duration?: number;
   mascotId?: string;
   action?: string;
+  /** Mốc thời gian thực tế của từng cảnh trong video render (để timeline khớp preview). */
+  sceneTimings?: SceneTiming[];
 }
 
 export const asset = pgTable(

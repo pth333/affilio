@@ -12,6 +12,7 @@ import {
   buildDraftSpec,
   buildDraftSystemPrompt,
   buildImageSceneArgs,
+  buildVideoSceneArgs,
   buildMusicMixArgs,
   buildTextBurnArgs,
   buildTextFilters,
@@ -37,6 +38,7 @@ import {
   markScriptFailed,
   markVideoFailed,
   newId,
+  probeMediaInfo,
   product,
   productImageIds,
   RENDER_PRESET_VERSION,
@@ -218,27 +220,48 @@ export function createActivities(deps: WorkerDeps) {
     try {
       const clips: string[] = [];
       let total = 0;
+      const sceneTimings: { sceneId: string; start: number; duration: number }[] = [];
 
       for (const [index, scene] of spec.scenes.entries()) {
         const audio = audios.find((item) => item.sceneId === scene.id);
-        // Cảnh dài bằng giọng đọc thật (nếu có) để khớp tiếng và hình.
-        const durationSec = Math.max(estimateSceneDuration(scene), audio ? audio.durationSec + 0.15 : 0);
         const output = join(dir, `scene-${index + 1}.mp4`);
         const image = images.find((item) => item.sceneId === scene.id);
+        // `video` = clip tải lên; `ai_clip` đã có asset = clip do AI reference-to-video sinh ra.
+        const isVideoScene = (scene.visual.type === 'video' || scene.visual.type === 'ai_clip') && Boolean(image?.path);
+
+        // Cảnh clip: độ dài theo clip thật (hoặc `scene.duration` nếu ngắn hơn) và giữ tiếng của clip.
+        const mediaInfo = isVideoScene && image?.path
+          ? await probeMediaInfo(image.path, { bin: ffprobeBin, ...(params.signal ? { signal: params.signal } : {}) })
+          : null;
+        // Cảnh ảnh: dài bằng giọng đọc thật (nếu có) để khớp tiếng và hình.
+        const durationSec = mediaInfo
+          ? Math.max(0.5, Math.min(mediaInfo.durationSec, scene.duration ?? mediaInfo.durationSec))
+          : Math.max(estimateSceneDuration(scene), audio ? audio.durationSec + 0.15 : 0);
+        sceneTimings.push({ sceneId: scene.id, start: total, duration: durationSec });
+
         // Ảnh lệch tỉ lệ khung (vd. AI trả ảnh vuông) sẽ được blur-pad thay vì cắt mất nội dung.
-        const sourceSize = image?.path ? await probeImageSize(image.path) : null;
-        const args = image?.path
-          ? buildImageSceneArgs({
-              image: image.path,
-              output,
-              durationSec,
-              motion: scene.visual.motion,
-              preset,
-              ...(sourceSize ? { sourceSize } : {}),
-              ...(audio ? { audio: audio.path } : {}),
-            })
-          : // ai_clip chưa có provider sinh clip → dùng nền màu để video vẫn ra được.
-            buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset, ...(audio ? { audio: audio.path } : {}) });
+        const sourceSize = isVideoScene ? null : image?.path ? await probeImageSize(image.path) : null;
+        const args =
+          isVideoScene && image?.path
+            ? buildVideoSceneArgs({
+                clip: image.path,
+                output,
+                durationSec,
+                preset,
+                hasAudio: mediaInfo?.hasAudio ?? false,
+              })
+            : image?.path
+              ? buildImageSceneArgs({
+                  image: image.path,
+                  output,
+                  durationSec,
+                  motion: scene.visual.motion,
+                  preset,
+                  ...(sourceSize ? { sourceSize } : {}),
+                  ...(audio ? { audio: audio.path } : {}),
+                })
+              : // Chưa có ảnh/clip → dùng nền màu để video vẫn ra được.
+                buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset, ...(audio ? { audio: audio.path } : {}) });
 
         await runFfmpeg(args, { bin: ffmpegBin, signal: params.signal });
         clips.push(output);
@@ -287,6 +310,12 @@ export function createActivities(deps: WorkerDeps) {
         .select()
         .from(asset)
         .where(and(eq(asset.workspaceId, workspaceId), eq(asset.sha256, stored.sha256)));
+      const renderMeta = {
+        w: preset.width,
+        h: preset.height,
+        duration: Math.round(total * 100) / 100,
+        sceneTimings,
+      };
       const created =
         existing ??
         (
@@ -301,11 +330,15 @@ export function createActivities(deps: WorkerDeps) {
               mime: 'video/mp4',
               productId: spec.product_id,
               source: 'self',
-              meta: { w: preset.width, h: preset.height, duration: Math.round(total * 100) / 100 },
+              meta: renderMeta,
             })
             .returning()
         )[0];
       if (!created) throw new Error('không lưu được asset của video render');
+      // Bản render cũ được dùng lại theo sha cũng cần bổ sung sceneTimings cho UI.
+      if (existing && !existing.meta?.sceneTimings?.length) {
+        await db.update(asset).set({ meta: { ...existing.meta, ...renderMeta } }).where(eq(asset.id, existing.id));
+      }
 
       await saveRenderResult({ versionId, kind: preset.name, assetId: created.id, specHash });
       return { assetId: created.id, storageKey: stored.key, durationSec: total };
@@ -329,7 +362,12 @@ export function createActivities(deps: WorkerDeps) {
   }): Promise<{ kind: 'deferred'; retryAt: string } | { kind: 'spec'; spec: VideoSpec }> {
     const ctx = Context.current();
     const { content } = input;
-    const request = { system: buildDraftSystemPrompt(content), prompt: buildDraftPrompt(input.product), maxTokens: 800 };
+    const request = {
+      system: buildDraftSystemPrompt(content),
+      prompt: buildDraftPrompt(input.product),
+      // Kịch bản 5 cảnh + phần suy luận của gpt-oss: 800 token là bị cắt giữa JSON.
+      maxTokens: deps.config.LLM_SCRIPT_MAX_TOKENS,
+    };
     const llm = providers.llm;
     const outcome = await callProvider(
       db,
@@ -361,7 +399,11 @@ export function createActivities(deps: WorkerDeps) {
       templateContent: content,
       ...(input.template ? { template: input.template } : {}),
     });
-    if (!built.ok) throw new Error(`kịch bản LLM không hợp lệ: ${built.errors.join('; ')}`);
+    if (!built.ok) {
+      // Ghi đuôi câu trả lời để biết bị cắt cụt hay sai định dạng khi debug.
+      activityLog().warn({ tail: outcome.value.slice(-400), errors: built.errors }, 'kịch bản LLM không hợp lệ');
+      throw new Error(`kịch bản LLM không hợp lệ: ${built.errors.join('; ')}`);
+    }
     return { kind: 'spec', spec: built.value };
   }
 
@@ -551,7 +593,7 @@ export function createActivities(deps: WorkerDeps) {
           instruction,
         }),
         // gpt-oss là model reasoning: để 300 token là hết chỗ cho phần suy luận, content rỗng.
-        maxTokens: 900,
+        maxTokens: deps.config.LLM_REVISE_MAX_TOKENS,
         // Cao hơn chút để phương án mới thật sự khác bản cũ.
         temperature: 0.8,
       };

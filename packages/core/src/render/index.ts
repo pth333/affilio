@@ -7,7 +7,7 @@ import { sha256, stableStringify } from '#src/spec/hash.ts';
 import type { Motion, OutputSize, Scene, TextFont, TextLayer, VideoSpec } from '#src/spec/schema.ts';
 
 /** Đổi preset render (độ phân giải, codec, filter…) thì tăng số này để cache cảnh cũ không bị dùng nhầm. */
-export const RENDER_PRESET_VERSION = 1;
+export const RENDER_PRESET_VERSION = 2;
 
 export interface RenderPreset {
   name: 'preview' | 'final';
@@ -145,13 +145,29 @@ function motionExpression(motion: Motion, frames: number): string {
   }
 }
 
+/**
+ * Hệ số phóng ảnh trước khi `zoompan`. `zoompan` cắt khung theo pixel nguyên nên canvas càng lớn thì
+ * bước zoom/pan càng mịn; đo thực tế (độ lệch chuẩn của sai phân frame, càng thấp càng mượt):
+ *   preview 2× (cũ) 0.447 → 4× 0.240  |  final 2× (cũ) 0.255 → 3× 0.180
+ * Preview rẻ nên dùng 4×; final 4× tốn RAM gấp đôi mà gần như không mượt hơn 3× nên dừng ở 3×.
+ */
+export const CANVAS_SCALE: Record<RenderPreset['name'], number> = { preview: 4, final: 3 };
+
 /** Filter cover (ảnh gần đúng tỉ lệ khung): phủ kín khung rồi cắt phần thừa rất nhỏ. */
-export function motionFilter(motion: Motion, frames: number, width: number, height: number, fps: number): string {
+export function motionFilter(
+  motion: Motion,
+  frames: number,
+  width: number,
+  height: number,
+  fps: number,
+  canvasScale = 2,
+): string {
   const expr = motionExpression(motion, frames);
-  // Phóng ảnh gấp 2 trước khi zoompan để chuyển động mượt, không giật pixel.
+  const canvasWidth = width * canvasScale;
+  const canvasHeight = height * canvasScale;
   return [
-    `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase`,
-    `crop=${width * 2}:${height * 2}`,
+    `scale=${canvasWidth}:${canvasHeight}:force_original_aspect_ratio=increase`,
+    `crop=${canvasWidth}:${canvasHeight}`,
     `zoompan=${expr}:d=${frames}:s=${width}x${height}:fps=${fps}`,
     'format=yuv420p',
   ].join(',');
@@ -160,15 +176,23 @@ export function motionFilter(motion: Motion, frames: number, width: number, heig
 /**
  * Filter cho ảnh lệch tỉ lệ với khung xuất (vd. ảnh AI vuông 1024×1024 render 16:9): nền là chính
  * ảnh đó phóng to + làm mờ, ảnh gốc đặt giữa (blur-pad) để **không cắt mất nội dung**, rồi mới zoompan.
+ * Blur chạy ở kích thước đích rồi mới phóng lên canvas cho rẻ (blur trên canvas 4× rất tốn CPU).
  * Trả chuỗi filter_complex, cần map thêm nhãn `[v]`.
  */
-export function padMotionFilter(motion: Motion, frames: number, width: number, height: number, fps: number): string {
-  const canvasWidth = width * 2;
-  const canvasHeight = height * 2;
+export function padMotionFilter(
+  motion: Motion,
+  frames: number,
+  width: number,
+  height: number,
+  fps: number,
+  canvasScale = 2,
+): string {
+  const canvasWidth = width * canvasScale;
+  const canvasHeight = height * canvasScale;
   const expr = motionExpression(motion, frames);
   return [
     `[0:v]split=2[bgsrc][fgsrc]`,
-    `[bgsrc]scale=${canvasWidth}:${canvasHeight}:force_original_aspect_ratio=increase,crop=${canvasWidth}:${canvasHeight},gblur=sigma=25[bg]`,
+    `[bgsrc]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},gblur=sigma=20,scale=${canvasWidth}:${canvasHeight}[bg]`,
     `[fgsrc]scale=${canvasWidth}:${canvasHeight}:force_original_aspect_ratio=decrease[fg]`,
     `[bg][fg]overlay=(W-w)/2:(H-h)/2,zoompan=${expr}:d=${frames}:s=${width}x${height}:fps=${fps},format=yuv420p[v]`,
   ].join(';');
@@ -188,15 +212,17 @@ export interface ImageSceneArgs {
 /** Cảnh ảnh tĩnh + chuyển động (+ giọng đọc nếu có). */
 export function buildImageSceneArgs({ image, audio, output, durationSec, motion, preset, sourceSize }: ImageSceneArgs): string[] {
   const frames = Math.max(1, Math.round(durationSec * preset.fps));
-  const args = ['-y', '-loop', '1', '-i', image];
+  // Ảnh tĩnh: khai báo đúng framerate để số frame vào khớp preset (tránh lệch nhịp 25 vs 30fps).
+  const args = ['-y', '-loop', '1', '-framerate', String(preset.fps), '-i', image];
   if (audio) args.push('-i', audio);
+  const canvasScale = CANVAS_SCALE[preset.name];
   // Ảnh lệch tỉ lệ >2% thì blur-pad để không cắt nội dung; cùng tỉ lệ thì cover cho kín khung.
   if (sourceSize && shouldPadImage(sourceSize, preset)) {
-    args.push('-filter_complex', padMotionFilter(motion, frames, preset.width, preset.height, preset.fps));
+    args.push('-filter_complex', padMotionFilter(motion, frames, preset.width, preset.height, preset.fps, canvasScale));
     args.push('-map', '[v]');
     if (audio) args.push('-map', '1:a');
   } else {
-    args.push('-vf', motionFilter(motion, frames, preset.width, preset.height, preset.fps));
+    args.push('-vf', motionFilter(motion, frames, preset.width, preset.height, preset.fps, canvasScale));
   }
   args.push('-t', durationSec.toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));
@@ -468,6 +494,85 @@ export async function resolveMusicTracks(
 /** ffprobe đi kèm ffmpeg: suy ra từ FFMPEG_BIN khi người dùng không đặt FFPROBE_BIN riêng. */
 export function deriveFfprobeBin(ffmpegBin: string): string {
   return /ffmpeg(\.exe)?$/i.test(ffmpegBin) ? ffmpegBin.replace(/ffmpeg(\.exe)?$/i, (m) => m.replace(/ffmpeg/i, 'ffprobe')) : 'ffprobe';
+}
+
+/** Thông tin cần cho việc ghép clip: độ dài thật và có sẵn track tiếng hay không. */
+export interface MediaInfo {
+  durationSec: number;
+  hasAudio: boolean;
+}
+
+/**
+ * Đọc độ dài + có audio bằng ffprobe (một lần gọi). Cảnh clip dùng độ dài thật của clip và
+ * giữ nguyên tiếng của clip (video AI reference-to-video đã có sẵn giọng đọc).
+ */
+export function probeMediaInfo(
+  path: string,
+  { bin = 'ffprobe', signal }: { bin?: string; signal?: AbortSignal } = {},
+): Promise<MediaInfo> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', path], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      ...(signal ? { signal } : {}),
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-2000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      try {
+        const parsed = JSON.parse(stdout) as {
+          format?: { duration?: string };
+          streams?: { codec_type?: string }[];
+        };
+        const durationSec = Number.parseFloat(parsed.format?.duration ?? '');
+        if (code !== 0 || !Number.isFinite(durationSec)) {
+          throw new Error(`ffprobe không đọc được media ${path}: ${stderr.trim()}`);
+        }
+        resolve({
+          durationSec,
+          hasAudio: (parsed.streams ?? []).some((stream) => stream.codec_type === 'audio'),
+        });
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  });
+}
+
+export interface VideoSceneArgs {
+  /** Tệp clip nguồn (mp4/webm). */
+  clip: string;
+  output: string;
+  durationSec: number;
+  preset: RenderPreset;
+  /** Clip có tiếng riêng không; không có thì chèn track im lặng để mọi clip cùng cấu trúc stream. */
+  hasAudio: boolean;
+}
+
+/**
+ * Cảnh dựng từ clip: chuẩn hoá khung/fps/codec giống các cảnh khác rồi cắt đúng `durationSec`.
+ * Giữ nguyên tiếng của clip (không sinh TTS đè) — đây là đường "ghép video" chính.
+ * Mọi clip xuất ra đều có 1 video + 1 audio AAC cùng thông số để concat `-c copy` không lỗi.
+ */
+export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudio }: VideoSceneArgs): string[] {
+  const args = ['-y', '-i', clip];
+  if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+  args.push(
+    '-vf',
+    `scale=${preset.width}:${preset.height}:force_original_aspect_ratio=increase,crop=${preset.width}:${preset.height},fps=${preset.fps},format=yuv420p`,
+  );
+  args.push('-t', Math.max(0.2, durationSec).toFixed(3));
+  args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));
+  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2');
+  args.push('-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0');
+  args.push('-shortest', '-movflags', '+faststart', output);
+  return args;
 }
 
 /** Đọc độ dài (giây) của một tệp media bằng ffprobe. */export function probeDuration(path: string, { bin = 'ffprobe', signal }: { bin?: string; signal?: AbortSignal } = {}): Promise<number> {

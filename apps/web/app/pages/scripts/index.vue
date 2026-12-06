@@ -49,8 +49,8 @@ const templateNames = computed(() => new Map(templates.value.map((item) => [item
 function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[]): void {
   const before = new Map(previous.map((item) => [item.id, item.status]));
   const ready = next.filter((item) => item.status === 'ready' && before.get(item.id) === 'writing');
-  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — mở “Sửa kịch bản” để xem lại.`);
-  else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong.`);
+  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — mở “Sửa kịch bản” để xem lại, rồi sang màn Video để tạo video.`);
+  else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong — sang màn Video để tạo video.`);
 }
 
 async function loadScripts(reset = true, silent = false): Promise<void> {

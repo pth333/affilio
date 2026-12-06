@@ -62,6 +62,18 @@ describe('buildDraftSpec', () => {
     expect(() => extractJson('không có json')).toThrow();
   });
 
+  it('JSON bị cắt cụt ở cuối (hết token) vẫn đọc được nếu đứt ngoài chuỗi', () => {
+    const json = '{"scenes":[{"role":"hook","narration":"câu mở"}]}';
+    // mất `]}` ở cuối: vẫn còn `}` bên trong nên phải vá ngoặc, không được cắt ở `}` cuối.
+    expect(extractJson(json.slice(0, -2))).toEqual({ scenes: [{ role: 'hook', narration: 'câu mở' }] });
+    // đuôi phẩy treo trước khi đóng ngoặc
+    expect(extractJson('{"scenes":[{"role":"hook"}],')).toEqual({ scenes: [{ role: 'hook' }] });
+  });
+
+  it('JSON bị cắt giữa chuỗi thì báo lỗi rõ ràng, không lưu chữ cụt', () => {
+    expect(() => extractJson('{"scenes":[{"role":"hook","narration":"câu mở bị cắt')).toThrow(/JSON/);
+  });
+
   it('hiệu ứng mỗi cảnh lấy từ template, không tự gán vòng lặp', () => {
     const templateContent: TemplateContent = {
       scenes: [

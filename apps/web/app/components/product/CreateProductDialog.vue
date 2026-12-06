@@ -212,74 +212,76 @@ async function createProduct(): Promise<void> {
         </label>
       </div>
 
-      <!-- Ảnh sản phẩm -->
-      <div>
-        <p class="form-label">Ảnh sản phẩm</p>
-        <div
-          class="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed p-3.5 transition-colors"
-          :class="draggingImage ? 'border-primary bg-primary-soft/60' : 'border-line bg-surface-2'"
-          @dragover.prevent="draggingImage = true"
-          @dragleave.prevent="draggingImage = false"
-          @drop.prevent="handleImageDrop"
-        >
-          <label class="grid size-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-line bg-surface">
-            <img v-if="form.imageUrl" :src="form.imageUrl" alt="Ảnh sản phẩm" class="size-full object-cover" />
-            <span v-else class="grid place-items-center gap-1 text-muted">
-              <AppIcon name="image" :size="24" />
-              <span class="text-[0.75rem]">Chọn ảnh</span>
-            </span>
-            <input ref="imageInput" type="file" accept="image/*" class="sr-only" @change="handleImageChange" />
-          </label>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <!-- Ảnh sản phẩm -->
+        <div>
+          <p class="form-label">Ảnh sản phẩm</p>
+          <div
+            class="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed p-3.5 transition-colors"
+            :class="draggingImage ? 'border-primary bg-primary-soft/60' : 'border-line bg-surface-2'"
+            @dragover.prevent="draggingImage = true"
+            @dragleave.prevent="draggingImage = false"
+            @drop.prevent="handleImageDrop"
+          >
+            <label class="grid size-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-line bg-surface">
+              <img v-if="form.imageUrl" :src="form.imageUrl" alt="Ảnh sản phẩm" class="size-full object-cover" />
+              <span v-else class="grid place-items-center gap-1 text-muted">
+                <AppIcon name="image" :size="24" />
+                <span class="text-[0.75rem]">Chọn ảnh</span>
+              </span>
+              <input ref="imageInput" type="file" accept="image/*" class="sr-only" @change="handleImageChange" />
+            </label>
 
-          <div class="min-w-0 flex-1 text-[0.85rem]">
-            <p class="font-medium">Kéo thả ảnh vào đây hoặc bấm vào khung để chọn</p>
-            <p class="mt-1 text-muted">JPG, PNG, WebP · tối đa 5 MB</p>
-            <button
-              v-if="form.imageUrl"
-              type="button"
-              class="mt-2 inline-flex items-center gap-1 font-medium text-bad hover:underline"
-              @click="clearImage"
-            >
-              <AppIcon name="trash-2" :size="14" /> Xoá ảnh
-            </button>
+            <div class="min-w-0 flex-1 text-[0.85rem]">
+              <p class="font-medium">Kéo thả ảnh hoặc bấm để chọn</p>
+              <p class="mt-1 text-muted">JPG, PNG, WebP · tối đa 5 MB</p>
+              <button
+                v-if="form.imageUrl"
+                type="button"
+                class="mt-2 inline-flex items-center gap-1 font-medium text-bad hover:underline"
+                @click="clearImage"
+              >
+                <AppIcon name="trash-2" :size="14" /> Xoá ảnh
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Clip từ điện thoại -->
-      <div>
-        <p class="form-label">Clip từ điện thoại</p>
-        <div
-          class="dropzone cursor-pointer"
-          :class="draggingClip ? 'dropzone-active' : ''"
-          @click="clipInput?.click()"
-          @dragover.prevent="draggingClip = true"
-          @dragleave.prevent="draggingClip = false"
-          @drop.prevent="handleClipDrop"
-        >
-          <span class="mx-auto mb-2 grid size-11 place-items-center rounded-xl bg-primary-soft text-primary">
-            <AppIcon name="smartphone" :size="22" />
-          </span>
-          <p class="font-medium">Kéo thả clip điện thoại vào đây</p>
-          <p class="mt-1 text-[0.85rem] text-muted">hoặc bấm để chọn nhiều clip · MP4, MOV, WebM</p>
-          <input ref="clipInput" type="file" accept="video/*" multiple class="sr-only" @click.stop @change="handleClipChange" />
+        <!-- Clip từ điện thoại -->
+        <div>
+          <p class="form-label">Clip từ điện thoại</p>
+          <div
+            class="dropzone cursor-pointer"
+            :class="draggingClip ? 'dropzone-active' : ''"
+            @click="clipInput?.click()"
+            @dragover.prevent="draggingClip = true"
+            @dragleave.prevent="draggingClip = false"
+            @drop.prevent="handleClipDrop"
+          >
+            <span class="mx-auto mb-2 grid size-11 place-items-center rounded-xl bg-primary-soft text-primary">
+              <AppIcon name="smartphone" :size="22" />
+            </span>
+            <p class="font-medium">Kéo thả clip điện thoại vào đây</p>
+            <p class="mt-1 text-[0.85rem] text-muted">hoặc bấm để chọn nhiều clip · MP4, MOV, WebM</p>
+            <input ref="clipInput" type="file" accept="video/*" multiple class="sr-only" @click.stop @change="handleClipChange" />
+          </div>
+
+          <ul v-if="clips.length > 0" class="mt-2 space-y-2">
+            <li v-for="clip in clips" :key="clip.key" class="flex items-center gap-2.5 rounded-lg border border-line px-3 py-2">
+              <AppIcon name="film" :size="16" class="text-muted" />
+              <span class="min-w-0 flex-1 truncate text-[0.88rem]">{{ clip.file.name }}</span>
+              <span class="shrink-0 text-[0.8rem] text-muted tabular-nums">{{ formatFileSize(clip.file.size) }}</span>
+              <button
+                type="button"
+                class="icon-btn size-7 text-muted hover:text-bad"
+                :aria-label="`Xoá ${clip.file.name}`"
+                @click="removeClip(clip.key)"
+              >
+                <AppIcon name="x" :size="15" />
+              </button>
+            </li>
+          </ul>
         </div>
-
-        <ul v-if="clips.length > 0" class="mt-2 space-y-2">
-          <li v-for="clip in clips" :key="clip.key" class="flex items-center gap-2.5 rounded-lg border border-line px-3 py-2">
-            <AppIcon name="film" :size="16" class="text-muted" />
-            <span class="min-w-0 flex-1 truncate text-[0.88rem]">{{ clip.file.name }}</span>
-            <span class="shrink-0 text-[0.8rem] text-muted tabular-nums">{{ formatFileSize(clip.file.size) }}</span>
-            <button
-              type="button"
-              class="icon-btn size-7 text-muted hover:text-bad"
-              :aria-label="`Xoá ${clip.file.name}`"
-              @click="removeClip(clip.key)"
-            >
-              <AppIcon name="x" :size="15" />
-            </button>
-          </li>
-        </ul>
       </div>
     </div>
 
@@ -293,9 +295,10 @@ async function createProduct(): Promise<void> {
           }}
         </p>
         <div class="flex gap-2">
-          <button type="button" class="btn" :disabled="saving" @click="emit('close')">Huỷ</button>
-          <button type="button" class="btn btn-primary" :disabled="!canSubmit" @click="createProduct">
-            <AppIcon name="plus" :size="16" /> {{ saving ? 'Đang tạo…' : 'Tạo sản phẩm' }}
+          <button type="button" class="btn" :disabled="saving" @click="emit('close')">Hủy</button>
+          <button type="button" class="btn btn-primary" :disabled="saving" @click="createProduct">
+            <AppIcon :name="saving ? 'rotate-ccw' : 'plus'" :size="16" :class="saving ? 'animate-spin' : ''" />
+            {{ saving ? 'Đang tạo…' : 'Tạo sản phẩm' }}
           </button>
         </div>
       </div>

@@ -67,7 +67,7 @@ export type TextLayer = z.infer<typeof textLayerSchema>;
 export type AudioLayer = z.infer<typeof audioLayerSchema>;
 export type VideoEdit = z.infer<typeof editSchema>;
 
-export const VISUAL_TYPES = ['image', 'ai_image', 'ai_clip'] as const;
+export const VISUAL_TYPES = ['image', 'ai_image', 'ai_clip', 'video'] as const;
 export const SCENE_LOCKS = ['user', 'user_edit'] as const;
 export const MASCOT_ACTIONS = ['enter', 'wave', 'point', 'surprised', 'think', 'happy', 'shake_head', 'idle'] as const;
 export const MASCOT_POSITIONS = ['right_mid', 'left_mid'] as const;
@@ -133,15 +133,23 @@ export const videoSpecSchema = z
       if (seen.has(scene.id)) ctx.addIssue({ code: 'custom', path: [...path, 'id'], message: `trùng scene id ${scene.id}` });
       seen.add(scene.id);
 
-      if (scene.visual.type === 'image' && !scene.visual.asset_id) {
-        ctx.addIssue({ code: 'custom', path: [...path, 'visual', 'asset_id'], message: 'cảnh ảnh sản phẩm phải có asset_id' });
+      if ((scene.visual.type === 'image' || scene.visual.type === 'video') && !scene.visual.asset_id) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'visual', 'asset_id'],
+          message: scene.visual.type === 'video' ? 'cảnh clip phải có asset_id' : 'cảnh ảnh sản phẩm phải có asset_id',
+        });
       }
-      if (scene.visual.type !== 'image' && !scene.visual.prompt) {
+      if ((scene.visual.type === 'ai_image' || scene.visual.type === 'ai_clip') && !scene.visual.prompt) {
         ctx.addIssue({ code: 'custom', path: [...path, 'visual', 'prompt'], message: 'ảnh/clip AI phải có prompt' });
       }
       if (REAL_ONLY_ROLES.includes(scene.role)) {
-        if (scene.visual.type !== 'image') {
-          ctx.addIssue({ code: 'custom', path: [...path, 'visual', 'type'], message: `cảnh ${scene.role} chỉ dùng ảnh sản phẩm thật` });
+        if (scene.visual.type !== 'image' && scene.visual.type !== 'video') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...path, 'visual', 'type'],
+            message: `cảnh ${scene.role} chỉ dùng ảnh hoặc clip sản phẩm thật`,
+          });
         }
         if (scene.mascot) {
           ctx.addIssue({ code: 'custom', path: [...path, 'mascot'], message: `cảnh ${scene.role} không dùng mascot` });
@@ -173,7 +181,7 @@ export function validateSpec(input: unknown): ValidationResult<VideoSpec> {
 
 /** Tính ra, không lưu: có cảnh ai_image hoặc ai_clip. */
 export function usesAi(spec: VideoSpec): boolean {
-  return spec.scenes.some((s) => s.visual.type !== 'image');
+  return spec.scenes.some((s) => s.visual.type === 'ai_image' || s.visual.type === 'ai_clip');
 }
 
 /** Ước tính thời lượng khi chưa có TTS (~15 ký tự/giây cho tiếng Việt). */

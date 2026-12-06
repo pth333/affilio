@@ -84,6 +84,18 @@ export const videoApi = {
       body,
       config,
     ),
+  /** Upload clip thật (mp4/webm/mov) cho một cảnh; trả URL media + độ dài clip. */
+  uploadSceneVideo: (
+    id: string,
+    sceneId: string,
+    body: { versionId: string; dataUrl: string },
+    config?: AxiosRequestConfig,
+  ) =>
+    http.post<{ assetId: string; url: string; versionId: string; versionNo: number; durationSec: number }>(
+      `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/video`,
+      body,
+      config,
+    ),
   /** Đổi prompt ảnh AI của một cảnh và sinh ảnh mới (lời thoại giữ nguyên). */
   generateSceneImage: (
     id: string,

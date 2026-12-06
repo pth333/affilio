@@ -1,5 +1,5 @@
 import { and, desc, eq } from '@affilio/core';
-import { asset, render, videoVersion, type Executor } from '@affilio/core';
+import { asset, render, videoVersion, type AssetMeta, type Executor } from '@affilio/core';
 
 /**
  * Tầng repository của kết quả render: chỉ truy vấn DB.
@@ -12,6 +12,7 @@ export interface VideoRenderRow {
   assetId: string | null;
   storageKey: string | null;
   finishedAt: Date | null;
+  meta: AssetMeta | null;
 }
 
 /** Render của MỘT version (preview/final, mới nhất mỗi loại) để UI phát lại. */
@@ -26,6 +27,7 @@ export async function listVersionRenders(
       assetId: render.assetId,
       storageKey: asset.storageKey,
       finishedAt: render.finishedAt,
+      meta: asset.meta,
     })
     .from(render)
     .innerJoin(videoVersion, eq(videoVersion.id, render.videoVersionId))
