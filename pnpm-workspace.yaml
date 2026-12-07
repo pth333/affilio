@@ -4,7 +4,7 @@ packages:
 allowBuilds:
   '@swc/core': false
   esbuild: true
-  msedge-tts: set this to true or false
+  msedge-tts: false
   protobufjs: true
   vue-demi: true
 # @nuxt/icon 2.6.3 kéo @nuxt/devtools-kit 4.2.0 (cảnh báo "addCustomTab is deprecated").
