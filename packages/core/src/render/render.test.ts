@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
 import { aiImageSize } from '#src/render/images.ts';
-import { buildImageSceneArgs, buildVideoSceneArgs, clipSceneDuration, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+import { buildColorSceneArgs, buildImageSceneArgs, buildVideoSceneArgs, clipSceneDuration, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
 
 describe('renderPreset theo tỉ lệ xuất', () => {
   it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {
@@ -139,6 +139,34 @@ describe('cảnh dựng từ clip (ghép video)', () => {
   });
 });
 
+describe('audio mọi cảnh phải giống nhau để concat -c copy không hỏng tiếng', () => {
+  const preset = renderPreset('preview', '9:16');
+  const base = { image: 'a.jpg', output: 'o.mp4', durationSec: 3, motion: 'static' as const, preset };
+
+  it('cảnh ảnh không có TTS vẫn có track im lặng 48k stereo', () => {
+    const args = buildImageSceneArgs({ ...base });
+    expect(args.join(' ')).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
+    expect(args.join(' ')).toContain('-map 1:a:0');
+    expect(args.join(' ')).toContain('-ar 48000');
+    expect(args.join(' ')).toContain('-ac 2');
+    expect(args).not.toContain('-an');
+  });
+
+  it('cảnh ảnh có TTS được resample 48k và đệm apad', () => {
+    const args = buildImageSceneArgs({ ...base, audio: 'tts.mp3' });
+    expect(args.join(' ')).toContain('-af apad');
+    expect(args.join(' ')).toContain('-ar 48000');
+    expect(args.join(' ')).toContain('-map 1:a:0');
+  });
+
+  it('cảnh màu dự phòng cũng có audio 48k để concat đồng nhất', () => {
+    const args = buildColorSceneArgs({ color: '#000', output: 'o.mp4', durationSec: 2, preset });
+    expect(args.join(' ')).toContain('anullsrc');
+    expect(args.join(' ')).toContain('-map 1:a:0');
+    expect(args.join(' ')).toContain('-af apad');
+  });
+});
+
 describe('renderSpecHash (cache bản render)', () => {
   const spec = validSpec();
   const preview9x16 = renderPreset('preview', '9:16');
@@ -189,14 +217,15 @@ describe('ffmpeg args', () => {
     }
   });
 
-  it('có audio thì thêm -shortest, không có thì -an', () => {
+  it('có audio thì dùng file đó, không có thì chèn track im lặng (không dùng -an)', () => {
     const preset = RENDER_PRESETS.preview;
     const withAudio = buildImageSceneArgs({ image: 'a.jpg', audio: 'a.mp3', output: 'o.mp4', durationSec: 3, motion: 'static', preset });
     expect(withAudio).toEqual(expect.arrayContaining(['-i', 'a.mp3', '-shortest']));
     expect(withAudio.at(-1)).toBe('o.mp4');
     const silent = buildImageSceneArgs({ image: 'a.jpg', output: 'o.mp4', durationSec: 3, motion: 'static', preset });
-    expect(silent).toContain('-an');
-    expect(silent).not.toContain('-shortest');
+    expect(silent.join(' ')).toContain('anullsrc');
+    expect(silent).toContain('-shortest');
+    expect(silent).not.toContain('-an');
   });
 });
 describe('imageKey — ảnh tham chiếu', () => {

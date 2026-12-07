@@ -11,6 +11,7 @@ export interface VideoRenderRow {
   status: string;
   assetId: string | null;
   storageKey: string | null;
+  presetVersion: number;
   finishedAt: Date | null;
   meta: AssetMeta | null;
 }
@@ -26,6 +27,7 @@ export async function listVersionRenders(
       status: render.status,
       assetId: render.assetId,
       storageKey: asset.storageKey,
+      presetVersion: render.presetVersion,
       finishedAt: render.finishedAt,
       meta: asset.meta,
     })

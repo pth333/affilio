@@ -85,9 +85,11 @@ import { badRequest, conflict, notFound, toPage, tooManyRequests, type Page } fr
 
 export interface VideoRenderOutput {
   status: string;
-  /** URL media của mp4; null khi chưa render xong. */
+  /** URL media của mp4; null khi chưa render xong. Có `?v=<asset>` để cache-bust khi render lại. */
   url: string | null;
   finishedAt: string | null;
+  /** Phiên bản preset FFmpeg đã dùng; khác bản hiện tại nghĩa là cần render lại. */
+  presetVersion?: number;
   /** Mốc cảnh thực tế trong mp4 để timeline/seek khớp với video. */
   sceneTimings?: SceneTiming[];
 }
@@ -151,8 +153,10 @@ async function versionRenders(
     needsFallback && fallback ? await resolveSceneTimings(db, fallback.storage, fallback) : null;
   const toOutput = (row: (typeof rows)[number]): VideoRenderOutput => ({
     status: row.status,
-    url: row.storageKey ? mediaUrl(row.storageKey) : null,
+    // Query `v` đổi theo asset: render lại cùng key vẫn buộc browser tải bản mới (không dính cache immutable).
+    url: row.storageKey ? `${mediaUrl(row.storageKey)}?v=${row.assetId ?? row.presetVersion}` : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+    presetVersion: row.presetVersion,
     ...(row.meta?.sceneTimings?.length
       ? { sceneTimings: row.meta.sceneTimings }
       : fallbackTimings?.length

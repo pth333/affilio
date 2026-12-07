@@ -7,7 +7,7 @@ import { sha256, stableStringify } from '#src/spec/hash.ts';
 import type { Motion, OutputSize, Scene, TextFont, TextLayer, VideoSpec } from '#src/spec/schema.ts';
 
 /** Đổi preset render (độ phân giải, codec, filter…) thì tăng số này để cache cảnh cũ không bị dùng nhầm. */
-export const RENDER_PRESET_VERSION = 3;
+export const RENDER_PRESET_VERSION = 4;
 
 /**
  * Thời lượng một cảnh clip: luôn theo **thời lượng phân cảnh** (spec hoặc ước lượng từ lời thoại),
@@ -223,21 +223,23 @@ export function buildImageSceneArgs({ image, audio, output, durationSec, motion,
   const frames = Math.max(1, Math.round(durationSec * preset.fps));
   // Ảnh tĩnh: khai báo đúng framerate để số frame vào khớp preset (tránh lệch nhịp 25 vs 30fps).
   const args = ['-y', '-loop', '1', '-framerate', String(preset.fps), '-i', image];
+  // Mọi cảnh phải có audio AAC 48kHz stereo giống nhau, nếu không concat -c copy sẽ hỏng track tiếng.
   if (audio) args.push('-i', audio);
+  else args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   const canvasScale = CANVAS_SCALE[preset.name];
   // Ảnh lệch tỉ lệ >2% thì blur-pad để không cắt nội dung; cùng tỉ lệ thì cover cho kín khung.
   if (sourceSize && shouldPadImage(sourceSize, preset)) {
     args.push('-filter_complex', padMotionFilter(motion, frames, preset.width, preset.height, preset.fps, canvasScale));
-    args.push('-map', '[v]');
-    if (audio) args.push('-map', '1:a');
+    args.push('-map', '[v]', '-map', '1:a:0');
   } else {
     args.push('-vf', motionFilter(motion, frames, preset.width, preset.height, preset.fps, canvasScale));
+    args.push('-map', '0:v:0', '-map', '1:a:0');
   }
   args.push('-t', durationSec.toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));
-  if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');
-  else args.push('-an');
-  args.push('-movflags', '+faststart', output);
+  // `apad` đệm im lặng cho đủ độ dài cảnh (TTS thường ngắn hơn) để track tiếng khớp hình.
+  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-af', 'apad');
+  args.push('-shortest', '-movflags', '+faststart', output);
   return args;
 }
 
@@ -245,11 +247,12 @@ export function buildImageSceneArgs({ image, audio, output, durationSec, motion,
 export function buildColorSceneArgs({ color, audio, output, durationSec, preset }: { color: string; audio?: string; output: string; durationSec: number; preset: RenderPreset }): string[] {
   const args = ['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=${preset.width}x${preset.height}:r=${preset.fps}`];
   if (audio) args.push('-i', audio);
+  else args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+  args.push('-map', '0:v:0', '-map', '1:a:0');
   args.push('-t', durationSec.toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-pix_fmt', 'yuv420p');
-  if (audio) args.push('-c:a', 'aac', '-b:a', '128k', '-shortest');
-  else args.push('-an');
-  args.push('-movflags', '+faststart', output);
+  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-af', 'apad');
+  args.push('-shortest', '-movflags', '+faststart', output);
   return args;
 }
 
@@ -579,7 +582,7 @@ export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudi
   );
   args.push('-t', Math.max(0.2, durationSec).toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));
-  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2');
+  args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-af', 'apad');
   args.push('-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0');
   args.push('-shortest', '-movflags', '+faststart', output);
   return args;

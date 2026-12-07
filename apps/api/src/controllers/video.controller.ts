@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { startPreviewWorkflow } from '@affilio/core';
+import { RENDER_PRESET_VERSION, startPreviewWorkflow } from '@affilio/core';
 import {
   addReviewNoteSchema,
   createVideoSchema,
@@ -80,6 +80,12 @@ export const videoController = {
       storage,
       ffprobeBin: config.FFPROBE_BIN,
     });
+    // Bản preview được render bằng preset cũ (vd. track tiếng bị hỏng do concat lệch sample rate)
+    // → tự đẩy job render lại để mở video là có bản mới, không cần thao tác tay.
+    const preview = detail.renders.preview;
+    if (detail.version && preview?.status === 'done' && preview.presetVersion !== RENDER_PRESET_VERSION) {
+      await enqueuePreview(req, id, detail.version.id);
+    }
     return reply.status(200).send(detail);
   },
 
