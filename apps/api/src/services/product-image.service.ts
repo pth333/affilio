@@ -17,6 +17,16 @@ import {
 import { findProduct } from '#src/repositories/product.repository.ts';
 import type { UploadProductImageInput } from '#src/schemas.ts';
 import { badRequest, conflict, notFound } from '#src/shared.ts';
+import {
+  assertUploadKey,
+  IMAGE_EXTS,
+  IMAGE_MAX_BYTES,
+  mimeForUploadKey,
+  presignUpload,
+  readUploadedBytes,
+  toDataUrl,
+  type PresignResponse,
+} from '#src/services/upload.service.ts';
 
 /**
  * Tầng nghiệp vụ của ảnh sản phẩm.
@@ -116,6 +126,42 @@ async function ensureAsset(
     if (raced) return raced.id;
     throw err;
   }
+}
+
+/** Cấp URL PUT để browser tải ảnh sản phẩm trực tiếp lên R2. */
+export async function presignProductImageUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; productId: string; contentType: string; sizeBytes: number },
+): Promise<PresignResponse> {
+  const product = await findProduct(db, { workspaceId: params.workspaceId, productId: params.productId });
+  if (!product) throw notFound('Không tìm thấy sản phẩm');
+  const ext = EXT_BY_MIME[params.contentType];
+  if (!ext) throw badRequest(`Định dạng ảnh chưa hỗ trợ: ${params.contentType}`);
+  if (params.sizeBytes > IMAGE_MAX_BYTES) throw badRequest('Ảnh tối đa 5 MB');
+  const key = productImageKey(params.workspaceId, params.productId, `${randomUUID()}.${ext}`);
+  return presignUpload(storage, key, params.contentType);
+}
+
+/** Xác nhận ảnh đã PUT lên R2: tải bytes về rồi đi tiếp luồng lưu ảnh sản phẩm. */
+export async function confirmProductImageUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; productId: string; key: string; alt?: string | undefined; isPrimary?: boolean | undefined },
+): Promise<ProductImageItem> {
+  const key = assertUploadKey(params.key, `images/${params.workspaceId}/products/${params.productId}/`, IMAGE_EXTS);
+  const bytes = await readUploadedBytes(storage, key);
+  const mime = mimeForUploadKey(key);
+  if (!mime) throw badRequest('Định dạng ảnh chưa hỗ trợ');
+  return addProductImage(db, storage, {
+    workspaceId: params.workspaceId,
+    productId: params.productId,
+    input: {
+      dataUrl: toDataUrl(bytes, mime),
+      ...(params.alt !== undefined ? { alt: params.alt } : {}),
+      ...(params.isPrimary !== undefined ? { isPrimary: params.isPrimary } : {}),
+    },
+  });
 }
 
 export interface AddProductImageParams {

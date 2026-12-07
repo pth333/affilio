@@ -3,6 +3,7 @@
 import type { AxiosRequestConfig } from 'axios';
 import type { Page, Product, ProductImage } from '~/types';
 import { http } from '~/utils/http';
+import { dataUrlBytes, dataUrlMime, tryPresignUpload, type PresignResponse } from '~/utils/upload';
 
 export interface ProductListParams {
   cursor?: string;
@@ -33,11 +34,32 @@ export const productApi = {
   archiveProduct: (id: string, config?: AxiosRequestConfig) => http.delete<void>(`${PRODUCTS}/${id}`, config),
   getImages: (id: string, config?: AxiosRequestConfig) =>
     http.get<{ items: ProductImage[] }>(`${PRODUCTS}/${id}/images`, config),
-  uploadImage: (
+  /** Upload ảnh: presign (browser → R2) trước, fallback về base64 relay khi local/lỗi. */
+  uploadImage: async (
     id: string,
     body: { dataUrl: string; alt?: string; isPrimary?: boolean },
     config?: AxiosRequestConfig,
-  ) => http.post<ProductImage>(`${PRODUCTS}/${id}/images`, body, config),
+  ): Promise<ProductImage> => {
+    const confirmBody = {
+      ...(body.alt !== undefined ? { alt: body.alt } : {}),
+      ...(body.isPrimary !== undefined ? { isPrimary: body.isPrimary } : {}),
+    };
+    let uploaded: ProductImage | null = null;
+    const done = await tryPresignUpload(
+      body.dataUrl,
+      () =>
+        http.post<PresignResponse>(
+          `${PRODUCTS}/${id}/images/presign`,
+          { contentType: dataUrlMime(body.dataUrl), sizeBytes: dataUrlBytes(body.dataUrl) },
+          config,
+        ),
+      async (presign) => {
+        uploaded = await http.post<ProductImage>(`${PRODUCTS}/${id}/images/confirm`, { key: presign.key, ...confirmBody }, config);
+      },
+    );
+    if (done && uploaded) return uploaded;
+    return http.post<ProductImage>(`${PRODUCTS}/${id}/images`, body, config);
+  },
   deleteImage: (id: string, imageId: string, config?: AxiosRequestConfig) =>
     http.delete<void>(`${PRODUCTS}/${id}/images/${imageId}`, config),
 };

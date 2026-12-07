@@ -179,12 +179,12 @@ watch(
           playsinline
         />
         <img
-          v-else-if="coverUrl"
+          v-if="!videoUrl && !coverVideoUrl && coverUrl"
           :src="coverUrl"
           alt="Khung hình cảnh đầu"
           class="absolute inset-0 size-full object-cover"
         />
-        <div v-else class="absolute inset-0" :style="{ background: gradient }" />
+        <div v-if="!videoUrl && !coverVideoUrl && !coverUrl" class="absolute inset-0" :style="{ background: gradient }" />
 
         <div v-if="!videoUrl" class="absolute inset-x-3 top-3 flex items-center justify-between text-[0.72rem] opacity-80">
           <span class="truncate">{{ productName }}</span>

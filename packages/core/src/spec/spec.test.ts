@@ -3,7 +3,7 @@ import { specInput, validSpec } from '#src/test/fixtures.ts';
 import { sha256, specHash, stableStringify } from '#src/spec/hash.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
 import { allPassed, checkHardRules } from '#src/spec/rules.ts';
-import { estimateSceneDuration, usesAi, validateSpec } from '#src/spec/schema.ts';
+import { estimateSceneDuration, narrationSeconds, usesAi, validateSpec } from '#src/spec/schema.ts';
 
 describe('validateSpec', () => {
   it('nhận spec hợp lệ và điền giá trị mặc định', () => {
@@ -69,6 +69,13 @@ describe('validateSpec', () => {
     if (!scene) throw new Error('thiếu cảnh');
     expect(estimateSceneDuration({ ...scene, narration: 'a' })).toBe(1.5);
     expect(estimateSceneDuration({ ...scene, duration: 4 })).toBe(4);
+  });
+
+  it('narrationSeconds làm tròn 0.1s, kẹp 1.5–30s và chia theo rate', () => {
+    expect(narrationSeconds('a'.repeat(150))).toBe(10);
+    expect(narrationSeconds('a'.repeat(150), 2)).toBe(5);
+    expect(narrationSeconds('a')).toBe(1.5);
+    expect(narrationSeconds('a'.repeat(400), 0.5)).toBe(30);
   });
 });
 

@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { AwsClient } from 'aws4fetch';
 import type { AppConfig } from '#src/config/index.ts';
+import { presignS3Url } from '#src/storage/presign.ts';
 
 /**
  * Storage cục bộ: mọi tệp nằm dưới `STORAGE_DIR`, DB chỉ lưu `storage_key` tương đối
@@ -21,6 +22,14 @@ export interface StoredObject {
   path: string;
   size: number;
   sha256: string;
+}
+
+/** URL PUT tạm thời để client đẩy thẳng tệp lên storage (không qua API). */
+export interface PresignedUpload {
+  url: string;
+  /** Header client phải gửi kèm (hiện chỉ có content-type để R2 lưu đúng mime). */
+  headers: Record<string, string>;
+  expiresInSec: number;
 }
 
 export interface Storage {
@@ -41,6 +50,10 @@ export interface Storage {
   remove(key: string): Promise<boolean>;
   /** Các khóa dưới `prefix` (mặc định cả storage), sắp xếp tăng dần. */
   list(prefix?: string): Promise<string[]>;
+  /** URL PUT trực tiếp cho client (chỉ driver R2); null khi driver không hỗ trợ (local). */
+  presignPut(key: string, options?: { expiresInSec?: number; contentType?: string }): Promise<PresignedUpload | null>;
+  /** Kích thước tệp đã có; null nếu chưa có. */
+  head(key: string): Promise<{ size: number } | null>;
 }
 
 /** Ký tự cho phép trong khóa: chữ, số, `_`, `-`, `.`, `/`. */
@@ -161,6 +174,22 @@ export function createLocalStorage(dir: string): Storage {
 
     async exists(key) {
       return existsAt(targetOf(key).target);
+    },
+
+    async presignPut() {
+      // Local không có URL công khai: client dùng đường relay base64 như cũ.
+      return null;
+    },
+
+    async head(key) {
+      const { target } = targetOf(key);
+      try {
+        const info = await stat(target);
+        return { size: info.size };
+      } catch (err) {
+        if (isNotFound(err)) return null;
+        throw err;
+      }
     },
 
     async remove(key) {
@@ -331,6 +360,35 @@ export function createR2Storage(options: R2StorageOptions): Storage {
       return true;
     },
 
+    async presignPut(key, opts = {}) {
+      const { key: normalized } = targetOf(key);
+      const expiresInSec = opts.expiresInSec ?? 600;
+      return {
+        url: presignS3Url({
+          endpoint: endpointHost,
+          bucket: options.bucket,
+          accessKeyId: options.accessKeyId,
+          secretAccessKey: options.secretAccessKey,
+          key: normalized,
+          method: 'PUT',
+          expiresInSec,
+        }),
+        headers: {
+          ...(opts.contentType ? { 'content-type': opts.contentType } : {}),
+        },
+        expiresInSec,
+      };
+    },
+
+    async head(key) {
+      const { key: normalized } = targetOf(key);
+      const res = await client.fetch(objectUrl(normalized), { method: 'HEAD' });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`R2 HEAD ${normalized} lỗi ${res.status}`);
+      const length = Number.parseInt(res.headers.get('content-length') ?? '', 10);
+      return { size: Number.isFinite(length) ? length : 0 };
+    },
+
     async remove(key) {
       const { key: normalized, target } = targetOf(key);
       const res = await client.fetch(objectUrl(normalized), { method: 'DELETE' });
@@ -388,14 +446,63 @@ export function createLocalStorageFromConfig(config: AppConfig): Storage {
 
 /** Storage R2 theo cấu hình; ném lỗi nếu thiếu credential/bucket. */
 export function createR2StorageFromConfig(config: AppConfig): Storage {
+  return createR2Storage(createR2StorageOptions(config));
+}
+
+/** Tham số R2 đã chuẩn hoá — dùng lại cho CORS hoặc presign ngoài lớp Storage. */
+export function createR2StorageOptions(config: AppConfig): R2StorageOptions {
   if (!config.R2_ACCESS_KEY_ID || !config.R2_SECRET_ACCESS_KEY || !config.R2_BUCKET) {
     throw new Error('thiếu cấu hình R2 (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)');
   }
-  return createR2Storage({
+  return {
     endpoint: config.R2_ENDPOINT,
     bucket: config.R2_BUCKET,
     accessKeyId: config.R2_ACCESS_KEY_ID,
     secretAccessKey: config.R2_SECRET_ACCESS_KEY,
     cacheDir: isAbsolute(config.R2_CACHE_DIR) ? config.R2_CACHE_DIR : resolve(REPO_ROOT, config.R2_CACHE_DIR),
+  };
+}
+
+function encodeXml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+}
+
+/**
+ * Đặt CORS cho bucket R2 — cần cho presigned PUT từ browser (origin của web phải được phép).
+ * Gọi một lần bằng `pnpm cli storage:cors --origins http://localhost:3001`.
+ */
+export async function putR2BucketCors(
+  options: R2StorageOptions,
+  cors: { origins: readonly string[]; methods?: readonly string[]; maxAgeSeconds?: number },
+): Promise<void> {
+  const endpointHost = options.endpoint?.replace(/\/+$/, '');
+  if (!endpointHost) throw new Error('R2 endpoint chưa cấu hình');
+  if (cors.origins.length === 0) throw new Error('cần ít nhất một origin');
+  const methods = cors.methods ?? ['PUT', 'GET', 'HEAD'];
+  const maxAgeSeconds = cors.maxAgeSeconds ?? 3600;
+  const client = new AwsClient({
+    accessKeyId: options.accessKeyId,
+    secretAccessKey: options.secretAccessKey,
+    service: 's3',
+    region: 'auto',
   });
+  const rules = cors.origins
+    .map(
+      (origin) =>
+        `<CORSRule>${[
+          `<AllowedOrigin>${encodeXml(origin)}</AllowedOrigin>`,
+          ...methods.map((method) => `<AllowedMethod>${method}</AllowedMethod>`),
+          '<AllowedHeader>*</AllowedHeader>',
+          '<ExposeHeader>ETag</ExposeHeader>',
+          `<MaxAgeSeconds>${maxAgeSeconds}</MaxAgeSeconds>`,
+        ].join('')}</CORSRule>`,
+    )
+    .join('');
+  const body = `<CORSConfiguration>${rules}</CORSConfiguration>`;
+  const res = await client.fetch(`${endpointHost}/${encodeURIComponent(options.bucket)}?cors`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/xml' },
+    body,
+  });
+  if (!res.ok) throw new Error(`R2 CORS lỗi ${res.status}: ${await res.text()}`);
 }

@@ -13,6 +13,7 @@ import {
   buildDraftSystemPrompt,
   buildImageSceneArgs,
   buildVideoSceneArgs,
+  clipSceneDuration,
   buildMusicMixArgs,
   buildTextBurnArgs,
   buildTextFilters,
@@ -30,6 +31,7 @@ import {
   resolveMusicTracks,
   eq,
   estimateSceneDuration,
+  narrationSeconds,
   extractJson,
   failPublication,
   findReusableRender,
@@ -217,6 +219,18 @@ export function createActivities(deps: WorkerDeps) {
 
     const ctx = Context.current();
     const dir = await mkdtemp(join(tmpdir(), `affilio-${preset.name}-`));
+    /**
+     * ffmpeg một cảnh clip dài (tới 60s) hoặc bước burn/mix có thể chạy vài phút mà không có
+     * heartbeat → Temporal kill activity vì heartbeat timeout 2 phút. Gửi heartbeat định kỳ trong lúc chạy.
+     */
+    const runStep = async (args: string[], stage: string): Promise<void> => {
+      const timer = setInterval(() => ctx.heartbeat({ stage }), 30_000);
+      try {
+        await runFfmpeg(args, { bin: ffmpegBin, signal: params.signal });
+      } finally {
+        clearInterval(timer);
+      }
+    };
     try {
       const clips: string[] = [];
       let total = 0;
@@ -229,14 +243,16 @@ export function createActivities(deps: WorkerDeps) {
         // `video` = clip tải lên; `ai_clip` đã có asset = clip do AI reference-to-video sinh ra.
         const isVideoScene = (scene.visual.type === 'video' || scene.visual.type === 'ai_clip') && Boolean(image?.path);
 
-        // Cảnh clip: độ dài theo clip thật (hoặc `scene.duration` nếu ngắn hơn) và giữ tiếng của clip.
+        // Cảnh clip: cắt theo thời lượng phân cảnh (scene.duration, không có thì ước lượng từ lời thoại).
+        // Cần probe clip trước để biết độ dài thật và có tiếng hay không.
         const mediaInfo = isVideoScene && image?.path
           ? await probeMediaInfo(image.path, { bin: ffprobeBin, ...(params.signal ? { signal: params.signal } : {}) })
           : null;
+        const plannedDuration = scene.duration ?? estimateSceneDuration(scene);
         // Cảnh ảnh: dài bằng giọng đọc thật (nếu có) để khớp tiếng và hình.
         const durationSec = mediaInfo
-          ? Math.max(0.5, Math.min(mediaInfo.durationSec, scene.duration ?? mediaInfo.durationSec))
-          : Math.max(estimateSceneDuration(scene), audio ? audio.durationSec + 0.15 : 0);
+          ? clipSceneDuration(plannedDuration, mediaInfo.durationSec)
+          : Math.max(plannedDuration, audio ? audio.durationSec + 0.15 : 0);
         sceneTimings.push({ sceneId: scene.id, start: total, duration: durationSec });
 
         // Ảnh lệch tỉ lệ khung (vd. AI trả ảnh vuông) sẽ được blur-pad thay vì cắt mất nội dung.
@@ -263,7 +279,10 @@ export function createActivities(deps: WorkerDeps) {
               : // Chưa có ảnh/clip → dùng nền màu để video vẫn ra được.
                 buildColorSceneArgs({ color: '#1c1917', output, durationSec, preset, ...(audio ? { audio: audio.path } : {}) });
 
-        await runFfmpeg(args, { bin: ffmpegBin, signal: params.signal });
+        if (mediaInfo) {
+          activityLog().info({ sceneId: scene.id, durationSec: mediaInfo.durationSec, hasAudio: mediaInfo.hasAudio }, 'cảnh clip');
+        }
+        await runStep(args, 'scene');
         clips.push(output);
         total += durationSec;
         ctx.heartbeat({ stage: 'scene', index: index + 1, total: spec.scenes.length });
@@ -272,7 +291,7 @@ export function createActivities(deps: WorkerDeps) {
       const listPath = join(dir, 'clips.txt');
       await writeConcatList(listPath, clips);
       const outputPath = join(dir, `${preset.name}.mp4`);
-      await runFfmpeg(buildConcatArgs({ listPath, output: outputPath }), { bin: ffmpegBin, signal: params.signal });
+      await runStep(buildConcatArgs({ listPath, output: outputPath }), 'concat');
 
       // Burn chữ vào hình (re-encode một lần) rồi mix nhạc nền với giọng đọc.
       let finalPath = outputPath;
@@ -284,10 +303,7 @@ export function createActivities(deps: WorkerDeps) {
       });
       if (textFilters) {
         const burned = join(dir, 'text.mp4');
-        await runFfmpeg(buildTextBurnArgs({ input: finalPath, output: burned, filters: textFilters, preset }), {
-          bin: ffmpegBin,
-          signal: params.signal,
-        });
+        await runStep(buildTextBurnArgs({ input: finalPath, output: burned, filters: textFilters, preset }), 'text');
         finalPath = burned;
         ctx.heartbeat({ stage: 'text' });
       }
@@ -295,10 +311,7 @@ export function createActivities(deps: WorkerDeps) {
       const musicTracks = await resolveMusicTracks(deps.config.MUSIC_DIR, spec.edit?.audioTracks ?? []);
       if (musicTracks.length > 0) {
         const mixed = join(dir, 'music.mp4');
-        await runFfmpeg(buildMusicMixArgs({ input: finalPath, tracks: musicTracks, output: mixed }), {
-          bin: ffmpegBin,
-          signal: params.signal,
-        });
+        await runStep(buildMusicMixArgs({ input: finalPath, tracks: musicTracks, output: mixed }), 'music');
         finalPath = mixed;
         ctx.heartbeat({ stage: 'music' });
       }
@@ -623,7 +636,15 @@ export function createActivities(deps: WorkerDeps) {
       if (!parsed.success) throw new Error('AI không trả về lời thoại cảnh hợp lệ');
       const patched = applyScenePatch(
         version.spec,
-        { ops: [{ op: 'update', sceneId, changes: { narration: parsed.data.narration } }] },
+        {
+          ops: [
+            {
+              op: 'update',
+              sceneId,
+              changes: { narration: parsed.data.narration, duration: narrationSeconds(parsed.data.narration, scene.voice.rate) },
+            },
+          ],
+        },
         // Người dùng bấm gọi AI cho cảnh này → được phép ghi đè cảnh đã sửa tay.
         { kind: 'ai', targetSceneIds: [sceneId], allowLocked: true },
       );

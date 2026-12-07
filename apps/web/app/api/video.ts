@@ -13,6 +13,7 @@ import type {
   OutputSize,
 } from '~/types';
 import { http } from '~/utils/http';
+import { dataUrlBytes, dataUrlMime, tryPresignUpload, type PresignResponse } from '~/utils/upload';
 
 export interface VideoListParams {
   status?: VideoStatus;
@@ -46,7 +47,7 @@ export const videoApi = {
   /** Khôi phục version cũ thành version mới; video quay về chờ duyệt. */
   restoreVersion: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
     http.post<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/restore`, body, config),
-  /** Dựng preview (mp4) cho version đang xem khi chưa có render. */
+  /** Dự phòng khi job preview backend không vào queue (API bản cũ/Temporal lỗi): xin enqueue lại. */
   requestPreview: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
     http.post<{ workflowId: string; runId: string | null }>(`${buildVideoPath(id)}/preview`, body, config),
   /** Tạo video từ kịch bản đã duyệt (có `spec`) hoặc để AI viết trong workflow. */
@@ -72,30 +73,56 @@ export const videoApi = {
   /** Nhờ AI viết lại một cảnh; video tạm rời hộp duyệt rồi tự quay lại khi worker xong. */
   reviseScene: (id: string, sceneId: string, body: { versionId: string; instruction?: string }, config?: AxiosRequestConfig) =>
     http.post<{ workflowId: string }>(`${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/revise`, body, config),
-  /** Upload ảnh thật cho một cảnh; trả URL media mới. */
-  uploadSceneImage: (
+  /** Upload ảnh thật cho một cảnh; presign (browser → R2) trước, fallback base64 relay. */
+  uploadSceneImage: async (
     id: string,
     sceneId: string,
     body: { versionId: string; dataUrl: string },
     config?: AxiosRequestConfig,
-  ) =>
-    http.post<{ assetId: string; url: string; versionId: string; versionNo: number }>(
-      `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/image`,
-      body,
-      config,
-    ),
-  /** Upload clip thật (mp4/webm/mov) cho một cảnh; trả URL media + độ dài clip. */
-  uploadSceneVideo: (
+  ): Promise<{ assetId: string; url: string; versionId: string; versionNo: number }> => {
+    type Result = { assetId: string; url: string; versionId: string; versionNo: number };
+    const path = `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/image`;
+    let uploaded: Result | null = null;
+    const done = await tryPresignUpload(
+      body.dataUrl,
+      () =>
+        http.post<PresignResponse>(
+          `${path}/presign`,
+          { versionId: body.versionId, contentType: dataUrlMime(body.dataUrl), sizeBytes: dataUrlBytes(body.dataUrl) },
+          config,
+        ),
+      async (presign) => {
+        uploaded = await http.post<Result>(`${path}/confirm`, { versionId: body.versionId, key: presign.key }, config);
+      },
+    );
+    if (done && uploaded) return uploaded;
+    return http.post<Result>(path, body, config);
+  },
+  /** Upload clip thật (mp4/webm/mov) cho một cảnh; presign (browser → R2) trước, fallback relay. */
+  uploadSceneVideo: async (
     id: string,
     sceneId: string,
     body: { versionId: string; dataUrl: string },
     config?: AxiosRequestConfig,
-  ) =>
-    http.post<{ assetId: string; url: string; versionId: string; versionNo: number; durationSec: number }>(
-      `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/video`,
-      body,
-      config,
-    ),
+  ): Promise<{ assetId: string; url: string; versionId: string; versionNo: number; durationSec: number }> => {
+    type Result = { assetId: string; url: string; versionId: string; versionNo: number; durationSec: number };
+    const path = `${buildVideoPath(id)}/scenes/${encodeURIComponent(sceneId)}/video`;
+    let uploaded: Result | null = null;
+    const done = await tryPresignUpload(
+      body.dataUrl,
+      () =>
+        http.post<PresignResponse>(
+          `${path}/presign`,
+          { versionId: body.versionId, contentType: dataUrlMime(body.dataUrl), sizeBytes: dataUrlBytes(body.dataUrl) },
+          config,
+        ),
+      async (presign) => {
+        uploaded = await http.post<Result>(`${path}/confirm`, { versionId: body.versionId, key: presign.key }, config);
+      },
+    );
+    if (done && uploaded) return uploaded;
+    return http.post<Result>(path, body, config);
+  },
   /** Đổi prompt ảnh AI của một cảnh và sinh ảnh mới (lời thoại giữ nguyên). */
   generateSceneImage: (
     id: string,

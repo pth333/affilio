@@ -67,7 +67,8 @@ export const useReviewStore = defineStore('review', () => {
   const regeneratingSceneId = ref<string | null>(null);
   /** Version đã yêu cầu worker dựng preview (tránh gọi lặp mỗi lần polling). */
   const previewRequestedVersion = ref<string | null>(null);
-  const previewRequested = new Set<string>();
+  /** Version đang có vòng poll chờ worker dựng preview (tránh mở nhiều vòng trùng). */
+  const previewWatching = new Set<string>();
   const uploadingSceneId = ref<string | null>(null);
 
   const { watchApproval } = useApprovalWatch();
@@ -386,7 +387,7 @@ export const useReviewStore = defineStore('review', () => {
       message.success(
         previousStatus === 'pending_review'
           ? 'Đã cập nhật clip cho cảnh.'
-          : 'Đã cập nhật clip — video quay về chờ duyệt.',
+          : 'Đã cập nhật clip - video quay về chờ duyệt.',
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
@@ -492,20 +493,41 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   /**
-   * Nhờ worker dựng preview (mp4) cho bản đang xem nếu chưa có.
-   * Video cũ (tạo trước khi có render) hoặc bản vừa sửa cảnh sẽ tự có mp4 để phát.
+   * Hỏi lại detail định kỳ tới khi worker dựng xong preview (có `renders.preview.url`)
+   * hoặc video lỗi. Backend đã enqueue job lúc tạo version, UI chỉ cần chờ kết quả.
    */
-  async function requestPreview(): Promise<void> {
+  async function watchPreview(versionId: string): Promise<void> {
+    if (previewWatching.has(versionId)) return;
+    previewWatching.add(versionId);
+    previewRequestedVersion.value = versionId;
+    let recoverySent = false;
+    try {
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        // Người dùng đã chuyển video/version khác thì dừng.
+        if (!selectedId.value || detail.value?.version?.id !== versionId) return;
+        await loadDetail(selectedId.value);
+        if (detail.value?.renders?.preview?.url) return;
+        if (detail.value?.video.status === 'failed') return;
+        // Sau ~20s vẫn chưa có mp4: gửi một lần yêu cầu enqueue dự phòng (job backend có thể đã mất).
+        if (attempt === 8 && !recoverySent && detail.value?.video.status === 'pending_review') {
+          recoverySent = true;
+          void videoApi.requestPreview(selectedId.value, { versionId }).catch(() => {});
+        }
+      }
+    } finally {
+      previewWatching.delete(versionId);
+      if (previewRequestedVersion.value === versionId) previewRequestedVersion.value = null;
+    }
+  }
+
+  /** Bản đang xem chưa có mp4: theo dõi tới khi worker render xong (không tự gọi /preview nữa). */
+  async function ensurePreviewWatch(): Promise<void> {
     const version = detail.value?.version;
     if (!version || !selectedId.value) return;
-    if (detail.value?.renders?.preview?.url || previewRequested.has(version.id)) return;
-    previewRequested.add(version.id);
-    previewRequestedVersion.value = version.id;
-    try {
-      await videoApi.requestPreview(selectedId.value, { versionId: version.id });
-    } catch {
-      // Im lặng: lần mở lại video/trang sẽ thử tiếp.
-    }
+    if (detail.value?.renders?.preview?.url) return;
+    if (status.value !== 'pending_review' && status.value !== 'previewing') return;
+    void watchPreview(version.id);
   }
 
   /** Khôi phục version cũ; backend tạo version mới và đưa video về chờ duyệt. */
@@ -620,7 +642,7 @@ export const useReviewStore = defineStore('review', () => {
     saveScene,
     reviseScene,
     regenerateSceneImage,
-    requestPreview,
+    ensurePreviewWatch,
     uploadSceneImage,
     uploadSceneVideo,
     saveEdit,

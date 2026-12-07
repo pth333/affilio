@@ -17,7 +17,7 @@ function handleVideoCreated(count: number): void {
     <AppSidebar :open="sidebarOpen" @close="sidebarOpen = false" />
     <div class="lg:pl-[240px]">
       <AppTopbar @menu="sidebarOpen = true" />
-      <main class="mx-auto max-w-[1360px] px-4 py-7 md:px-8">
+      <main class="mx-auto max-w-[1560px] px-4 py-7 md:px-8">
         <slot />
       </main>
     </div>

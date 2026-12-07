@@ -161,6 +161,32 @@ export const uploadSceneVideoSchema = z.object({
 });
 export type UploadSceneVideoInput = z.infer<typeof uploadSceneVideoSchema>;
 
+/** Cấp URL PUT cho client (presign) — khai báo loại tệp + kích thước để server chặn sớm. */
+export const presignUploadSchema = z.object({
+  contentType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime']),
+  sizeBytes: z.coerce.number().int().positive().max(30 * 1024 * 1024),
+});
+export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
+
+/** Presign cho cảnh: cần thêm version để khoá đúng bản đang sửa. */
+export const presignSceneUploadSchema = presignUploadSchema.extend({ versionId: idSchema });
+export type PresignSceneUploadInput = z.infer<typeof presignSceneUploadSchema>;
+
+/** Xác nhận ảnh sản phẩm đã PUT lên storage theo key do server cấp. */
+export const confirmProductImageSchema = z.object({
+  key: z.string().min(10).max(500),
+  alt: z.string().trim().max(200).optional(),
+  isPrimary: z.boolean().optional(),
+});
+export type ConfirmProductImageInput = z.infer<typeof confirmProductImageSchema>;
+
+/** Xác nhận ảnh/clip cảnh đã PUT lên storage theo key do server cấp. */
+export const confirmSceneUploadSchema = z.object({
+  versionId: idSchema,
+  key: z.string().min(10).max(500),
+});
+export type ConfirmSceneUploadInput = z.infer<typeof confirmSceneUploadSchema>;
+
 /** Upload ảnh thật cho một cảnh trong video đang chờ duyệt. */
 export const uploadSceneImageSchema = z.object({
   versionId: idSchema,

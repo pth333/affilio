@@ -5,6 +5,7 @@ import {
   createDb,
   createLocalStorageFromConfig,
   createR2StorageFromConfig,
+  createR2StorageOptions,
   createTemporalClient,
   desc,
   ensureDefaultWorkspace,
@@ -13,6 +14,7 @@ import {
   loadConfig,
   newId,
   product,
+  putR2BucketCors,
   remapLegacyStorageKey,
   requestDraft,
   REVIEW_DECISIONS,
@@ -45,6 +47,7 @@ const HELP = `Cách dùng: pnpm cli <lệnh> [tham số]
   review <videoId> <approve|reject|needs_changes>
   workflows [--status <trạng thái>] xem workflow trên Temporal (Running|Completed|Failed|…)
   storage:push [--dry-run] [--prune]  đẩy tệp trong STORAGE_DIR lên R2 theo layout images/ – videos/ và trỏ DB sang khóa mới
+  storage:cors --origins <url1,url2>  đặt CORS cho bucket R2 để browser PUT được qua presigned URL
 `;
 
 type Command = (ctx: {
@@ -179,6 +182,21 @@ const COMMANDS: Record<string, Command> = {
    * — quan trọng với ảnh sinh ra sau khi đổi layout nhưng trước khi bật R2, nếu bỏ qua chúng sẽ 404.
    * Idempotent: chạy lại sau khi lỗi giữa đường vẫn an toàn. Mặc định giữ tệp cũ ở đĩa; `--prune` để xoá.
    */
+  /**
+   * Đặt CORS cho bucket R2 để browser PUT/GET được qua presigned URL. Thiếu CORS thì client
+   * tự fallback về upload base64 qua API (chậm hơn nhưng vẫn chạy).
+   */
+  async 'storage:cors'({ values }) {
+    const config = loadConfig();
+    const origins = (str(values, 'origins') ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    if (origins.length === 0) throw new Error('thiếu --origins (vd. --origins http://localhost:3001)');
+    await putR2BucketCors(createR2StorageOptions(config), { origins });
+    console.log(`Đã đặt CORS cho bucket ${config.R2_BUCKET ?? '(R2_BUCKET)'}: ${origins.join(', ')}`);
+  },
+
   async 'storage:push'({ db, values }) {
     const dryRun = values['dry-run'] === true;
     const prune = values['prune'] === true;
@@ -242,6 +260,7 @@ async function main(): Promise<number> {
       status: { type: 'string' },
       'dry-run': { type: 'boolean' },
       prune: { type: 'boolean' },
+      origins: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });

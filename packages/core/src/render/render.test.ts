@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
 import { aiImageSize } from '#src/render/images.ts';
-import { buildImageSceneArgs, buildVideoSceneArgs, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+import { buildImageSceneArgs, buildVideoSceneArgs, clipSceneDuration, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
 
 describe('renderPreset theo tỉ lệ xuất', () => {
   it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {
@@ -95,6 +95,20 @@ describe('canvas phóng to trước zoompan (chống giật)', () => {
       sourceSize: { width: 1080, height: 1920 },
     });
     expect(final.join(' ')).toContain('scale=3240:5760');
+  });
+});
+
+describe('thời lượng cảnh clip', () => {
+  it('clip dài hơn thời lượng phân cảnh thì cắt theo phân cảnh', () => {
+    expect(clipSceneDuration(8, 56)).toBe(8);
+  });
+
+  it('clip ngắn hơn thì giữ nguyên clip (không loop tiếng)', () => {
+    expect(clipSceneDuration(8, 3)).toBe(3);
+  });
+
+  it('luôn tối thiểu 0.5 giây', () => {
+    expect(clipSceneDuration(0.1, 5)).toBe(0.5);
   });
 });
 

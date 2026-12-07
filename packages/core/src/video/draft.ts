@@ -4,6 +4,7 @@ import type { Db, Executor } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import { asset, product, productImage, video } from '#src/db/schema.ts';
 import {
+  narrationSeconds,
   REAL_ONLY_ROLES,
   SCENE_ROLES,
   SPEC_SCHEMA_VERSION,
@@ -186,7 +187,8 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
       role,
       lock: null,
       narration: s.narration.trim(),
-      duration: null,
+      // Lưu sẵn thời lượng ước tính để timeline/render dùng cùng một nguồn; sửa lời thoại sẽ tính lại.
+      duration: narrationSeconds(s.narration.trim()),
       voice: { provider: input.voice.provider, name: input.voice.name, rate: 1 },
       visual: useProductImage
         ? { type: 'image', asset_id: images[imageIdx++ % images.length] ?? null, motion }

@@ -7,7 +7,16 @@ import { sha256, stableStringify } from '#src/spec/hash.ts';
 import type { Motion, OutputSize, Scene, TextFont, TextLayer, VideoSpec } from '#src/spec/schema.ts';
 
 /** Đổi preset render (độ phân giải, codec, filter…) thì tăng số này để cache cảnh cũ không bị dùng nhầm. */
-export const RENDER_PRESET_VERSION = 2;
+export const RENDER_PRESET_VERSION = 3;
+
+/**
+ * Thời lượng một cảnh clip: luôn theo **thời lượng phân cảnh** (spec hoặc ước lượng từ lời thoại),
+ * không lấy nguyên độ dài clip. Clip dài hơn thì cắt bớt; clip ngắn hơn thì giữ nguyên clip
+ * (không loop tiếng, tránh lặp lời).
+ */
+export function clipSceneDuration(sceneDurationSec: number, clipDurationSec: number): number {
+  return Math.max(0.5, Math.min(sceneDurationSec, clipDurationSec));
+}
 
 export interface RenderPreset {
   name: 'preview' | 'final';
@@ -562,6 +571,7 @@ export interface VideoSceneArgs {
  */
 export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudio }: VideoSceneArgs): string[] {
   const args = ['-y', '-i', clip];
+  console.log('buildVideoSceneArgs', { clip, output, durationSec, preset, hasAudio });
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push(
     '-vf',

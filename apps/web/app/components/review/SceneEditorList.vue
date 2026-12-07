@@ -19,7 +19,7 @@ const props = defineProps<{
 }>();
 
 const store = useReviewStore();
-const { savingSceneId, revisingSceneId, regeneratingSceneId, uploadingSceneId } = storeToRefs(store);
+const { savingSceneId, revisingSceneId, regeneratingSceneId } = storeToRefs(store);
 
 /** Giá trị đặc biệt của select: giữ hiệu ứng theo template thay vì chọn hiệu ứng riêng. */
 const TEMPLATE_MOTION = 'template';
@@ -43,22 +43,6 @@ function sceneImage(scene: Scene): string | null {
 /** Clip nguồn của cảnh `video` (người dùng tải lên / clip AI đã có asset). */
 function sceneVideo(scene: Scene): string | null {
   return props.sceneVideos?.[scene.id] ?? null;
-}
-
-/** Tải clip thật cho một cảnh; cảnh chuyển sang nguồn `video` và giữ nguyên tiếng của clip. */
-const uploadingVideoId = ref<string | null>(null);
-
-async function pickVideo(scene: Scene, event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file || uploadingVideoId.value) return;
-  uploadingVideoId.value = scene.id;
-  try {
-    if (await store.uploadSceneVideo(scene.id, file)) emit('preview', scene.id);
-  } finally {
-    uploadingVideoId.value = null;
-  }
 }
 
 /** Hiệu ứng mặc định của template cho cảnh này (không có template/khai báo = không hiệu ứng). */
@@ -228,25 +212,6 @@ function canRegenerateImage(scene: Scene): boolean {
         </label>
 
         <div class="flex flex-wrap items-center justify-end gap-1.5">
-          <label
-            class="btn btn-sm px-2 text-[0.8rem]"
-            :class="{ 'pointer-events-none opacity-60': !canReview || busy }"
-            title="Tải clip mp4/webm cho cảnh này — clip giữ nguyên tiếng của nó, không sinh TTS đè"
-          >
-            <AppIcon
-              :name="uploadingSceneId === item.scene.id ? 'rotate-ccw' : 'film'"
-              :size="15"
-              :class="uploadingSceneId === item.scene.id ? 'animate-spin' : ''"
-            />
-            {{ item.scene.visual.type === 'video' ? 'Đổi clip' : 'Tải clip' }}
-            <input
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime"
-              class="hidden"
-              :disabled="!canReview || busy"
-              @change="pickVideo(item.scene, $event)"
-            />
-          </label>
           <button
             class="btn btn-sm btn-primary px-2 text-[0.8rem]"
             :disabled="!canReview || busy || !isDirty(item.scene)"

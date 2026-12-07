@@ -55,6 +55,8 @@ const sizeOptions = computed(() =>
 const activeSceneId = ref('');
 /** Tăng mỗi lần chọn cảnh để preview buộc seek lại kể cả khi chọn lại cùng cảnh. */
 const previewSeekToken = ref(0);
+/** Bảng chữ & nhạc gọn, mở ngay trong khung preview. */
+const showOverlayPanel = ref(false);
 /** Quyết định đang chờ xác nhận trong popup. */
 const pendingDecision = ref<ReviewDecision | null>(null);
 
@@ -202,7 +204,7 @@ watch(
     const current = detail.value;
     if (!current?.version || current.video.status !== 'pending_review') return;
     if (current.renders?.preview?.url) return;
-    void store.requestPreview();
+    void store.ensurePreviewWatch();
   },
   { immediate: true },
 );
@@ -297,17 +299,26 @@ watch(
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
       </p>
 
-      <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
-        <AppIcon name="layout-grid" :size="15" class="text-muted" />
-        <span class="text-[0.82rem] font-medium">Khung hình</span>
+      <div class="mb-3 flex flex-nowrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
+        <AppIcon name="layout-grid" :size="15" class="shrink-0 text-muted" />
+        <span class="shrink-0 text-[0.82rem] font-medium">Khung hình</span>
         <AppSelect
           :model-value="previewSize"
           :options="sizeOptions"
-          class="min-w-[240px]"
+          class="min-w-0 flex-1 sm:max-w-[300px]"
           button-class="h-9"
           aria-label="Chọn khung hình"
           @update:model-value="choosePreviewSize"
         />
+        <button
+          type="button"
+          class="btn btn-sm ml-auto shrink-0 whitespace-nowrap"
+          :class="showOverlayPanel ? 'border-primary text-primary' : ''"
+          :disabled="!detail.version"
+          @click="showOverlayPanel = !showOverlayPanel"
+        >
+          <AppIcon name="type" :size="15" /> Chữ &amp; nhạc
+        </button>
       </div>
       <p
         v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
@@ -315,43 +326,64 @@ watch(
       >
         <AppIcon name="rotate-ccw" :size="13" class="animate-spin" /> Đang dựng preview cho bản này…
       </p>
-      <ReviewVideoPreview
-        :product-name="productName"
-        :scenes="scenes"
-        :scene-images="detail.sceneImages ?? {}"
-        :scene-videos="detail.sceneVideos ?? {}"
-        :output-size="previewSize"
-        :active-scene-id="activeSceneId"
-        :seek-token="previewSeekToken"
-        :video-url="activeRender?.url ?? null"
-        :scene-timings="sceneTimings"
-        @scene-change="syncSceneFromPlayback"
-      >
-        <template #timeline>
-          <SceneTimeline
-            :scenes="scenes"
-            :scene-images="detail.sceneImages ?? {}"
-            :scene-videos="detail.sceneVideos ?? {}"
-            :active-scene-id="activeSceneId"
-            :can-upload="canUploadSceneImage"
-            :uploading-scene-id="uploadingSceneId"
-            :scene-timings="sceneTimings"
-            @select="selectScene"
-            @upload="uploadSceneMedia"
-          />
-        </template>
-      </ReviewVideoPreview>
+      <div class="relative">
+        <ReviewVideoPreview
+          :product-name="productName"
+          :scenes="scenes"
+          :scene-images="detail.sceneImages ?? {}"
+          :scene-videos="detail.sceneVideos ?? {}"
+          :output-size="previewSize"
+          :active-scene-id="activeSceneId"
+          :seek-token="previewSeekToken"
+          :video-url="activeRender?.url ?? null"
+          :scene-timings="sceneTimings"
+          @scene-change="syncSceneFromPlayback"
+        >
+          <template #timeline>
+            <SceneTimeline
+              :scenes="scenes"
+              :scene-images="detail.sceneImages ?? {}"
+              :scene-videos="detail.sceneVideos ?? {}"
+              :active-scene-id="activeSceneId"
+              :can-upload="canUploadSceneImage"
+              :uploading-scene-id="uploadingSceneId"
+              :scene-timings="sceneTimings"
+              @select="selectScene"
+              @upload="uploadSceneMedia"
+            />
+          </template>
+        </ReviewVideoPreview>
+
+        <div
+          v-if="showOverlayPanel && detail.version"
+          class="absolute top-3 right-3 bottom-3 z-30 flex w-[min(320px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-xl border border-line bg-surface/95 shadow-2xl backdrop-blur"
+        >
+          <div class="flex items-center justify-between border-b border-line px-3 py-2">
+            <p class="text-[0.85rem] font-semibold">Chữ &amp; nhạc</p>
+            <button
+              type="button"
+              class="icon-btn size-7 text-muted"
+              aria-label="Đóng chữ và nhạc"
+              @click="showOverlayPanel = false"
+            >
+              <AppIcon name="x" :size="15" />
+            </button>
+          </div>
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <ReviewOverlayPanel
+              compact
+              :version-id="detail.version.id"
+              :edit="detail.version.spec.edit ?? EMPTY_EDIT"
+              :default-text="scenes[0]?.narration ?? ''"
+              :can-review="canReview"
+              :busy="busy"
+            />
+          </div>
+        </div>
+      </div>
     </section>
 
     <aside v-if="detail" class="flex flex-col gap-5">
-      <ReviewOverlayPanel
-        v-if="detail.version"
-        :version-id="detail.version.id"
-        :edit="detail.version.spec.edit ?? EMPTY_EDIT"
-        :default-text="scenes[0]?.narration ?? ''"
-        :can-review="canReview"
-        :busy="busy"
-      />
       <section class="card p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-[1.05rem] font-semibold">Kịch bản &amp; cảnh</h2>

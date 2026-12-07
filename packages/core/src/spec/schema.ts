@@ -184,12 +184,18 @@ export function usesAi(spec: VideoSpec): boolean {
   return spec.scenes.some((s) => s.visual.type === 'ai_image' || s.visual.type === 'ai_clip');
 }
 
-/** Ước tính thời lượng khi chưa có TTS (~15 ký tự/giây cho tiếng Việt). */
+/** Ước tính thời lượng khi chưa có TTS (~15 ký tự/giây cho tiếng Việt), làm tròn 0.1s và kẹp 1.5–30s. */
 export const CHARS_PER_SECOND = 15;
+
+export function narrationSeconds(narration: string, rate = 1): number {
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+  const seconds = narration.length / CHARS_PER_SECOND / safeRate;
+  return Math.min(30, Math.max(1.5, Math.round(seconds * 10) / 10));
+}
 
 export function estimateSceneDuration(scene: Scene): number {
   if (scene.duration !== null) return scene.duration;
-  return Math.max(1.5, scene.narration.length / CHARS_PER_SECOND / scene.voice.rate);
+  return narrationSeconds(scene.narration, scene.voice.rate);
 }
 
 export function estimateTotalDuration(spec: VideoSpec): number {

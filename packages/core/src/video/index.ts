@@ -17,6 +17,7 @@ import {
 import { specHash } from '#src/spec/hash.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
 import {
+  narrationSeconds,
   validateSpec,
   type Motion,
   type OutputSize,
@@ -323,8 +324,8 @@ export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEdi
             op: 'update',
             sceneId: input.sceneId,
             changes: input.motion
-              ? { narration: input.narration, visual: { ...gate.scene.visual, motion: input.motion } }
-              : { narration: input.narration },
+              ? { narration: input.narration, duration: narrationSeconds(input.narration, gate.scene.voice.rate), visual: { ...gate.scene.visual, motion: input.motion } }
+              : { narration: input.narration, duration: narrationSeconds(input.narration, gate.scene.voice.rate) },
           },
         ],
       },

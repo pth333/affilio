@@ -40,6 +40,21 @@ import {
   type VideoSpec,
 } from '@affilio/core';
 import { findAssetBySha, insertAsset, listAssetMedia, listAssetMediaByCacheKeys, listTtsAssetsByKeys, updateAssetMeta } from '#src/repositories/asset.repository.ts';
+import {
+  assertUploadKey,
+  digestUploadedFile,
+  extForUploadMime,
+  IMAGE_EXTS,
+  IMAGE_MAX_BYTES,
+  mimeForUploadKey,
+  presignUpload,
+  readUploadedBytes,
+  toDataUrl,
+  uploadedSize,
+  VIDEO_EXTS,
+  VIDEO_MAX_BYTES,
+  type PresignResponse,
+} from '#src/services/upload.service.ts';
 import { listVersionRenders } from '#src/repositories/render.repository.ts';
 import {
   findOwnedVersion,
@@ -516,6 +531,141 @@ export async function uploadSceneImage(
     url: mediaUrl(asset.storageKey),
     versionId: result.versionId,
     versionNo: result.versionNo,
+  };
+}
+
+/** Kiểm tra video/version/cảnh được phép đổi media — dùng chung cho các bước presign. */
+async function sceneUploadGate(
+  db: Db,
+  params: { workspaceId: string; videoId: string; sceneId: string; versionId: string },
+): Promise<{ found: NonNullable<Awaited<ReturnType<typeof findVideoWithProduct>>> }> {
+  const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
+  if (!found) throw notFound('Không tìm thấy video');
+  if (!SCENE_IMAGE_STATUSES.includes(found.video.status)) {
+    throw conflict('Chỉ đổi media cảnh được khi video chờ duyệt, cần sửa, sẵn sàng hoặc lỗi');
+  }
+  const version = await findOwnedVersion(db, {
+    workspaceId: params.workspaceId,
+    videoId: params.videoId,
+    versionId: params.versionId,
+  });
+  if (!version) throw notFound('Không tìm thấy phiên bản video');
+  if (!version.spec.scenes.some((scene) => scene.id === params.sceneId)) {
+    throw badRequest(`Không có cảnh ${params.sceneId}`);
+  }
+  return { found };
+}
+
+/** Cấp URL PUT để browser tải ảnh cảnh trực tiếp lên R2. */
+export async function presignSceneImageUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; videoId: string; sceneId: string; versionId: string; contentType: string; sizeBytes: number },
+): Promise<PresignResponse> {
+  await sceneUploadGate(db, params);
+  const ext = extForUploadMime(params.contentType);
+  if (!ext || !(IMAGE_EXTS as readonly string[]).includes(ext)) {
+    throw badRequest(`Định dạng ảnh chưa hỗ trợ: ${params.contentType}`);
+  }
+  if (params.sizeBytes > IMAGE_MAX_BYTES) throw badRequest('Ảnh tối đa 5 MB');
+  const key = sceneImageKey(params.workspaceId, params.videoId, `${randomUUID()}.${ext}`);
+  return presignUpload(storage, key, params.contentType);
+}
+
+/** Xác nhận ảnh cảnh đã PUT: đọc bytes rồi dùng lại luồng upload ảnh cảnh. */
+export async function confirmSceneImageUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; userId: string; videoId: string; sceneId: string; versionId: string; key: string },
+): Promise<UploadedSceneImage> {
+  await sceneUploadGate(db, params);
+  const key = assertUploadKey(params.key, `images/${params.workspaceId}/scenes/${params.videoId}/`, IMAGE_EXTS);
+  const bytes = await readUploadedBytes(storage, key);
+  const mime = mimeForUploadKey(key);
+  if (!mime) throw badRequest('Định dạng ảnh chưa hỗ trợ');
+  return uploadSceneImage(db, storage, {
+    workspaceId: params.workspaceId,
+    userId: params.userId,
+    videoId: params.videoId,
+    sceneId: params.sceneId,
+    versionId: params.versionId,
+    dataUrl: toDataUrl(bytes, mime),
+  });
+}
+
+/** Cấp URL PUT để browser tải clip cảnh trực tiếp lên R2. */
+export async function presignSceneVideoUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; videoId: string; sceneId: string; versionId: string; contentType: string; sizeBytes: number },
+): Promise<PresignResponse> {
+  await sceneUploadGate(db, params);
+  const ext = extForUploadMime(params.contentType);
+  if (!ext || !(VIDEO_EXTS as readonly string[]).includes(ext)) {
+    throw badRequest(`Định dạng clip chưa hỗ trợ: ${params.contentType}`);
+  }
+  if (params.sizeBytes > VIDEO_MAX_BYTES) throw badRequest('Clip tối đa 25 MB');
+  const key = sceneVideoKey(params.workspaceId, params.videoId, `${randomUUID()}.${ext}`);
+  return presignUpload(storage, key, params.contentType);
+}
+
+/** Xác nhận clip đã PUT: kiểm kích thước, probe độ dài, lưu asset `scene_clip` rồi gắn vào cảnh. */
+export async function confirmSceneVideoUpload(
+  db: Db,
+  storage: Storage,
+  params: { workspaceId: string; userId: string; videoId: string; sceneId: string; versionId: string; key: string },
+): Promise<UploadedSceneVideo> {
+  const { found } = await sceneUploadGate(db, params);
+  const key = assertUploadKey(params.key, `videos/${params.workspaceId}/scenes/${params.videoId}/`, VIDEO_EXTS);
+  await uploadedSize(storage, key, VIDEO_MAX_BYTES);
+  const mime = mimeForUploadKey(key);
+  if (!mime) throw badRequest('Định dạng clip chưa hỗ trợ');
+  const { path, sha256 } = await digestUploadedFile(storage, key);
+  let durationSec: number;
+  try {
+    durationSec = await probeDuration(path);
+  } catch {
+    throw badRequest('Không đọc được clip — kiểm tra ffprobe trong môi trường API');
+  }
+  if (!Number.isFinite(durationSec) || durationSec < 0.5) throw badRequest('Clip quá ngắn (tối thiểu 0.5 giây)');
+  if (durationSec > SCENE_VIDEO_MAX_SECONDS) throw badRequest(`Clip tối đa ${SCENE_VIDEO_MAX_SECONDS} giây`);
+
+  let asset = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+  if (!asset) {
+    try {
+      asset = await insertAsset(db, {
+        id: newId('asset'),
+        workspaceId: params.workspaceId,
+        kind: 'scene_clip',
+        storageKey: key,
+        sha256,
+        mime,
+        productId: found.product.id,
+        source: 'self',
+      });
+    } catch (err) {
+      const raced = await findAssetBySha(db, { workspaceId: params.workspaceId, sha256 });
+      if (!raced) throw err;
+      asset = raced;
+    }
+  }
+  if (!asset) throw new Error('không tạo được asset clip cảnh');
+
+  const result = await applySceneVideo(db, {
+    workspaceId: params.workspaceId,
+    userId: params.userId,
+    videoId: params.videoId,
+    sceneId: params.sceneId,
+    versionId: params.versionId,
+    assetId: asset.id,
+  });
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return {
+    assetId: asset.id,
+    url: mediaUrl(asset.storageKey),
+    versionId: result.versionId,
+    versionNo: result.versionNo,
+    durationSec: Math.round(durationSec * 100) / 100,
   };
 }
 

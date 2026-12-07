@@ -56,6 +56,16 @@ describe('buildDraftSpec', () => {
     expect(r.value.scenes.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
   });
 
+  it('lưu duration ước tính cho từng cảnh (không để null)', () => {
+    const r = buildDraftSpec({ ...base, productImageIds: [] });
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    for (const scene of r.value.scenes) {
+      expect(typeof scene.duration).toBe('number');
+      expect(scene.duration).toBeGreaterThanOrEqual(1.5);
+      expect(scene.duration).toBeLessThanOrEqual(30);
+    }
+  });
+
   it('LLM trả rác thì báo lỗi, không ném', () => {
     expect(buildDraftSpec({ ...base, llmText: 'xin lỗi tôi không làm được', productImageIds: [] }).ok).toBe(false);
     expect(buildDraftSpec({ ...base, llmText: '{"scenes": []}', productImageIds: [] }).ok).toBe(false);

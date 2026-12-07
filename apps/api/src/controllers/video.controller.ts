@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { startPreviewWorkflow } from '@affilio/core';
 import {
   addReviewNoteSchema,
   createVideoSchema,
@@ -8,6 +9,8 @@ import {
   reviseSceneSchema,
   restoreVideoSchema,
   reviewVideoSchema,
+  confirmSceneUploadSchema,
+  presignSceneUploadSchema,
   sceneParamsSchema,
   updateSceneSchema,
   uploadSceneImageSchema,
@@ -19,6 +22,8 @@ import {
 } from '#src/schemas.ts';
 import {
   addSceneNote,
+  confirmSceneImageUpload,
+  confirmSceneVideoUpload,
   createDraftVideo,
   editVideoScene,
   generateSceneImage,
@@ -26,6 +31,8 @@ import {
   getVideoDetail,
   listVersions,
   listVideoPage,
+  presignSceneImageUpload,
+  presignSceneVideoUpload,
   requestVideoPreview,
   requestVideoSceneRevision,
   restoreVideo,
@@ -36,6 +43,19 @@ import {
   uploadSceneVideo,
 } from '#src/services/video.service.ts';
 import { validate } from '#src/shared.ts';
+
+/**
+ * Upload media xong là đẩy luôn job preview vào Temporal (task queue render), không đợi UI
+ * mở trang review mới gọi `/preview`. `startOnce` bỏ qua trường hợp workflow đã chạy.
+ */
+async function enqueuePreview(req: FastifyRequest, videoId: string, versionId: string): Promise<void> {
+  const { temporal, session } = req.server.deps;
+  try {
+    await startPreviewWorkflow(temporal, { workspaceId: session.workspaceId, videoId, versionId });
+  } catch (err) {
+    req.log.warn({ err, videoId, versionId }, 'không đẩy được preview vào queue sau upload');
+  }
+}
 
 /**
  * Tầng controller của video: nhận request, validate đầu vào, gọi service và trả response.
@@ -96,6 +116,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, versionId: result.versionId }, 'người dùng khôi phục phiên bản video');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(200).send(result);
   },
 
@@ -141,6 +162,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, sceneId, versionId: result.versionId }, 'người dùng sửa cảnh');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(200).send(result);
   },
 
@@ -156,6 +178,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, versionId: result.versionId }, 'người dùng đổi lớp chữ/nhạc');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(200).send(result);
   },
 
@@ -171,6 +194,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, versionId: result.versionId, size: body.size }, 'người dùng đổi kích thước xuất');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(200).send(result);
   },
 
@@ -187,6 +211,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, sceneId, assetId: result.assetId }, 'người dùng upload ảnh cảnh');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(201).send(result);
   },
 
@@ -203,6 +228,67 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, sceneId, assetId: result.assetId, durationSec: result.durationSec }, 'người dùng upload clip cảnh');
+    await enqueuePreview(req, id, result.versionId);
+    return reply.status(201).send(result);
+  },
+
+  /** Cấp presigned URL để browser PUT ảnh cảnh trực tiếp lên R2. */
+  async presignSceneImage(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const input = validate(presignSceneUploadSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await presignSceneImageUpload(db, storage, {
+      workspaceId: session.workspaceId,
+      videoId: id,
+      sceneId,
+      ...input,
+    });
+    return reply.send(result);
+  },
+
+  /** Xác nhận ảnh cảnh đã PUT lên R2. */
+  async confirmSceneImage(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const body = validate(confirmSceneUploadSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await confirmSceneImageUpload(db, storage, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      sceneId,
+      ...body,
+    });
+    await enqueuePreview(req, id, result.versionId);
+    return reply.status(201).send(result);
+  },
+
+  /** Cấp presigned URL để browser PUT clip cảnh trực tiếp lên R2. */
+  async presignSceneVideo(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const input = validate(presignSceneUploadSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await presignSceneVideoUpload(db, storage, {
+      workspaceId: session.workspaceId,
+      videoId: id,
+      sceneId,
+      ...input,
+    });
+    return reply.send(result);
+  },
+
+  /** Xác nhận clip cảnh đã PUT lên R2. */
+  async confirmSceneVideo(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id, sceneId } = validate(sceneParamsSchema, req.params);
+    const body = validate(confirmSceneUploadSchema, req.body);
+    const { db, storage, session } = req.server.deps;
+    const result = await confirmSceneVideoUpload(db, storage, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      sceneId,
+      ...body,
+    });
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(201).send(result);
   },
 
@@ -233,6 +319,7 @@ export const videoController = {
       ...body,
     });
     req.log.info({ videoId: id, sceneId, versionId: result.versionId }, 'người dùng đổi prompt ảnh cảnh');
+    await enqueuePreview(req, id, result.versionId);
     return reply.status(200).send(result);
   },
 
