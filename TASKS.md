@@ -7,7 +7,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 
 > Đọc hết file này trước khi sửa code. Mục 7 và mục 10 là quy tắc **bắt buộc**.
 
-## 0. Tiến độ dự án (cập nhật 2026-12-04)
+## 0. Tiến độ dự án (cập nhật 2026-12-07)
 
 > Commit gần nhất đã push: xem `git log -1` — nhánh `main`.
 
@@ -55,6 +55,10 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Ảnh sản phẩm, ảnh cảnh upload và ảnh AI đều lưu qua Storage → R2 khi bật.
 - [x] `/api/media/*` đọc từ R2 (cache local) và vẫn kiểm tra workspace.
 - [x] `.env.example` có đủ `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT`, `R2_CACHE_DIR`.
+- [x] Presign upload (SigV4 query signing): `POST …/presign` → browser PUT thẳng R2 → `POST …/confirm`; áp cho ảnh sản phẩm, ảnh cảnh và clip cảnh.
+- [x] Fallback relay base64 khi driver `local`/R2 chưa có CORS/PUT lỗi, để dev không cần R2 vẫn upload được.
+- [x] `Storage.presignPut()` + `head()`; CLI `storage:cors --origins …` đặt CORS bucket (token hiện tại cần quyền bucket-admin, nếu 403 thì dán CORS trong dashboard).
+- [x] Key do server cấp; confirm kiểm tra prefix workspace/tài nguyên, `<uuid>.<ext>`, kích thước thật từ HEAD (ảnh 5MB, clip 25MB/60s).
 
 #### Kịch bản & Temporal
 - [x] Thư viện kịch bản: AI viết, viết tay, sửa, archive, tạo video từ đúng version.
@@ -97,6 +101,8 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Timeline dạng clip có thumbnail, số cảnh, thời lượng.
 - [x] Bấm clip timeline → preview chuyển đúng cảnh, không nhảy xuống editor.
 - [x] Upload ảnh riêng cho từng cảnh từ timeline (png/jpeg/webp ≤ 5MB).
+- [x] Upload **clip** cho cảnh (mp4/webm/mov ≤ 25MB, ≤ 60s) từ timeline hoặc danh sách cảnh; cảnh chuyển `visual.type='video'`, giữ tiếng gốc của clip.
+- [x] Timeline/khung preview phát clip nguồn (muted) khi chưa có mp4; sửa lỗi ảnh bìa đè lên `<video>` làm mất nút play.
 - [x] Ảnh cảnh lưu asset kind `scene_image`, dedupe sha256, gắn vào spec, khóa cảnh `user_edit`.
 
 #### Text / Music (Phase 1)
@@ -118,6 +124,14 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Version chưa có mp4 → tự dựng preview: `POST /api/videos/:id/preview`, workflow `videoPreviewWorkflow` (idempotent theo versionId), nhãn “Đang dựng preview…”.
 - [x] Đổi prompt ảnh AI một cảnh: `POST /api/videos/:id/scenes/:sceneId/image/generate {versionId, prompt}` → version mới + sinh ảnh ngay (chỉ cảnh đó).
 - [x] `STORAGE_DIR` tương đối tính từ gốc repo → api/worker dùng chung một thư mục (trước đó mỗi bên một chỗ nên ảnh 404).
+- [x] Cảnh `video` (clip tải lên/AI có asset): chuẩn hoá khung/fps/codec, cắt theo `scene.duration`, map tiếng clip hoặc chèn `anullsrc`, rồi concat.
+- [x] `probeMediaInfo` (duration + có audio) và `clipSceneDuration` (min với thời lượng cảnh).
+- [x] Chống giật zoom/pan: canvas trước `zoompan` 4× cho preview, 3× cho final; `RENDER_PRESET_VERSION` tăng khi đổi filter.
+- [x] Heartbeat định kỳ trong lúc ffmpeg chạy (cảnh clip dài/burn/mix) để Temporal không kill activity.
+- [x] `scene.duration` được lưu vào spec khi tạo kịch bản, tính lại khi sửa lời thoại hoặc AI revise; render dùng đúng giá trị này.
+- [x] Preview do **backend enqueue** sau mọi thao tác tạo version; UI bỏ trigger `/preview`, chỉ poll detail (kèm fallback một lần sau ~20s).
+- [x] TTS đa giọng Edge (HoaiMy/NamMinh) theo `voice.name` của template, áp `voice.rate`; fallback Edge → Google → im lặng.
+- [x] Kịch bản LLM: tăng `LLM_SCRIPT_MAX_TOKENS`/`LLM_REVISE_MAX_TOKENS`, vá JSON bị cắt cụt ở cuối, báo lỗi rõ khi cắt giữa chuỗi.
 
 - [x] Migration `0006_cheerful_jackpot`: thêm `render.spec_hash` + index `render_cache_idx` (cache preview theo spec + khung hình).
 
