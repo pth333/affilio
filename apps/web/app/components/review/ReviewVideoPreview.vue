@@ -32,8 +32,6 @@ const videoRef = ref<HTMLVideoElement | null>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const stageSize = ref({ width: 0, height: 0 });
 let stageObserver: ResizeObserver | null = null;
-/** Bỏ qua một lần seek khi activeSceneId vừa được đồng bộ từ chính video đang phát. */
-let skipNextSeek = false;
 /** Đang seek do code/browser: chặn timeupdate cập nhật highlight lung tung giữa chừng. */
 let programmaticSeek = false;
 
@@ -117,13 +115,8 @@ function syncSceneFromPlayback(): void {
     timeline.value.find((entry) => current >= entry.start && current < entry.start + entry.seconds) ??
     timeline.value.at(-1);
   if (!item || item.scene.id === props.activeSceneId) return;
-
-  skipNextSeek = true;
+  // Chỉ đổi highlight; KHÔNG seek ngược về đầu cảnh — nếu không video sẽ giật/lùi mỗi lần qua cảnh.
   emit('scene-change', item.scene.id);
-  // Nếu page không đổi (ví dụ cảnh đã active), mở lại seek cho lần bấm sau.
-  requestAnimationFrame(() => {
-    skipNextSeek = false;
-  });
 }
 
 /** Seek (cả code lẫn tua tay) xong mới đồng bộ highlight theo đúng cảnh đích. */
@@ -133,12 +126,10 @@ function handleVideoSeeked(): void {
 }
 
 watch(
-  () => [props.activeSceneId, props.videoUrl, props.seekToken] as const,
+  // Chỉ seek khi đổi video hoặc người dùng bấm timeline (`seekToken`), không seek khi highlight
+  // tự chạy theo playback — nếu seek theo activeSceneId, video sẽ nhảy lùi ở mỗi ranh giới cảnh.
+  () => [props.videoUrl, props.seekToken] as const,
   async () => {
-    if (skipNextSeek) {
-      skipNextSeek = false;
-      return;
-    }
     await nextTick();
     seekToActiveScene();
   },
