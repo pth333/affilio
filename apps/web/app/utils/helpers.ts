@@ -182,8 +182,8 @@ export const MOTION_LABEL: Record<string, string> = {
 
 /** Giọng đọc có sẵn cho định dạng kịch bản; khớp provider `edge` của template trong core. */
 export const TEMPLATE_VOICES = [
-  { provider: 'edge', name: 'vi-VN-HoaiMyNeural', label: 'Nữ — HoaiMy' },
-  { provider: 'edge', name: 'vi-VN-NamMinhNeural', label: 'Nam — NamMinh' },
+  { provider: 'edge', name: 'vi-VN-HoaiMyNeural', language: 'vi-VN', label: 'Nữ — HoaiMy' },
+  { provider: 'edge', name: 'vi-VN-NamMinhNeural', language: 'vi-VN', label: 'Nam — NamMinh' },
 ] as const;
 
 /** "vi-VN-HoaiMyNeural" → "Nữ — HoaiMy"; giọng lạ (chưa khai báo) thì giữ nguyên tên. */

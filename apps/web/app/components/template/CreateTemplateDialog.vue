@@ -80,7 +80,7 @@ async function submit(): Promise<void> {
         ...(scene.motion ? { motion: scene.motion } : {}),
       })),
       tone: tone.value.trim() || DEFAULT_TONE,
-      voice: { provider: voice.value.provider, name: voice.value.name },
+      voice: { provider: voice.value.provider, name: voice.value.name, language: voice.value.language },
       maxSentencesPerScene: maxSentences.value,
       motion: motion.value,
     };

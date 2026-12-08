@@ -15,8 +15,9 @@ import {
   updateSceneSchema,
   uploadSceneImageSchema,
   uploadSceneVideoSchema,
-  updateVideoEditSchema,
   updateOutputSizeSchema,
+  updateVideoEditSchema,
+  updateVideoVoiceSchema,
   versionParamsSchema,
   videoListQuerySchema,
 } from '#src/schemas.ts';
@@ -39,6 +40,7 @@ import {
   submitReview,
   updateOutputSize,
   updateVideoEdit as saveVideoEdit,
+  updateVideoVoice,
   uploadSceneImage,
   uploadSceneVideo,
 } from '#src/services/video.service.ts';
@@ -79,6 +81,7 @@ export const videoController = {
       imageModel: providers.image.model,
       storage,
       ffprobeBin: config.FFPROBE_BIN,
+      ttsProvider: providers.tts.provider,
     });
     // Bản preview được render bằng preset cũ (vd. track tiếng bị hỏng do concat lệch sample rate)
     // → tự đẩy job render lại để mở video là có bản mới, không cần thao tác tay.
@@ -296,6 +299,22 @@ export const videoController = {
     });
     await enqueuePreview(req, id, result.versionId);
     return reply.status(201).send(result);
+  },
+
+  /** Đổi giọng đọc cho cả video rồi enqueue preview. */
+  async updateVoice(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(idParamsSchema, req.params);
+    const body = validate(updateVideoVoiceSchema, req.body);
+    const { db, session } = req.server.deps;
+    const result = await updateVideoVoice(db, {
+      workspaceId: session.workspaceId,
+      userId: session.userId,
+      videoId: id,
+      ...body,
+    });
+    req.log.info({ videoId: id, versionId: result.versionId, voice: body.name, changed: result.changed }, 'người dùng đổi giọng đọc');
+    if (result.changed) await enqueuePreview(req, id, result.versionId);
+    return reply.status(200).send(result);
   },
 
   /** Dựng preview (mp4) cho phiên bản đang xem khi chưa có render. */

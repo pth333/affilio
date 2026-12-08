@@ -59,7 +59,7 @@ export async function ensureSceneAudio(
   for (const scene of spec.scenes) {
     // Cảnh clip đã có tiếng riêng (video AI reference-to-video) → không sinh TTS đè lên.
     if (scene.visual.type === 'video') continue;
-    const key = ttsKey(scene.narration, scene.voice);
+    const key = ttsKey(scene.narration, scene.voice, tts.provider);
     const [cached] = await db
       .select()
       .from(asset)

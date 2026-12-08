@@ -160,7 +160,7 @@ export interface AssembleSpecInput {
   scenes: readonly { role: SceneRole; narration: string; prompt?: string | null | undefined }[];
   productId: string;
   productImageIds: readonly string[];
-  voice: { provider: string; name: string };
+  voice: { provider: string; name: string; language?: string | undefined };
   template?: { id: string; version: number } | undefined;
   /** Nội dung template để lấy hiệu ứng mặc định cho từng cảnh; thiếu thì không hiệu ứng. */
   templateContent?: TemplateContent | undefined;
@@ -189,7 +189,12 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
       narration: s.narration.trim(),
       // Lưu sẵn thời lượng ước tính để timeline/render dùng cùng một nguồn; sửa lời thoại sẽ tính lại.
       duration: narrationSeconds(s.narration.trim()),
-      voice: { provider: input.voice.provider, name: input.voice.name, rate: 1 },
+      voice: {
+        provider: input.voice.provider,
+        name: input.voice.name,
+        ...(input.voice.language ? { language: input.voice.language } : {}),
+        rate: 1,
+      },
       visual: useProductImage
         ? { type: 'image', asset_id: images[imageIdx++ % images.length] ?? null, motion }
         : { type: 'ai_image', prompt: s.prompt ?? `product photo for ${role} scene, vertical 9:16`, asset_id: null, motion },

@@ -45,9 +45,17 @@ const envSchema = z.object({
   /** ffprobe (cùng bộ với FFmpeg) — dùng để đọc độ dài ảnh/audio. */
   FFPROBE_BIN: z.string().default('ffprobe'),
 
-  /** TTS: auto = Edge (nhiều giọng) → Google → im lặng; edge; google; stub. */
-  TTS_PROVIDER: z.enum(['auto', 'edge', 'google', 'stub']).default('auto'),
+  /** TTS: auto = Cloud nếu có cấu hình → Edge → Google → im lặng; edge; google; google-cloud; stub. */
+  TTS_PROVIDER: z.enum(['auto', 'edge', 'google', 'google-cloud', 'stub']).default('auto'),
   TTS_LANGUAGE: z.string().default('vi'),
+  /** Google Cloud Text-to-Speech: dùng API key hoặc service account JSON (đường dẫn hoặc nội dung JSON). */
+  GOOGLE_TTS_API_KEY: optionalString,
+  GOOGLE_TTS_CREDENTIALS: optionalString,
+  /** Mã ngôn ngữ Cloud TTS (khác `TTS_LANGUAGE` của Google Translate). */
+  GOOGLE_TTS_LANGUAGE: z.string().default('vi-VN'),
+  /** Tên giọng Cloud cho nữ/nam; template đang lưu tên Edge nên được map sang hai giọng này. */
+  GOOGLE_TTS_VOICE_FEMALE: z.string().default('vi-VN-Neural2-A'),
+  GOOGLE_TTS_VOICE_MALE: z.string().default('vi-VN-Neural2-D'),
   /** Thư mục font .ttf/.otf cho chữ burn vào video (tương đối tính từ gốc repo). */
   FONT_DIR: z.string().default('./assets/fonts'),
   /** Thư mục nhạc nền `<track>.mp3` cho mix nhạc. */

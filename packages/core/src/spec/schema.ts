@@ -75,6 +75,8 @@ export const MASCOT_POSITIONS = ['right_mid', 'left_mid'] as const;
 export const voiceSchema = z.object({
   provider: z.string().min(1),
   name: z.string().min(1),
+  /** Ngôn ngữ BCP-47 (vd. `vi-VN`) — nguồn chính cho TTS, env chỉ là fallback. */
+  language: z.string().min(2).max(10).optional(),
   rate: z.number().min(0.5).max(2).default(1),
   delivery: z.string().optional(),
 });

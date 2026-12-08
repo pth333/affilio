@@ -17,6 +17,38 @@ export interface VideoRenderRow {
   error: string | null;
 }
 
+/** Bản render done gần nhất của một video (bất kể version) — dùng khi bản hiện tại lỗi/chưa có. */
+export interface LatestRenderRow {
+  assetId: string;
+  storageKey: string;
+  versionId: string;
+  versionNo: number;
+  meta: AssetMeta | null;
+  createdAt: Date;
+}
+
+export async function findLatestDoneRender(
+  db: Executor,
+  { videoId, kind }: { videoId: string; kind: 'preview' | 'final' },
+): Promise<LatestRenderRow | null> {
+  const [row] = await db
+    .select({
+      assetId: asset.id,
+      storageKey: asset.storageKey,
+      versionId: render.videoVersionId,
+      versionNo: videoVersion.versionNo,
+      meta: asset.meta,
+      createdAt: render.createdAt,
+    })
+    .from(render)
+    .innerJoin(videoVersion, eq(videoVersion.id, render.videoVersionId))
+    .innerJoin(asset, eq(asset.id, render.assetId))
+    .where(and(eq(videoVersion.videoId, videoId), eq(render.kind, kind), eq(render.status, 'done')))
+    .orderBy(desc(render.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Render của MỘT version (preview/final, mới nhất mỗi loại) để UI phát lại. */
 export async function listVersionRenders(
   db: Executor,

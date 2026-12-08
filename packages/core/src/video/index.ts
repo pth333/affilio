@@ -14,7 +14,7 @@ import {
   type VersionSource,
   type VideoStatus,
 } from '#src/db/schema.ts';
-import { specHash } from '#src/spec/hash.ts';
+import { specHash, stableStringify } from '#src/spec/hash.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
 import {
   narrationSeconds,
@@ -340,7 +340,7 @@ export interface EditSceneInput extends SceneGateInput {
 }
 
 export type SceneEditResult =
-  | { ok: true; versionId: string; versionNo: number }
+  | { ok: true; versionId: string; versionNo: number; /** false = dữ liệu không đổi, không tạo version mới. */ changed?: boolean }
   | { ok: false; reason: SceneWriteFailure; message: string };
 
 /** Người dùng sửa lời thoại (và/hoặc hiệu ứng) một cảnh: tạo phiên bản mới và giữ video trong hộp duyệt. */
@@ -385,6 +385,80 @@ export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEdi
       data: { versionId: input.versionId, sceneId: input.sceneId, newVersionId: version.id },
     });
     return { ok: true, versionId: version.id, versionNo: version.versionNo };
+  });
+}
+
+export interface SetVideoVoiceInput extends VersionGateInput {
+  userId: string;
+  /** Giọng chọn ở màn preview/template: áp cho mọi cảnh của video. */
+  voice: { name: string; language?: string | undefined; rate?: number | undefined };
+}
+
+/**
+ * Đổi giọng đọc cho toàn bộ cảnh của video (nguồn chính là spec, không phải env):
+ * tạo version mới, video về chờ duyệt, backend tự enqueue preview.
+ */
+export async function setVideoVoice(db: Db, input: SetVideoVoiceInput): Promise<SceneEditResult> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx
+      .select()
+      .from(video)
+      .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)))
+      .for('update');
+    if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
+    if (!SCENE_IMAGE_STATUSES.includes(v.status)) {
+      return { ok: false, reason: 'not_reviewable', message: `video đang ở trạng thái ${v.status}, chưa đổi giọng được` };
+    }
+    if (v.currentVersionId !== input.versionId) {
+      return { ok: false, reason: 'stale_version', message: 'video đã có phiên bản mới hơn, tải lại để xem' };
+    }
+
+    const [version] = await tx.select().from(videoVersion).where(eq(videoVersion.id, input.versionId));
+    if (!version) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản video' };
+
+    const nextSpec = {
+      ...version.spec,
+      scenes: version.spec.scenes.map((scene) => ({
+        ...scene,
+        voice: {
+          ...scene.voice,
+          name: input.voice.name,
+          ...(input.voice.language ? { language: input.voice.language } : {}),
+          ...(input.voice.rate !== undefined ? { rate: input.voice.rate } : {}),
+        },
+      })),
+    };
+    const validated = validateSpec(nextSpec);
+    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
+
+    // Chọn lại đúng giọng đang dùng → không tạo version, không dựng lại video.
+    if (stableStringify(validated.value) === stableStringify(version.spec)) {
+      return { ok: true, versionId: version.id, versionNo: version.versionNo, changed: false };
+    }
+
+    const created = await createVersion(tx, {
+      videoId: v.id,
+      spec: validated.value,
+      source: 'user_edit',
+      authorUserId: input.userId,
+      parentVersionId: input.versionId,
+      changeSummary: `đổi giọng đọc ${input.voice.name}`,
+    });
+    await transitionVideo(tx, {
+      videoId: v.id,
+      from: [v.status],
+      to: 'pending_review',
+      set: { approvedVersionId: null, failedReason: null, failedStep: null },
+    });
+    await writeAudit(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      action: 'video.voice',
+      targetType: 'video',
+      targetId: v.id,
+      data: { versionId: input.versionId, newVersionId: created.id, voice: input.voice },
+    });
+    return { ok: true, versionId: created.id, versionNo: created.versionNo, changed: true };
   });
 }
 

@@ -202,6 +202,28 @@ export interface VideoDetail {
       sceneTimings?: SceneTiming[];
     } | null;
   };
+  /** Bản dựng preview gần nhất của version cũ khi bản hiện tại lỗi/chưa có. */
+  lastPreview?: {
+    status: string;
+    url: string | null;
+    finishedAt: string | null;
+    versionNo: number;
+    error?: string;
+    sceneTimings?: SceneTiming[];
+  } | null;
+}
+
+export interface VoiceOption {
+  provider: string;
+  name: string;
+  language: string;
+  gender: 'female' | 'male';
+  label: string;
+}
+
+export interface VoiceCatalog {
+  activeProvider: string;
+  voices: VoiceOption[];
 }
 
 export const STATUS_LABEL: Record<VideoStatus, string> = {
@@ -280,7 +302,7 @@ export interface ScriptTemplate {
   content: {
     scenes: { role: string; brief?: string; motion?: string }[];
     tone: string;
-    voice: { provider: string; name: string };
+    voice: { provider: string; name: string; language?: string };
     maxSentencesPerScene: number;
     /** Hiệu ứng mặc định của template; cảnh không khai báo `motion` riêng thì dùng giá trị này. */
     motion?: string;

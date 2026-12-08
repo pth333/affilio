@@ -20,6 +20,7 @@ import {
   setSceneImage as applySceneImage,
   setSceneImagePrompt,
   setSceneVideo as applySceneVideo,
+  setVideoVoice as applyVideoVoice,
   startRenderFinalWorkflow,
   startPreviewWorkflow,
   templateContentFor,
@@ -55,7 +56,7 @@ import {
   VIDEO_MAX_BYTES,
   type PresignResponse,
 } from '#src/services/upload.service.ts';
-import { listVersionRenders } from '#src/repositories/render.repository.ts';
+import { findLatestDoneRender, listVersionRenders } from '#src/repositories/render.repository.ts';
 import {
   findOwnedVersion,
   findVersionBundle,
@@ -107,6 +108,8 @@ export type VideoDetail = VideoWithProduct & VersionBundle & {
   sceneMotionDefaults: Record<string, Motion>;
   /** Bản render của version đang xem để UI phát lại. */
   renders: { preview: VideoRenderOutput | null; final: VideoRenderOutput | null };
+  /** Bản dựng gần nhất của version cũ khi bản hiện tại lỗi/chưa có — để vẫn xem được. */
+  lastPreview?: (VideoRenderOutput & { versionNo: number }) | null;
 };
 
 /**
@@ -116,16 +119,16 @@ export type VideoDetail = VideoWithProduct & VersionBundle & {
 async function resolveSceneTimings(
   db: Db,
   storage: Storage,
-  params: { workspaceId: string; spec: VideoSpec; ffprobeBin?: string },
+  params: { workspaceId: string; spec: VideoSpec; ffprobeBin?: string; ttsProvider?: string },
 ): Promise<SceneTiming[]> {
-  const keys = params.spec.scenes.map((scene) => ttsKey(scene.narration, scene.voice));
+  const keys = params.spec.scenes.map((scene) => ttsKey(scene.narration, scene.voice, params.ttsProvider));
   const rows = await listTtsAssetsByKeys(db, { workspaceId: params.workspaceId, cacheKeys: keys });
   const byKey = new Map(rows.map((row) => [row.cacheKey, row]));
 
   let cursor = 0;
   const timings: SceneTiming[] = [];
   for (const scene of params.spec.scenes) {
-    const row = byKey.get(ttsKey(scene.narration, scene.voice));
+    const row = byKey.get(ttsKey(scene.narration, scene.voice, params.ttsProvider));
     let audioSeconds = typeof row?.meta?.duration === 'number' ? row.meta.duration : null;
     if (row && audioSeconds === null) {
       try {
@@ -147,7 +150,7 @@ async function resolveSceneTimings(
 async function versionRenders(
   db: Db,
   { videoId, versionId }: { videoId: string; versionId: string },
-  fallback?: { workspaceId: string; storage: Storage; spec: VideoSpec; ffprobeBin?: string },
+  fallback?: { workspaceId: string; storage: Storage; spec: VideoSpec; ffprobeBin?: string; ttsProvider?: string },
 ): Promise<VideoDetail['renders']> {
   const rows = await listVersionRenders(db, { videoId, versionId });
   const needsFallback = Boolean(fallback) && rows.some((row) => !row.meta?.sceneTimings?.length);
@@ -298,6 +301,23 @@ async function sceneDefaultMotions(
   return Object.fromEntries(spec.scenes.map((scene, index) => [scene.id, templateSceneMotion(content, index)]));
 }
 
+/** Bản dựng preview done gần nhất của version khác (khi version hiện tại lỗi/chưa có bản dựng). */
+async function lastDonePreview(
+  db: Db,
+  videoId: string,
+  currentVersionId: string,
+): Promise<(VideoRenderOutput & { versionNo: number }) | null> {
+  const row = await findLatestDoneRender(db, { videoId, kind: 'preview' });
+  if (!row || row.versionId === currentVersionId) return null;
+  return {
+    status: 'done',
+    url: `${mediaUrl(row.storageKey)}?v=${row.assetId}`,
+    finishedAt: row.createdAt.toISOString(),
+    ...(row.meta?.sceneTimings?.length ? { sceneTimings: row.meta.sceneTimings } : {}),
+    versionNo: row.versionNo,
+  };
+}
+
 export async function getVideoDetail(
   db: Db,
   params: {
@@ -307,6 +327,8 @@ export async function getVideoDetail(
     /** Có storage thì có thể tái tạo sceneTimings cho bản render cũ. */
     storage?: Storage;
     ffprobeBin?: string;
+    /** Provider TTS đang bật, để tra đúng cache giọng đọc (đổi provider là đổi key). */
+    ttsProvider?: string;
   },
 ): Promise<VideoDetail> {
   const row = await findVideoWithProduct(db, params);
@@ -334,10 +356,12 @@ export async function getVideoDetail(
                 storage: params.storage,
                 spec: bundle.version.spec,
                 ...(params.ffprobeBin ? { ffprobeBin: params.ffprobeBin } : {}),
+                ...(params.ttsProvider ? { ttsProvider: params.ttsProvider } : {}),
               }
             : undefined,
         )
       : { preview: null, final: null },
+    lastPreview: bundle.version ? await lastDonePreview(db, params.videoId, bundle.version.id) : null,
   };
 }
 
@@ -403,6 +427,36 @@ export async function editVideoScene(db: Db, params: EditVideoSceneParams): Prom
   const result = await editScene(db, params);
   if (!result.ok) throw sceneWriteError(result.reason, result.message);
   return { versionId: result.versionId, versionNo: result.versionNo };
+}
+
+export interface UpdateVideoVoiceParams {
+  workspaceId: string;
+  userId: string;
+  videoId: string;
+  versionId: string;
+  name: string;
+  language?: string | undefined;
+  rate?: number | undefined;
+}
+
+/** Đổi giọng đọc cho cả video (lưu vào spec) — màn preview dùng thay vì sửa env. */
+export async function updateVideoVoice(
+  db: Db,
+  params: UpdateVideoVoiceParams,
+): Promise<{ versionId: string; versionNo: number; changed: boolean }> {
+  const result = await applyVideoVoice(db, {
+    workspaceId: params.workspaceId,
+    userId: params.userId,
+    videoId: params.videoId,
+    versionId: params.versionId,
+    voice: {
+      name: params.name,
+      ...(params.language !== undefined ? { language: params.language } : {}),
+      ...(params.rate !== undefined ? { rate: params.rate } : {}),
+    },
+  });
+  if (!result.ok) throw sceneWriteError(result.reason, result.message);
+  return { versionId: result.versionId, versionNo: result.versionNo, changed: result.changed ?? true };
 }
 
 export interface UpdateVideoEditParams {

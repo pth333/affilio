@@ -141,4 +141,7 @@ export const videoApi = {
   /** Đổi kích thước xuất; video ready/failed sẽ quay về chờ duyệt. */
   updateOutputSize: (id: string, body: { versionId: string; size: OutputSize }, config?: AxiosRequestConfig) =>
     http.patch<{ versionId: string; versionNo: number }>(`${buildVideoPath(id)}/output-size`, body, config),
+  /** Đổi giọng đọc cho cả video; giọng lưu vào spec chứ không phải env. */
+  setVoice: (id: string, body: { versionId: string; name: string; language?: string; rate?: number }, config?: AxiosRequestConfig) =>
+    http.patch<{ versionId: string; versionNo: number; changed: boolean }>(`${buildVideoPath(id)}/voice`, body, config),
 };

@@ -523,9 +523,14 @@ export function createProviders(config: {
   CF_WORKER_AI_URL?: string;
   /** Ép tên field ảnh tham chiếu cho flux-2; bỏ trống = tự dò. */
   CF_IMAGE_REF_FIELD?: string;
-  /** TTS: `auto` thử Google rồi fallback im lặng; `google`; `stub`. */
-  TTS_PROVIDER?: "auto" | "edge" | "google" | "stub";
+  /** TTS: `auto` thử Cloud (nếu cấu hình) → Edge → Google rồi fallback im lặng. */
+  TTS_PROVIDER?: "auto" | "edge" | "google" | "google-cloud" | "stub";
   TTS_LANGUAGE?: string;
+  GOOGLE_TTS_API_KEY?: string;
+  GOOGLE_TTS_CREDENTIALS?: string;
+  GOOGLE_TTS_LANGUAGE?: string;
+  GOOGLE_TTS_VOICE_FEMALE?: string;
+  GOOGLE_TTS_VOICE_MALE?: string;
 }): ProviderSet {
   const apiToken = config.CF_API_TOKEN;
   const accountId = config.CF_ACCOUNT_ID ?? "";
@@ -565,6 +570,12 @@ export function createProviders(config: {
     tts: createTts({
       mode: config.TTS_PROVIDER ?? "auto",
       ...(config.TTS_LANGUAGE ? { language: config.TTS_LANGUAGE } : {}),
+      googleCloud: {
+        ...(config.GOOGLE_TTS_API_KEY ? { apiKey: config.GOOGLE_TTS_API_KEY } : {}),
+        ...(config.GOOGLE_TTS_CREDENTIALS ? { credentials: config.GOOGLE_TTS_CREDENTIALS } : {}),
+        language: config.GOOGLE_TTS_LANGUAGE,
+        voices: { female: config.GOOGLE_TTS_VOICE_FEMALE, male: config.GOOGLE_TTS_VOICE_MALE },
+      },
     }),
     dailyLimits: cloudflare
       ? { cloudflare: config.CF_DAILY_NEURONS ?? DEFAULT_CF_DAILY_NEURONS }

@@ -3,6 +3,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { videoApi } from '~/api/video';
+import { voiceApi } from '~/api/voice';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { message } from '~/composables/useMessage';
 import type {
@@ -14,6 +15,7 @@ import type {
   VideoStatus,
   VideoVersionDetail,
   VideoVersionSummary,
+  VoiceCatalog,
   OutputSize,
 } from '~/types';
 
@@ -414,6 +416,49 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
+  /** Danh mục giọng đọc (nguồn chung với template/spec); nạp một lần cho màn preview. */
+  const voiceCatalog = ref<VoiceCatalog | null>(null);
+  const voiceSaving = ref(false);
+
+  async function loadVoices(): Promise<void> {
+    if (voiceCatalog.value) return;
+    try {
+      voiceCatalog.value = await voiceApi.getVoices({ silent: true });
+    } catch {
+      // Không chặn trang review nếu API danh mục giọng lỗi; dropdown sẽ trống.
+    }
+  }
+
+  /** Đổi giọng đọc cho cả video: lưu vào spec, backend tạo version và tự enqueue preview. */
+  async function setVoice(name: string, language?: string): Promise<boolean> {
+    const version = detail.value?.version;
+    if (!version || !canChangeOutputSize.value || voiceSaving.value || busy.value) return false;
+    const option = voiceCatalog.value?.voices.find((voice) => voice.name === name);
+    const resolvedLanguage = language ?? option?.language;
+    voiceSaving.value = true;
+    busy.value = true;
+    try {
+      const result = await videoApi.setVoice(selectedId.value, {
+        versionId: version.id,
+        name,
+        ...(resolvedLanguage ? { language: resolvedLanguage } : {}),
+      });
+      if (!result.changed) {
+        // Cùng giọng/ngôn ngữ → backend không tạo version, không cần dựng lại.
+        message.info('Giọng đọc không thay đổi — không dựng lại video.');
+        return false;
+      }
+      message.success('Đã đổi giọng đọc — đang dựng lại preview.');
+      await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      voiceSaving.value = false;
+      busy.value = false;
+    }
+  }
+
   /** Đổi lớp chữ/nhạc tuỳ chọn; tạo phiên bản mới và vẫn giữ video trong hộp duyệt. */
   async function saveEdit(edit: VideoEdit): Promise<boolean> {
     const version = detail.value?.version;
@@ -627,6 +672,8 @@ export const useReviewStore = defineStore('review', () => {
     regeneratingSceneId,
     previewRequestedVersion,
     uploadingSceneId,
+    voiceCatalog,
+    voiceSaving,
     // giá trị suy ra
     pendingCount,
     failedCount,
@@ -660,6 +707,8 @@ export const useReviewStore = defineStore('review', () => {
     reviseScene,
     regenerateSceneImage,
     ensurePreviewWatch,
+    loadVoices,
+    setVoice,
     uploadSceneImage,
     uploadSceneVideo,
     saveEdit,

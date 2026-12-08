@@ -104,8 +104,12 @@ export function sceneHash({ scene, imageModel, subtitleStyle, presetName, output
   );
 }
 
-export function ttsKey(narration: string, voice: Scene['voice']): string {
-  return sha256(stableStringify({ narration, voice }));
+/**
+ * Khóa cache giọng đọc. `provider` phải là provider TTS đang bật (vd. `google-cloud`, `edge`) để
+ * đổi nhà cung cấp là sinh lại audio thay vì dùng lại file MP3 của provider cũ.
+ */
+export function ttsKey(narration: string, voice: Scene['voice'], provider?: string): string {
+  return sha256(stableStringify({ narration, voice, ...(provider ? { provider } : {}) }));
 }
 
 export function imageKey(input: {

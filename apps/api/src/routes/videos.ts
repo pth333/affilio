@@ -25,4 +25,5 @@ export const videoRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:id/scenes/:sceneId/revise', videoController.reviseScene);
   app.patch('/:id/edit', videoController.updateEdit);
   app.patch('/:id/output-size', videoController.updateOutputSize);
+  app.patch('/:id/voice', videoController.updateVoice);
 };

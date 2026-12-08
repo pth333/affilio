@@ -187,6 +187,15 @@ export const confirmSceneUploadSchema = z.object({
 });
 export type ConfirmSceneUploadInput = z.infer<typeof confirmSceneUploadSchema>;
 
+/** Đổi giọng đọc cho cả video; giọng lưu vào spec (nguồn chính), env chỉ là fallback. */
+export const updateVideoVoiceSchema = z.object({
+  versionId: idSchema,
+  name: z.string().trim().min(1).max(80),
+  language: z.string().trim().min(2).max(10).optional(),
+  rate: z.number().min(0.5).max(2).optional(),
+});
+export type UpdateVideoVoiceInput = z.infer<typeof updateVideoVoiceSchema>;
+
 /** Upload ảnh thật cho một cảnh trong video đang chờ duyệt. */
 export const uploadSceneImageSchema = z.object({
   versionId: idSchema,

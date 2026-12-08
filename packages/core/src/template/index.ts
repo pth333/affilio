@@ -26,7 +26,12 @@ export const templateContentSchema = z.object({
     .max(12),
   tone: z.string().min(1).default('thân thiện, thuyết phục, không cam kết quá đà'),
   voice: z
-    .object({ provider: z.string().min(1), name: z.string().min(1) })
+    .object({
+      provider: z.string().min(1),
+      name: z.string().min(1),
+      /** Ngôn ngữ BCP-47; bỏ trống thì provider tự suy ra từ tên giọng. */
+      language: z.string().min(2).max(10).optional(),
+    })
     .default({ provider: 'edge', name: 'vi-VN-HoaiMyNeural' }),
   /** Số câu tối đa mỗi cảnh. */
   maxSentencesPerScene: z.number().int().min(1).max(4).default(2),

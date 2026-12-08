@@ -2,7 +2,8 @@ import { createRequire } from 'node:module';
 import type { Readable } from 'node:stream';
 import type { MsEdgeTTS as MsEdgeTtsClient, OUTPUT_FORMAT as EdgeOutputFormat } from 'msedge-tts';
 import type { ProviderResult } from '#src/providers/index.ts';
-import type { TtsProvider } from '#src/providers/tts.ts';
+import type { TtsProvider, TtsVoice } from '#src/providers/tts.ts';
+import { resolveVoiceForProvider } from '#src/voice/index.ts';
 
 // msedge-tts là CommonJS: dùng require để lấy đúng object ở runtime (Node ESM không luôn suy ra named export).
 const require = createRequire(import.meta.url);
@@ -80,14 +81,12 @@ function collectStream(stream: Readable, signal?: AbortSignal): Promise<Buffer> 
 export class EdgeTts implements TtsProvider {
   readonly provider = 'edge';
 
-  async synthesize(
-    text: string,
-    voice: { name: string; rate: number },
-    signal?: AbortSignal,
-  ): Promise<ProviderResult<Buffer>> {
+  async synthesize(text: string, voice: TtsVoice, signal?: AbortSignal): Promise<ProviderResult<Buffer>> {
+    // Spec/template lưu tên giọng; nếu là giọng Cloud thì map theo giới tính sang giọng Edge tương ứng.
+    const resolved = resolveVoiceForProvider('edge', voice);
     const client = new edgeTts.MsEdgeTTS();
     try {
-      await client.setMetadata(resolveEdgeVoice(voice.name), edgeTts.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      await client.setMetadata(resolveEdgeVoice(resolved.name), edgeTts.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
       const { audioStream } = client.toStream(text, { rate: rateToPercent(voice.rate) });
       const bytes = await collectStream(audioStream, signal);
       if (bytes.byteLength === 0) throw new Error('Edge TTS trả về audio rỗng');

@@ -12,6 +12,7 @@ import { publicationRoutes } from '#src/routes/publications.ts';
 import { scriptRoutes } from '#src/routes/scripts.ts';
 import { templateRoutes } from '#src/routes/templates.ts';
 import { videoRoutes } from '#src/routes/videos.ts';
+import { voiceRoutes } from '#src/routes/voices.ts';
 import { AppError, formatZodIssues } from '#src/shared.ts';
 
 /**
@@ -101,6 +102,7 @@ export async function buildApp(deps: AppDeps, logger: Logger): Promise<FastifyIn
   await app.register(templateRoutes, { prefix: '/api/templates' });
   await app.register(scriptRoutes, { prefix: '/api/scripts' });
   await app.register(videoRoutes, { prefix: '/api/videos' });
+  await app.register(voiceRoutes, { prefix: '/api/voices' });
   await app.register(channelRoutes, { prefix: '/api/channels' });
   await app.register(publicationRoutes, { prefix: '/api/publications' });
   return app;

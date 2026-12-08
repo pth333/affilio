@@ -35,6 +35,8 @@ const {
   canChangeOutputSize,
   canUploadSceneImage,
   uploadingSceneId,
+  voiceCatalog,
+  voiceSaving,
   status,
   scenes,
 } = storeToRefs(store);
@@ -44,6 +46,28 @@ const showVersions = ref(false);
 const otherStatus = ref<VideoStatus | ''>(parseVideoStatusQuery(route.query.otherStatus));
 /** Tỉ lệ đang xem; đổi select sẽ cập nhật ngay, lưu khi bấm Lưu chỉnh sửa. */
 const previewSize = ref<OutputSize>('9:16');
+/** Giọng đọc lấy từ spec (nguồn chính); dropdown lấy danh mục từ API `/voices`. */
+const currentVoiceName = computed(() => scenes.value[0]?.voice?.name ?? '');
+const voiceOptions = computed(() => {
+  const catalog = voiceCatalog.value?.voices ?? [];
+  const options = catalog.map((voice) => ({ value: voice.name, label: `${voice.label} · ${voice.language}` }));
+  // Giọng đang lưu có thể là giọng cũ/khác provider → vẫn hiện để không bị trống.
+  if (currentVoiceName.value && !options.some((option) => option.value === currentVoiceName.value)) {
+    options.unshift({ value: currentVoiceName.value, label: `Hiện tại — ${currentVoiceName.value}` });
+  }
+  return options;
+});
+
+onMounted(() => {
+  void store.loadVoices();
+});
+
+async function chooseVoice(value: string | number): Promise<void> {
+  const name = String(value);
+  const option = voiceCatalog.value?.voices.find((voice) => voice.name === name);
+  if (!option || option.name === currentVoiceName.value) return;
+  await store.setVoice(option.name, option.language);
+}
 const sizeOptions = computed(() =>
   OUTPUT_SIZES.map((size) => ({
     value: size,
@@ -70,7 +94,10 @@ const activeRender = computed(() => {
   const renders = detail.value?.renders;
   return renders?.preview?.url ? renders.preview : renders?.final?.url ? renders.final : null;
 });
-const sceneTimings = computed(() => activeRender.value?.sceneTimings ?? null);
+/** Khi bản hiện tại lỗi/chưa có bản dựng: phát tạm bản preview gần nhất của version cũ. */
+const lastPreview = computed(() => (activeRender.value ? null : (detail.value?.lastPreview ?? null)));
+const previewUrl = computed(() => activeRender.value?.url ?? lastPreview.value?.url ?? null);
+const sceneTimings = computed(() => activeRender.value?.sceneTimings ?? lastPreview.value?.sceneTimings ?? null);
 const totalSeconds = computed(() =>
   buildSceneTimeline(scenes.value, sceneTimings.value).reduce((sum, item) => sum + item.seconds, 0),
 );
@@ -320,6 +347,26 @@ watch(
           <AppIcon name="type" :size="15" /> Chữ &amp; nhạc
         </button>
       </div>
+      <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
+        <AppIcon name="mic" :size="15" class="text-muted" />
+        <span class="text-[0.82rem] font-medium">Giọng đọc</span>
+        <AppSelect
+          :model-value="currentVoiceName"
+          :options="voiceOptions"
+          class="min-w-[280px]"
+          button-class="h-9"
+          aria-label="Chọn giọng đọc"
+          :disabled="!canChangeOutputSize || busy || voiceSaving || voiceOptions.length === 0"
+          @update:model-value="chooseVoice"
+        />
+      </div>
+      <p
+        v-if="lastPreview"
+        class="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[0.8rem] leading-snug text-amber-800"
+      >
+        Bản hiện tại chưa có bản dựng<span v-if="detail.video.failedStep"> (lỗi ở bước “{{ detail.video.failedStep }}”)</span>
+        — đang phát bản gần nhất v{{ lastPreview.versionNo }}.
+      </p>
       <p
         v-if="activeRender?.error"
         class="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[0.8rem] leading-snug text-red-700"
@@ -341,7 +388,7 @@ watch(
           :output-size="previewSize"
           :active-scene-id="activeSceneId"
           :seek-token="previewSeekToken"
-          :video-url="activeRender?.url ?? null"
+          :video-url="previewUrl"
           :scene-timings="sceneTimings"
           @scene-change="syncSceneFromPlayback"
         >
