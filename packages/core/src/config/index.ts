@@ -72,6 +72,8 @@ const envSchema = z.object({
   CF_WORKER_AI_URL: optionalString,
   /** Tên field ảnh tham chiếu cho flux-2 (bỏ trống = tự dò input_image/image/init_image). */
   CF_IMAGE_REF_FIELD: optionalString,
+  /** Model image-to-image ưu tiên khi có ảnh sản phẩm; bỏ trống = dùng CF_IMAGE_MODEL nếu model đó hỗ trợ. */
+  CF_IMAGE_I2I_MODEL: optionalString,
 
   GROQ_API_KEY: optionalString,
   GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),

@@ -48,6 +48,10 @@ export interface ImageRequest {
 export interface ImageGenProvider {
   readonly provider: string;
   readonly model: string;
+  /** Model thực tế cho request: có ảnh tham chiếu thì ưu tiên model image-to-image (nếu cấu hình). */
+  modelFor(hasReference: boolean): string;
+  /** Có gửi được ảnh tham chiếu (image-to-image) hay chỉ text-to-image. */
+  supportsReference(): boolean;
   estimateUnits(req: ImageRequest): number;
   generate(
     req: ImageRequest,
@@ -150,6 +154,14 @@ export class StubImageGen implements ImageGenProvider {
   readonly provider = "stub";
   readonly model = "stub-image";
 
+  modelFor(): string {
+    return this.model;
+  }
+
+  supportsReference(): boolean {
+    return false;
+  }
+
   estimateUnits(): number {
     return 0;
   }
@@ -174,6 +186,8 @@ export interface CloudflareOptions {
   accountId?: string;
   apiToken: string;
   model: string;
+  /** Model image-to-image dùng khi có ảnh tham chiếu (ưu tiên hơn `model`). */
+  i2iModel?: string;
   /** URL Workers AI tuỳ biến; hỗ trợ placeholder ${CF_ACCOUNT_ID}, ${CF_MODEL}, ${CF_IMAGE_MODEL}. */
   urlTemplate?: string;
   /** Ép tên field ảnh tham chiếu (bỏ trống = tự dò input_image/image/init_image). */
@@ -430,6 +444,22 @@ export class CloudflareImageGen implements ImageGenProvider {
     this.model = opts.model;
   }
 
+  /** Model dùng được ảnh reference (chỉ dòng flux-2 nhận multipart input_image), ưu tiên i2iModel. */
+  private referenceModel(): string | null {
+    if (this.opts.i2iModel && CF_MULTIPART_IMAGE_MODEL.test(this.opts.i2iModel)) return this.opts.i2iModel;
+    if (CF_MULTIPART_IMAGE_MODEL.test(this.model)) return this.model;
+    return null;
+  }
+
+  /** Có ảnh reference + có model nhận ảnh → dùng model đó; ngược lại dùng model chính (text-to-image). */
+  modelFor(hasReference: boolean): string {
+    return hasReference ? (this.referenceModel() ?? this.model) : this.model;
+  }
+
+  supportsReference(): boolean {
+    return this.referenceModel() !== null;
+  }
+
   estimateUnits(req: ImageRequest): number {
     // flux-1-schnell: ~4.8 neurons/512x512 tile + ~9.6/step (ước lượng, xem bảng giá CF).
     const tiles = Math.ceil((req.width * req.height) / (512 * 512));
@@ -440,7 +470,11 @@ export class CloudflareImageGen implements ImageGenProvider {
     req: ImageRequest,
     signal?: AbortSignal,
   ): Promise<ProviderResult<Buffer>> {
-    const includeSize = CF_SIZED_IMAGE_MODEL.test(this.model);
+    // Ưu tiên image-to-image: có ảnh reference + có model i2i thì dùng model i2i;
+    // không có thì fallback text-to-image bằng model chính.
+    const model = this.modelFor(Boolean(req.reference));
+    const opts: CloudflareOptions = model === this.opts.model ? this.opts : { ...this.opts, model };
+    const includeSize = CF_SIZED_IMAGE_MODEL.test(model);
     const json: CfBody = {
       json: { prompt: req.prompt, steps: req.steps, ...(includeSize ? { width: req.width, height: req.height } : {}) },
     };
@@ -454,14 +488,14 @@ export class CloudflareImageGen implements ImageGenProvider {
 
     // Ảnh tham chiếu (image-to-image) chỉ gửi được qua multipart của dòng flux-2.
     // Tên field khác nhau giữa các bản model → thử lần lượt và nhớ field chạy được.
-    if (req.reference && CF_MULTIPART_IMAGE_MODEL.test(this.model)) {
-      const preferred = this.opts.imageRefField ?? cfRefFieldByModel.get(this.model);
+    if (req.reference && CF_MULTIPART_IMAGE_MODEL.test(model)) {
+      const preferred = this.opts.imageRefField ?? cfRefFieldByModel.get(model);
       const fields = preferred ? [preferred, ...CF_REF_FIELDS.filter((field) => field !== preferred)] : [...CF_REF_FIELDS];
       let lastError: unknown;
       for (const field of fields) {
         try {
-          const result = await cfRun(this.opts, { form: imageForm(req, includeSize, field) }, signal);
-          cfRefFieldByModel.set(this.model, field);
+          const result = await cfRun(opts, { form: imageForm(req, includeSize, field) }, signal);
+          cfRefFieldByModel.set(model, field);
           return parse(result);
         } catch (err) {
           lastError = err;
@@ -476,14 +510,14 @@ export class CloudflareImageGen implements ImageGenProvider {
     // FLUX.2 chỉ nhận multipart; các model cũ (flux-1-schnell, SDXL) nhận JSON.
     // Nếu model lạ báo cần multipart thì gửi lại dạng form đúng một lần.
     let result: unknown;
-    if (CF_MULTIPART_IMAGE_MODEL.test(this.model)) {
-      result = await cfRun(this.opts, form, signal);
+    if (CF_MULTIPART_IMAGE_MODEL.test(model)) {
+      result = await cfRun(opts, form, signal);
     } else {
       try {
-        result = await cfRun(this.opts, json, signal);
+        result = await cfRun(opts, json, signal);
       } catch (err) {
         if (!isMultipartError(err)) throw err;
-        result = await cfRun(this.opts, form, signal);
+        result = await cfRun(opts, form, signal);
       }
     }
 
@@ -523,6 +557,8 @@ export function createProviders(config: {
   CF_WORKER_AI_URL?: string;
   /** Ép tên field ảnh tham chiếu cho flux-2; bỏ trống = tự dò. */
   CF_IMAGE_REF_FIELD?: string;
+  /** Model image-to-image ưu tiên khi có ảnh sản phẩm; không có thì dùng CF_IMAGE_MODEL. */
+  CF_IMAGE_I2I_MODEL?: string;
   /** TTS: `auto` thử Cloud (nếu cấu hình) → Edge → Google rồi fallback im lặng. */
   TTS_PROVIDER?: "auto" | "edge" | "google" | "google-cloud" | "stub";
   TTS_LANGUAGE?: string;
@@ -565,6 +601,7 @@ export function createProviders(config: {
       ? new CloudflareImageGen({
           ...cloudflare,
           model: config.CF_IMAGE_MODEL ?? DEFAULT_CF_IMAGE_MODEL,
+          ...(config.CF_IMAGE_I2I_MODEL ? { i2iModel: config.CF_IMAGE_I2I_MODEL } : {}),
         })
       : new StubImageGen(),
     tts: createTts({

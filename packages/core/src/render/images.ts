@@ -127,7 +127,7 @@ async function generateImageBytes(
       workspaceId: params.workspaceId,
       purpose: 'image',
       provider: provider.provider,
-      model: provider.model,
+      model: provider.modelFor(Boolean(params.reference)),
       estUnits: provider.estimateUnits(request),
       dailyLimit: providers.dailyLimits[provider.provider],
       ...(params.videoId ? { videoId: params.videoId } : {}),
@@ -204,8 +204,10 @@ export async function ensureSceneImages(
     }
 
     const prompt = scene.visual.prompt;
+    // Ưu tiên image-to-image khi có ảnh sản phẩm; model không hỗ trợ thì tự fallback text-to-image.
+    const requestModel = provider.modelFor(Boolean(reference));
     const cacheKey = imageKey({
-      model: provider.model,
+      model: requestModel,
       prompt,
       variant: scene.visual.variant,
       ...(reference ? { reference: reference.assetId } : {}),
@@ -263,7 +265,7 @@ export async function ensureSceneImages(
         productId: spec.product_id,
         source: 'ai',
         prompt,
-        model: provider.model,
+        model: requestModel,
         cacheKey,
         meta: { w: actual.width, h: actual.height },
         lastUsedAt: new Date(),
