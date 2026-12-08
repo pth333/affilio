@@ -8,6 +8,7 @@ import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { useReviewStore } from '~/stores/review';
 import { useVideoCreateStore } from '~/stores/videoCreate';
 import { STATUS_LABEL, VIDEO_STATUSES, type VideoStatus } from '~/types';
+import { videoErrorMessage } from '~/utils/helpers';
 
 definePageMeta({ title: 'Video' });
 
@@ -200,7 +201,7 @@ onBeforeUnmount(() => clearInterval(timer));
             </NuxtLink>
             <div v-if="row.original.scriptId" class="text-[0.8rem] text-primary">Từ kịch bản</div>
             <div class="text-[0.8rem] text-muted">{{ row.original.id }}</div>
-            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">{{ row.original.failedReason }}</div>
+            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">{{ videoErrorMessage(row.original.failedReason) }}</div>
           </div>
         </div>
       </template>

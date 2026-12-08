@@ -191,6 +191,55 @@ export function templateVoiceLabel(name: string): string {
   return TEMPLATE_VOICES.find((voice) => voice.name === name)?.label ?? name;
 }
 
+/** Nhãn giọng ngắn cho select: "Nữ - Neural2 A (Cloud)" → "Nữ · Neural2 A". */
+export function shortVoiceLabel(label: string): string {
+  return label
+    .replace(/\s*\(Cloud\)\s*/gi, '')
+    .replace(/^Nữ\s*-\s*/, 'Nữ · ')
+    .replace(/^Nam\s*-\s*/, 'Nam · ')
+    .trim();
+}
+
+/** Bước worker bị lỗi → tiếng Việt cho người dùng. */
+export const VIDEO_FAILED_STEP_LABEL: Record<string, string> = {
+  queued: 'xếp hàng xử lý',
+  drafting: 'viết kịch bản',
+  auto_check: 'kiểm tra nội dung',
+  previewing: 'dựng bản xem trước',
+  rendering: 'dựng video',
+  revising: 'AI sửa cảnh',
+  publishing: 'đăng tải',
+};
+
+export function videoFailedStepLabel(step: string | null | undefined): string {
+  return step ? (VIDEO_FAILED_STEP_LABEL[step] ?? 'xử lý video') : 'xử lý video';
+}
+
+/**
+ * Lỗi kỹ thuật từ worker (Cloudflare/AI/ffmpeg…) → câu người dùng hiểu được.
+ * Chi tiết gốc vẫn nằm trong log/DB để kỹ thuật tra cứu.
+ */
+export function videoErrorMessage(reason: string | null | undefined): string {
+  const raw = (reason ?? '').toLowerCase();
+  if (!raw) return 'Video chưa xử lý xong. Bạn thử duyệt lại video.';
+  if (raw.includes('multipart') || raw.includes('aierror') || raw.includes('cloudflare') || raw.includes('bad input')) {
+    return 'Dịch vụ tạo nội dung AI tạm thời gặp lỗi. Bạn thử duyệt lại video; nếu vẫn lỗi, thử lại sau ít phút.';
+  }
+  if (raw.includes('timeout') || raw.includes('timed out') || raw.includes('etimedout')) {
+    return 'Quá trình dựng video mất quá lâu nên bị dừng. Bạn thử duyệt lại video.';
+  }
+  if (raw.includes('tts') || raw.includes('voice') || raw.includes('audio')) {
+    return 'Không tạo được giọng đọc cho video. Bạn thử duyệt lại; nếu vẫn lỗi, kiểm tra giọng đọc đã chọn.';
+  }
+  if (raw.includes('storage') || raw.includes(' r2') || raw.includes('upload') || raw.includes('s3')) {
+    return 'Không lưu được tệp video. Bạn thử duyệt lại; nếu vẫn lỗi, thử lại sau ít phút.';
+  }
+  if (raw.includes('ffmpeg') || raw.includes('codec') || raw.includes('render')) {
+    return 'Không dựng được video từ nội dung hiện tại. Bạn thử duyệt lại; nếu vẫn lỗi, kiểm tra ảnh hoặc clip của các cảnh.';
+  }
+  return 'Video gặp lỗi trong quá trình xử lý. Bạn thử duyệt lại video; nếu vẫn lỗi, liên hệ hỗ trợ.';
+}
+
 /** Khung cảnh mặc định cho định dạng mới: mở đầu → lợi ích → kêu gọi. */
 export const DEFAULT_TEMPLATE_SCENES = [
   { role: 'hook', brief: 'Nêu đúng nỗi đau hoặc mong muốn của người xem', motion: '' },

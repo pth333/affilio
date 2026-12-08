@@ -94,7 +94,7 @@ watch(
       </button>
 
       <!-- Thẻ gói -->
-      <div
+      <!-- <div
         class="mt-5 rounded-[10px] border border-[#f4dccd] bg-linear-to-b from-[#fdf1e6] to-[#fbe5d8] p-4 dark:border-line dark:from-primary-soft dark:to-surface"
       >
         <p class="font-semibold">Ý tưởng lớn. Bắt đầu nhỏ.</p>
@@ -106,7 +106,7 @@ watch(
         >
           Khám phá gói Pro <AppIcon name="arrow-right" :size="15" />
         </button>
-      </div>
+      </div> -->
     </nav>
 
     <div class="mt-4 space-y-0.5 border-t border-line pt-3">

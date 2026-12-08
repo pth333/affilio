@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Cột trái Hộp thư duyệt: video chờ duyệt + video lỗi (để duyệt lại), chọn để xem/sửa.
 import { STATUS_LABEL, type VideoListItem, type VideoStatus } from '~/types';
+import { videoErrorMessage } from '~/utils/helpers';
 
 const props = defineProps<{
   videos: VideoListItem[];
@@ -25,8 +26,9 @@ const emit = defineEmits<{
   'other-status-change': [status: VideoStatus | ''];
 }>();
 
-const selectableCount = computed(
-  () => [...props.videos, ...props.failedVideos].filter((video) => video.currentVersionId).length,
+/** Chỉ video chờ duyệt mới được "chọn tất cả"; video lỗi chọn riêng để duyệt lại. */
+const bulkSelectableCount = computed(
+  () => props.videos.filter((video) => video.currentVersionId).length,
 );
 
 /** Chỉ gợi ý những trạng thái đang thật sự có trong danh sách để chọn không ra rỗng. */
@@ -71,7 +73,7 @@ async function askApproveSelected(): Promise<void> {
       <span class="badge bg-primary-soft text-primary-strong">{{ count }}</span>
     </div>
 
-    <div v-if="selectableCount > 0" class="flex flex-col gap-2 border-b border-line bg-hover/30 px-4 py-3">
+    <div v-if="bulkSelectableCount > 0 || selectedCount > 0" class="flex flex-col gap-2 border-b border-line bg-hover/30 px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <label class="flex cursor-pointer items-center gap-2 text-[0.82rem] font-medium">
           <input
@@ -79,12 +81,12 @@ async function askApproveSelected(): Promise<void> {
             class="size-4 accent-primary"
             :checked="allSelected"
             :indeterminate="selectedCount > 0 && !allSelected"
-            :disabled="bulkBusy || selectableCount === 0"
+            :disabled="bulkBusy || bulkSelectableCount === 0"
             @change="emit('toggle-all')"
           />
           Chọn tất cả cần duyệt
         </label>
-        <span class="text-[0.78rem] text-muted tabular-nums">{{ selectedCount }}/{{ selectableCount }}</span>
+        <span class="text-[0.78rem] text-muted tabular-nums">{{ selectedCount }} đã chọn</span>
       </div>
       <button
         v-if="selectedCount > 0"
@@ -193,8 +195,8 @@ async function askApproveSelected(): Promise<void> {
               <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
-                <span class="block truncate text-[0.8rem] text-bad" :title="video.failedReason ?? undefined">
-                  {{ video.failedReason ?? 'Không rõ lỗi' }}
+                <span class="block truncate text-[0.8rem] text-bad">
+                  {{ videoErrorMessage(video.failedReason) }}
                 </span>
               </span>
             </button>

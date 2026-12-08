@@ -6,6 +6,7 @@ import { videoApi } from '~/api/video';
 import { voiceApi } from '~/api/voice';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { message } from '~/composables/useMessage';
+import { videoErrorMessage } from '~/utils/helpers';
 import type {
   ReviewDecision,
   Scene,
@@ -111,11 +112,15 @@ export const useReviewStore = defineStore('review', () => {
   const selectableForApproval = computed(() =>
     [...pendingVideos.value, ...failedVideos.value].filter((video) => Boolean(video.currentVersionId)),
   );
+  /** "Chọn tất cả" chỉ áp dụng video chờ duyệt; video lỗi để người dùng chọn riêng. */
+  const pendingSelectableForApproval = computed(() =>
+    pendingVideos.value.filter((video) => Boolean(video.currentVersionId)),
+  );
   const selectedForApprovalCount = computed(() => selectedForApproval.value.length);
   const allSelectableSelected = computed(
     () =>
-      selectableForApproval.value.length > 0 &&
-      selectedForApproval.value.length === selectableForApproval.value.length,
+      pendingSelectableForApproval.value.length > 0 &&
+      pendingSelectableForApproval.value.every((video) => selectedForApproval.value.includes(video.id)),
   );
   const isProcessing = computed(() => {
     const current = status.value;
@@ -177,9 +182,16 @@ export const useReviewStore = defineStore('review', () => {
       : [...selectedForApproval.value, videoId];
   }
 
-  /** Chọn tất cả video chờ duyệt + video lỗi có phiên bản; bấm lần nữa để bỏ chọn hết. */
+  /** Chọn tất cả video chờ duyệt; video lỗi giữ nguyên để chọn riêng. Bấm lần nữa để bỏ chọn nhóm chờ duyệt. */
   function toggleAllForApproval(): void {
-    selectedForApproval.value = allSelectableSelected.value ? [] : selectableForApproval.value.map((video) => video.id);
+    const pendingIds = pendingSelectableForApproval.value.map((video) => video.id);
+    const allPendingSelected = pendingIds.length > 0 && pendingIds.every((id) => selectedForApproval.value.includes(id));
+    if (allPendingSelected) {
+      const remove = new Set(pendingIds);
+      selectedForApproval.value = selectedForApproval.value.filter((id) => !remove.has(id));
+      return;
+    }
+    selectedForApproval.value = [...new Set([...selectedForApproval.value, ...pendingIds])];
   }
 
   /** Duyệt hàng loạt video chờ duyệt và duyệt lại video lỗi; video nào lỗi thì giữ tick để thử lại. */
@@ -213,7 +225,9 @@ export const useReviewStore = defineStore('review', () => {
       const done: string[] = [];
       if (approvedNew > 0) done.push(`duyệt ${approvedNew} video`);
       if (approvedRetry > 0) done.push(`duyệt lại ${approvedRetry} video lỗi`);
-      if (done.length > 0) message.success(`Đã ${done.join(' và ')} — đang render bản cuối.`);
+      if (done.length > 0) {
+        message.success(`Đã ${done.join(' và ')} — đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video.`);
+      }
       if (failed > 0) message.error(`${failed} video chưa duyệt được, thử lại hoặc kiểm tra trạng thái.`);
 
       const selectedWasApproved = approved.includes(selectedId.value);
@@ -568,7 +582,7 @@ export const useReviewStore = defineStore('review', () => {
         await loadDetail(selectedId.value);
         if (detail.value?.renders?.preview?.url) return;
         if (detail.value?.video.status === 'failed') {
-          message.error(`Dựng preview lỗi: ${detail.value.video.failedReason ?? 'không rõ lý do'}`);
+          message.error(`Dựng preview lỗi: ${videoErrorMessage(detail.value.video.failedReason)}`);
           return;
         }
         // Sau ~20s vẫn chưa có mp4: gửi một lần yêu cầu enqueue dự phòng (job backend có thể đã mất).
@@ -624,8 +638,8 @@ export const useReviewStore = defineStore('review', () => {
       message.success(
         decision === 'approve'
           ? retrying
-            ? 'Đã gửi duyệt lại — đang render lại bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
-            : 'Đã duyệt video — đang render bản cuối. Video sẽ chuyển sang mục Video khi render xong.'
+            ? 'Đã gửi duyệt lại — đang render lại bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
+            : 'Đã duyệt video — đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
           : 'Đã từ chối và xoá bản nháp.',
       );
 

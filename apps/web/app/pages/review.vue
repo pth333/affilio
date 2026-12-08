@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
 import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
 import { EMPTY_EDIT, OUTPUT_SIZE_LABEL, OUTPUT_SIZE_PLATFORM_HINT } from '~/utils/editor';
+import { shortVoiceLabel, videoErrorMessage, videoFailedStepLabel } from '~/utils/helpers';
 
 definePageMeta({ title: 'Hộp thư duyệt' });
 
@@ -50,10 +51,14 @@ const previewSize = ref<OutputSize>('9:16');
 const currentVoiceName = computed(() => scenes.value[0]?.voice?.name ?? '');
 const voiceOptions = computed(() => {
   const catalog = voiceCatalog.value?.voices ?? [];
-  const options = catalog.map((voice) => ({ value: voice.name, label: `${voice.label} · ${voice.language}` }));
+  const options = catalog.map((voice) => ({
+    value: voice.name,
+    label: shortVoiceLabel(voice.label) || voice.name,
+    description: `${voice.label} · ${voice.language}`,
+  }));
   // Giọng đang lưu có thể là giọng cũ/khác provider → vẫn hiện để không bị trống.
   if (currentVoiceName.value && !options.some((option) => option.value === currentVoiceName.value)) {
-    options.unshift({ value: currentVoiceName.value, label: `Hiện tại — ${currentVoiceName.value}` });
+    options.unshift({ value: currentVoiceName.value, label: 'Hiện tại', description: currentVoiceName.value });
   }
   return options;
 });
@@ -301,15 +306,25 @@ watch(
         class="mb-4 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-[0.9rem] text-primary-strong"
       >
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Video đã duyệt - đang render bản cuối. Video sẽ rời hộp thư và chuyển sang mục Video khi render xong - trang
-        tự cập nhật.
+        Video đã duyệt - đang render bản cuối. Khi render xong, video sẽ sang mục Đăng tải để bạn đăng lên nền tảng —
+        trang tự cập nhật.
       </p>
       <div
         v-else-if="status === 'ready' || status === 'published'"
         class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-ok/20 bg-ok-soft/60 px-4 py-3 text-[0.9rem] text-ok"
       >
         <AppIcon name="circle-check" :size="16" class="shrink-0" />
-        <p class="min-w-0 flex-1">Video đã render xong - bạn có thể xem lại tại đây hoặc mở mục Video.</p>
+        <p class="min-w-0 flex-1">
+          {{
+            status === 'published'
+              ? 'Video đã đăng. Theo dõi hiệu quả tại mục Đăng tải.'
+              : 'Video đã render xong. Vào mục Đăng tải để đăng video lên nền tảng.'
+          }}
+        </p>
+        <NuxtLink to="/publishing" class="btn btn-sm btn-primary shrink-0">
+          <AppIcon name="upload" :size="15" />
+          {{ status === 'published' ? 'Xem Đăng tải' : 'Đăng tải video' }}
+        </NuxtLink>
       </div>
       <p v-else-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
@@ -317,8 +332,8 @@ watch(
       </p>
       <p v-else-if="status === 'failed'" class="mb-4 rounded-lg bg-bad-soft px-4 py-3 text-[0.9rem] text-bad">
         <AppIcon name="triangle-alert" :size="16" class="mr-1.5 inline" />
-        Video tạo lỗi<span v-if="detail.video.failedStep"> ở bước “{{ detail.video.failedStep }}”</span>:
-        {{ detail.video.failedReason ?? 'không rõ lý do' }}
+        Video chưa hoàn tất<span v-if="detail.video.failedStep"> ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”</span>:
+        {{ videoErrorMessage(detail.video.failedReason) }}
         <span v-if="canApprove"> — bấm “Duyệt lại” để render lại bản cuối.</span>
         <span v-else> — video chưa có phiên bản để duyệt lại; dùng nút tạo lại ở màn Video để tạo bản mới.</span>
       </p>
@@ -327,44 +342,48 @@ watch(
       </p>
 
       <div class="mb-3 flex flex-nowrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
-        <AppIcon name="layout-grid" :size="15" class="shrink-0 text-muted" />
-        <span class="shrink-0 text-[0.82rem] font-medium">Khung hình</span>
+        <AppIcon name="layout-grid" :size="15" class="shrink-0 text-muted" aria-hidden="true" />
         <AppSelect
           :model-value="previewSize"
           :options="sizeOptions"
-          class="min-w-0 flex-1 sm:max-w-[300px]"
+          class="w-[220px] min-w-0 shrink"
           button-class="h-9"
           aria-label="Chọn khung hình"
           @update:model-value="choosePreviewSize"
         />
-        <button
-          type="button"
-          class="btn btn-sm ml-auto shrink-0 whitespace-nowrap"
-          :class="showOverlayPanel ? 'border-primary text-primary' : ''"
-          :disabled="!detail.version"
-          @click="showOverlayPanel = !showOverlayPanel"
-        >
-          <AppIcon name="type" :size="15" /> Chữ &amp; nhạc
-        </button>
-      </div>
-      <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
-        <AppIcon name="mic" :size="15" class="text-muted" />
-        <span class="text-[0.82rem] font-medium">Giọng đọc</span>
+        <AppIcon
+          :name="voiceSaving ? 'rotate-ccw' : 'mic'"
+          :size="15"
+          class="shrink-0 text-muted"
+          :class="voiceSaving ? 'animate-spin' : ''"
+          aria-hidden="true"
+        />
         <AppSelect
           :model-value="currentVoiceName"
           :options="voiceOptions"
-          class="min-w-[280px]"
+          class="w-[160px] min-w-0 shrink"
           button-class="h-9"
           aria-label="Chọn giọng đọc"
           :disabled="!canChangeOutputSize || busy || voiceSaving || voiceOptions.length === 0"
           @update:model-value="chooseVoice"
         />
+        <button
+          type="button"
+          class="btn btn-sm ml-auto size-9 shrink-0 p-0"
+          :class="showOverlayPanel ? 'border-primary text-primary' : ''"
+          :disabled="!detail.version"
+          title="Chữ & nhạc"
+          aria-label="Mở chữ và nhạc"
+          @click="showOverlayPanel = !showOverlayPanel"
+        >
+          <AppIcon name="type" :size="15" />
+        </button>
       </div>
       <p
         v-if="lastPreview"
         class="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[0.8rem] leading-snug text-amber-800"
       >
-        Bản hiện tại chưa có bản dựng<span v-if="detail.video.failedStep"> (lỗi ở bước “{{ detail.video.failedStep }}”)</span>
+        Bản hiện tại chưa có bản dựng<span v-if="detail.video.failedStep"> (lỗi ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”)</span>
         — đang phát bản gần nhất v{{ lastPreview.versionNo }}.
       </p>
       <p
@@ -474,8 +493,8 @@ watch(
       {{
         pendingDecision === 'approve'
           ? retrying
-            ? 'Video sẽ được duyệt lại và render lại bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
-            : 'Video sẽ được duyệt và render bản cuối. Bạn vẫn xem được trong hộp thư đến khi render xong.'
+            ? 'Video sẽ được duyệt lại và render lại bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
+            : 'Video sẽ được duyệt và render bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
           : 'Bản nháp sẽ bị xoá hẳn khỏi hệ thống (kèm phiên bản và lịch sử duyệt). Không khôi phục được.'
       }}
     </p>

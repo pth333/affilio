@@ -3,6 +3,7 @@
 import { videoApi } from '~/api/video';
 import { message } from '~/composables/useMessage';
 import type { VideoStatus } from '~/types';
+import { videoErrorMessage } from '~/utils/helpers';
 
 interface WatchedApproval {
   videoId: string;
@@ -44,10 +45,10 @@ async function checkWatched(): Promise<void> {
       try {
         const detail = await videoApi.getVideoDetail(item.videoId, { silent: true });
         if (detail.video.status === 'failed') {
-          message.error(`Video “${item.productName}” tạo lỗi: ${detail.video.failedReason ?? 'không rõ lý do'}`);
+          message.error(`Video “${item.productName}” chưa hoàn tất: ${videoErrorMessage(detail.video.failedReason)}`);
           unwatch(item.videoId);
         } else if (detail.video.status === 'ready' || detail.video.status === 'published') {
-          message.success(`Video “${item.productName}” đã render xong và chuyển sang mục Video.`);
+          message.success(`Video “${item.productName}” đã render xong. Vào mục Đăng tải để đăng lên nền tảng.`);
           unwatch(item.videoId);
         } else if (TERMINAL_STATUSES.includes(detail.video.status)) {
           unwatch(item.videoId);
