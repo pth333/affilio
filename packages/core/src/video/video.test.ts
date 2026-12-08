@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { VIDEO_STATUSES } from '#src/db/schema.ts';
 import type { TemplateContent } from '#src/template/index.ts';
 import { buildDraftSpec, extractJson } from '#src/video/draft.ts';
-import { canFinalRender, canTransition, VIDEO_TRANSITIONS } from '#src/video/index.ts';
+import { canFinalRender, canTransition, versionContentHash, VIDEO_TRANSITIONS } from '#src/video/index.ts';
 
 describe('máy trạng thái video', () => {
   it('khai báo đủ mọi trạng thái và chỉ trỏ tới trạng thái có thật', () => {
@@ -100,5 +100,32 @@ describe('buildDraftSpec', () => {
     const r = buildDraftSpec({ ...base, productImageIds: ['ast_1', 'ast_2'], templateContent });
     if (!r.ok) throw new Error(r.errors.join('; '));
     expect(r.value.scenes.map((s) => s.visual.motion)).toEqual(['zoom_out', 'static', 'zoom_in', 'zoom_in']);
+  });
+});
+
+describe('versionContentHash', () => {
+  it('bỏ qua lock và duration dẫn xuất để nhận ra nội dung quay lại bản cũ', () => {
+    const draft = buildDraftSpec({
+      llmText: '{"scenes":[{"role":"hook","narration":"câu mở đầu"}]}',
+      productId: 'prd_1',
+      voice: { provider: 'stub', name: 'vi' },
+      productImageIds: ['ast_1'],
+    });
+    if (!draft.ok) throw new Error(draft.errors.join('; '));
+    const spec = draft.value;
+    const reverted = structuredClone(spec);
+    const first = reverted.scenes[0];
+    if (!first) throw new Error('thiếu cảnh');
+    first.lock = 'user_edit';
+    first.duration = 99;
+    expect(versionContentHash(reverted)).toBe(versionContentHash(spec));
+
+    const changedNarration = structuredClone(spec);
+    changedNarration.scenes[0]!.narration = 'lời thoại khác';
+    expect(versionContentHash(changedNarration)).not.toBe(versionContentHash(spec));
+
+    const changedImage = structuredClone(spec);
+    changedImage.scenes[0]!.visual = { ...changedImage.scenes[0]!.visual, asset_id: 'asset_khac' };
+    expect(versionContentHash(changedImage)).not.toBe(versionContentHash(spec));
   });
 });

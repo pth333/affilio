@@ -310,10 +310,24 @@ export const useReviewStore = defineStore('review', () => {
     savingSceneId.value = scene.id;
     busy.value = true;
     try {
+      // Gửi cả spec FE đang giữ để backend có thể transform/mã hoá trước khi lưu.
+      const nextSpec = {
+        ...version.spec,
+        scenes: version.spec.scenes.map((item) =>
+          item.id === scene.id
+            ? {
+                ...item,
+                narration: text,
+                ...(motion ? { visual: { ...item.visual, motion } } : {}),
+              }
+            : item,
+        ),
+      };
       await videoApi.updateScene(selectedId.value, scene.id, {
         versionId: version.id,
         narration: text,
         ...(motion ? { motion } : {}),
+        spec: nextSpec,
       });
       message.success('Đã lưu cảnh — preview đã cập nhật. Video vẫn nằm trong hộp thư duyệt.');
       await loadDetail(selectedId.value);

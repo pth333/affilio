@@ -395,6 +395,7 @@ export interface EditVideoSceneParams {
   sceneId: string;
   versionId: string;
   narration: string;
+  motion?: Motion;
 }
 
 /** Người duyệt sửa tay lời thoại một cảnh; video vẫn nằm trong hộp duyệt. */

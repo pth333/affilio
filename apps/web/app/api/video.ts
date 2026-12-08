@@ -62,7 +62,7 @@ export const videoApi = {
   updateScene: (
     id: string,
     sceneId: string,
-    body: { versionId: string; narration: string; motion?: string },
+    body: { versionId: string; narration: string; motion?: string; spec?: Record<string, unknown> },
     config?: AxiosRequestConfig,
   ) =>
     http.patch<{ versionId: string; versionNo: number }>(

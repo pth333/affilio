@@ -638,6 +638,7 @@ export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudi
   args.push('-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-af', 'apad');
   args.push('-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0');
   args.push('-shortest', '-movflags', '+faststart', output);
+  console.log(`buildVideoSceneArgs: ${args.join(' ')}`);
   return args;
 }
 

@@ -1,4 +1,4 @@
-import { and, eq, inArray, max, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import type { Db, Executor, Tx } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import {
@@ -94,12 +94,46 @@ export interface CreateVersionInput {
   authorUserId?: string | null;
   parentVersionId?: string | null;
   changeSummary?: string | null;
+  /** Mặc định true: nếu nội dung spec y hệt một version cũ thì trỏ current về version đó. */
+  dedupe?: boolean;
+}
+
+/**
+ * Hash nội dung để so version: bỏ cờ `lock` vì đó là metadata sửa tay,
+ * không phải nội dung ảnh/lời thoại. Nhờ vậy sửa rồi quay lại bản cũ vẫn nhận ra.
+ */
+export function versionContentHash(spec: VideoSpec): string {
+  return specHash({
+    ...spec,
+    scenes: spec.scenes.map((scene) => ({
+      ...scene,
+      // lock là metadata sửa tay; duration là giá trị dẫn xuất từ narration/voice.
+      lock: null,
+      duration: null,
+    })),
+  });
 }
 
 /** Thêm phiên bản mới và trỏ current_version_id vào nó. Gọi trong transaction. */
 export async function createVersion(tx: Tx, input: CreateVersionInput): Promise<VideoVersion> {
   // Khóa dòng video để hai lần lưu đồng thời không lấy trùng version_no.
   await tx.select({ id: video.id }).from(video).where(eq(video.id, input.videoId)).for('update');
+
+  const hash = versionContentHash(input.spec);
+  // Quay lại đúng nội dung cũ thì dùng lại version cũ, không tạo bản trùng.
+  if (input.dedupe !== false) {
+    const candidates = await tx
+      .select({ id: videoVersion.id, spec: videoVersion.spec })
+      .from(videoVersion)
+      .where(eq(videoVersion.videoId, input.videoId))
+      .orderBy(desc(videoVersion.versionNo));
+    const existing = candidates.find((item) => versionContentHash(item.spec) === hash);
+    if (existing) {
+      await tx.update(video).set({ currentVersionId: existing.id, updatedAt: sql`now()` }).where(eq(video.id, input.videoId));
+      return (await tx.select().from(videoVersion).where(eq(videoVersion.id, existing.id)))[0]!;
+    }
+  }
+
   const [last] = await tx
     .select({ n: max(videoVersion.versionNo) })
     .from(videoVersion)
@@ -112,7 +146,7 @@ export async function createVersion(tx: Tx, input: CreateVersionInput): Promise<
       versionNo: (last?.n ?? 0) + 1,
       parentVersionId: input.parentVersionId ?? null,
       spec: input.spec,
-      specHash: specHash(input.spec),
+      specHash: hash,
       source: input.source,
       authorUserId: input.authorUserId ?? null,
       changeSummary: input.changeSummary ?? null,
@@ -314,8 +348,7 @@ export async function editScene(db: Db, input: EditSceneInput): Promise<SceneEdi
   return db.transaction(async (tx) => {
     const found = await findReviewableScene(tx, input);
     if (!found.ok) return found;
-    const { gate } = found;
-
+    const gate = found.gate;
     const patched = applyScenePatch(
       gate.version.spec,
       {
@@ -691,18 +724,18 @@ export async function restoreVideoVersion(db: Db, input: RestoreVideoInput): Pro
       .where(and(eq(videoVersion.id, input.versionId), eq(videoVersion.videoId, v.id)));
     if (!target) return { ok: false, reason: 'not_found', message: 'không tìm thấy phiên bản cần khôi phục' };
 
+    const validated = validateSpec(target.spec);
+    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
+
     if (v.currentVersionId) {
       const [current] = await tx
-        .select({ specHash: videoVersion.specHash })
+        .select({ spec: videoVersion.spec })
         .from(videoVersion)
         .where(eq(videoVersion.id, v.currentVersionId));
-      if (current?.specHash === target.specHash) {
+      if (current && versionContentHash(current.spec) === versionContentHash(validated.value)) {
         return { ok: false, reason: 'same_version', message: 'video đang ở đúng phiên bản này' };
       }
     }
-
-    const validated = validateSpec(target.spec);
-    if (!validated.ok) return { ok: false, reason: 'invalid', message: validated.errors.join('; ') };
 
     // Chuyển trạng thái trước khi tạo version; nếu insert lỗi thì transaction rollback cả hai.
     const moved = await transitionVideo(tx, {
