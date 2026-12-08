@@ -90,6 +90,8 @@ export interface VideoRenderOutput {
   finishedAt: string | null;
   /** Phiên bản preset FFmpeg đã dùng; khác bản hiện tại nghĩa là cần render lại. */
   presetVersion?: number;
+  /** Lỗi của lần render gần nhất (nếu có) để UI hiện thay vì im lặng. */
+  error?: string;
   /** Mốc cảnh thực tế trong mp4 để timeline/seek khớp với video. */
   sceneTimings?: SceneTiming[];
 }
@@ -157,6 +159,7 @@ async function versionRenders(
     url: row.storageKey ? `${mediaUrl(row.storageKey)}?v=${row.assetId ?? row.presetVersion}` : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
     presetVersion: row.presetVersion,
+    ...(row.error ? { error: row.error } : {}),
     ...(row.meta?.sceneTimings?.length
       ? { sceneTimings: row.meta.sceneTimings }
       : fallbackTimings?.length

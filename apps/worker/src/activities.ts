@@ -53,6 +53,7 @@ import {
   templateContentFor,
   transitionScript,
   transitionVideo,
+  validateRenderOutput,
   video,
   videoCheck,
   videoVersion,
@@ -315,6 +316,16 @@ export function createActivities(deps: WorkerDeps) {
         finalPath = mixed;
         ctx.heartbeat({ stage: 'music' });
       }
+
+      // Kiểm tra file trước khi lưu: thiếu tiếng / tiếng lệch độ dài / AAC hỏng → fail rõ ràng,
+      // thay vì đẩy lên storage một mp4 phát được nửa chừng.
+      const validation = await validateRenderOutput(finalPath, {
+        ffmpegBin,
+        ffprobeBin,
+        ...(params.signal ? { signal: params.signal } : {}),
+      });
+      ctx.heartbeat({ stage: 'validate', ...validation });
+      activityLog().info(validation, 'bản render hợp lệ');
 
       const storageKey = renderVideoKey(workspaceId, videoId, `${versionId}-${preset.name}.mp4`);
       const stored = await storage.putFile(storageKey, finalPath);

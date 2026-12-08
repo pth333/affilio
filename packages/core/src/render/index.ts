@@ -508,10 +508,13 @@ export function deriveFfprobeBin(ffmpegBin: string): string {
   return /ffmpeg(\.exe)?$/i.test(ffmpegBin) ? ffmpegBin.replace(/ffmpeg(\.exe)?$/i, (m) => m.replace(/ffmpeg/i, 'ffprobe')) : 'ffprobe';
 }
 
-/** Thông tin cần cho việc ghép clip: độ dài thật và có sẵn track tiếng hay không. */
+/** Thông tin cần cho việc ghép clip: độ dài thật, có sẵn track tiếng và độ dài từng stream. */
 export interface MediaInfo {
   durationSec: number;
   hasAudio: boolean;
+  /** Độ dài stream video/audio riêng (nếu đọc được) — dùng để phát hiện track tiếng bị hỏng. */
+  videoDurationSec?: number;
+  audioDurationSec?: number;
 }
 
 /**
@@ -523,7 +526,7 @@ export function probeMediaInfo(
   { bin = 'ffprobe', signal }: { bin?: string; signal?: AbortSignal } = {},
 ): Promise<MediaInfo> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', path], {
+    const child = spawn(bin, ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,duration', '-of', 'json', path], {
       stdio: ['ignore', 'pipe', 'pipe'],
       ...(signal ? { signal } : {}),
     });
@@ -540,15 +543,24 @@ export function probeMediaInfo(
       try {
         const parsed = JSON.parse(stdout) as {
           format?: { duration?: string };
-          streams?: { codec_type?: string }[];
+          streams?: { codec_type?: string; duration?: string }[];
         };
         const durationSec = Number.parseFloat(parsed.format?.duration ?? '');
         if (code !== 0 || !Number.isFinite(durationSec)) {
           throw new Error(`ffprobe không đọc được media ${path}: ${stderr.trim()}`);
         }
+        const streamDuration = (type: string): number | undefined => {
+          const stream = (parsed.streams ?? []).find((item) => item.codec_type === type);
+          const value = Number.parseFloat(stream?.duration ?? '');
+          return Number.isFinite(value) ? value : undefined;
+        };
+        const videoDurationSec = streamDuration('video');
+        const audioDurationSec = streamDuration('audio');
         resolve({
           durationSec,
           hasAudio: (parsed.streams ?? []).some((stream) => stream.codec_type === 'audio'),
+          ...(videoDurationSec !== undefined ? { videoDurationSec } : {}),
+          ...(audioDurationSec !== undefined ? { audioDurationSec } : {}),
         });
       } catch (err) {
         reject(err instanceof Error ? err : new Error(String(err)));
@@ -567,6 +579,48 @@ export interface VideoSceneArgs {
   hasAudio: boolean;
 }
 
+/** Lỗi giải mã ffmpeg (chuỗi rỗng = sạch) — bắt file render hỏng mà ffprobe vẫn đọc được metadata. */
+function decodeErrorSummary(path: string, { bin, signal }: { bin: string; signal?: AbortSignal }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['-v', 'error', '-i', path, '-f', 'null', '-'], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      ...(signal ? { signal } : {}),
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-4000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      resolve(code === 0 ? stderr.trim() : stderr.trim() || `ffmpeg thoát mã ${code}`);
+    });
+  });
+}
+
+/**
+ * Kiểm tra bản render trước khi lưu: có track tiếng, độ dài audio khớp video, decode sạch.
+ * Ném lỗi rõ ràng để activity fail và `video.failed_reason` hiện lên UI — không để người dùng
+ * nhận một file mp4 "phát được nửa chừng rồi dừng" mà không biết vì sao.
+ */
+export async function validateRenderOutput(
+  path: string,
+  { ffmpegBin = 'ffmpeg', ffprobeBin = 'ffprobe', signal }: { ffmpegBin?: string; ffprobeBin?: string; signal?: AbortSignal } = {},
+): Promise<{ videoDurationSec: number; audioDurationSec: number }> {
+  const info = await probeMediaInfo(path, { bin: ffprobeBin, ...(signal ? { signal } : {}) });
+  const video = info.videoDurationSec ?? info.durationSec;
+  const audio = info.audioDurationSec;
+  if (!info.hasAudio || audio === undefined) throw new Error('bản render không có track tiếng');
+  const tolerance = Math.max(0.5, video * 0.02);
+  if (Math.abs(video - audio) > tolerance) {
+    throw new Error(`track tiếng lệch với hình: video ${video.toFixed(2)}s, audio ${audio.toFixed(2)}s`);
+  }
+  const decodeError = await decodeErrorSummary(path, { bin: ffmpegBin, ...(signal ? { signal } : {}) });
+  if (decodeError) {
+    throw new Error(`file render bị lỗi giải mã: ${decodeError.split('\n').slice(0, 2).join(' | ')}`);
+  }
+  return { videoDurationSec: video, audioDurationSec: audio };
+}
+
 /**
  * Cảnh dựng từ clip: chuẩn hoá khung/fps/codec giống các cảnh khác rồi cắt đúng `durationSec`.
  * Giữ nguyên tiếng của clip (không sinh TTS đè) — đây là đường "ghép video" chính.
@@ -574,7 +628,6 @@ export interface VideoSceneArgs {
  */
 export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudio }: VideoSceneArgs): string[] {
   const args = ['-y', '-i', clip];
-  console.log('buildVideoSceneArgs', { clip, output, durationSec, preset, hasAudio });
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push(
     '-vf',

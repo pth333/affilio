@@ -508,7 +508,10 @@ export const useReviewStore = defineStore('review', () => {
         if (!selectedId.value || detail.value?.version?.id !== versionId) return;
         await loadDetail(selectedId.value);
         if (detail.value?.renders?.preview?.url) return;
-        if (detail.value?.video.status === 'failed') return;
+        if (detail.value?.video.status === 'failed') {
+          message.error(`Dựng preview lỗi: ${detail.value.video.failedReason ?? 'không rõ lý do'}`);
+          return;
+        }
         // Sau ~20s vẫn chưa có mp4: gửi một lần yêu cầu enqueue dự phòng (job backend có thể đã mất).
         if (attempt === 8 && !recoverySent && detail.value?.video.status === 'pending_review') {
           recoverySent = true;

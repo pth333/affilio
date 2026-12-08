@@ -321,6 +321,12 @@ watch(
         </button>
       </div>
       <p
+        v-if="activeRender?.error"
+        class="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[0.8rem] leading-snug text-red-700"
+      >
+        Bản dựng lỗi: {{ activeRender.error }}
+      </p>
+      <p
         v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
         class="mb-2 flex items-center gap-1.5 text-[0.78rem] text-muted"
       >

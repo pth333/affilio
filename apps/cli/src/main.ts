@@ -15,6 +15,7 @@ import {
   newId,
   product,
   putR2BucketCors,
+  render,
   remapLegacyStorageKey,
   requestDraft,
   REVIEW_DECISIONS,
@@ -48,6 +49,7 @@ const HELP = `Cách dùng: pnpm cli <lệnh> [tham số]
   workflows [--status <trạng thái>] xem workflow trên Temporal (Running|Completed|Failed|…)
   storage:push [--dry-run] [--prune]  đẩy tệp trong STORAGE_DIR lên R2 theo layout images/ – videos/ và trỏ DB sang khóa mới
   storage:cors --origins <url1,url2>  đặt CORS cho bucket R2 để browser PUT được qua presigned URL
+  render:errors  liệt kê các bản render lỗi gần đây kèm lý do (debug khi UI không hiện)
 `;
 
 type Command = (ctx: {
@@ -195,6 +197,31 @@ const COMMANDS: Record<string, Command> = {
     if (origins.length === 0) throw new Error('thiếu --origins (vd. --origins http://localhost:3001)');
     await putR2BucketCors(createR2StorageOptions(config), { origins });
     console.log(`Đã đặt CORS cho bucket ${config.R2_BUCKET ?? '(R2_BUCKET)'}: ${origins.join(', ')}`);
+  },
+
+  /** Liệt kê bản render lỗi gần đây kèm lý do — để biết hỏng ở đâu khi UI không hiện. */
+  async 'render:errors'({ db }) {
+    const rows = await db
+      .select({
+        id: render.id,
+        kind: render.kind,
+        error: render.error,
+        versionId: render.videoVersionId,
+        videoId: videoVersion.videoId,
+        createdAt: render.createdAt,
+      })
+      .from(render)
+      .innerJoin(videoVersion, eq(videoVersion.id, render.videoVersionId))
+      .where(eq(render.status, 'failed'))
+      .orderBy(desc(render.createdAt))
+      .limit(20);
+    if (rows.length === 0) {
+      console.log('Không có bản render lỗi.');
+      return;
+    }
+    for (const row of rows) {
+      console.log(`${row.createdAt.toISOString()} ${row.kind} video=${row.videoId} version=${row.versionId} | ${row.error ?? '(không có error)'}`);
+    }
   },
 
   async 'storage:push'({ db, values }) {

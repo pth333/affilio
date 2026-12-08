@@ -185,8 +185,22 @@ export interface VideoDetail {
   sceneMotionDefaults?: Record<string, string>;
   /** Bản render của version đang xem (mp4) để phát trong khung xem trước. */
   renders?: {
-    preview: { status: string; url: string | null; finishedAt: string | null; sceneTimings?: SceneTiming[] } | null;
-    final: { status: string; url: string | null; finishedAt: string | null; sceneTimings?: SceneTiming[] } | null;
+    preview: {
+      status: string;
+      url: string | null;
+      finishedAt: string | null;
+      presetVersion?: number;
+      error?: string;
+      sceneTimings?: SceneTiming[];
+    } | null;
+    final: {
+      status: string;
+      url: string | null;
+      finishedAt: string | null;
+      presetVersion?: number;
+      error?: string;
+      sceneTimings?: SceneTiming[];
+    } | null;
   };
 }
 

@@ -14,6 +14,7 @@ export interface VideoRenderRow {
   presetVersion: number;
   finishedAt: Date | null;
   meta: AssetMeta | null;
+  error: string | null;
 }
 
 /** Render của MỘT version (preview/final, mới nhất mỗi loại) để UI phát lại. */
@@ -30,6 +31,7 @@ export async function listVersionRenders(
       presetVersion: render.presetVersion,
       finishedAt: render.finishedAt,
       meta: asset.meta,
+      error: render.error,
     })
     .from(render)
     .innerJoin(videoVersion, eq(videoVersion.id, render.videoVersionId))
