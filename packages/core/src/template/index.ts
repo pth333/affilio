@@ -227,6 +227,8 @@ export function buildDraftSystemPrompt(content: TemplateContent): string {
     'Trả về DUY NHẤT một JSON: {"scenes":[{"role":"hook|intro|problem|benefit|demo|proof|compare|cta","narration":"...","prompt":"english image prompt hoặc null"}]}',
     templatePrompt(content),
     'Cảnh demo/proof dùng ảnh thật nên prompt = null.',
+    'Các cảnh khác sẽ được sinh ảnh TỪ ẢNH SẢN PHẨM THẬT làm tham chiếu: prompt tiếng Anh chỉ mô tả bối cảnh, góc chụp, hành động, ánh sáng; KHÔNG mô tả sản phẩm khác, không đổi hình dáng/màu sắc/logo; sản phẩm luôn là chủ thể chính.',
+    'Prompt ảnh ngắn 1–2 câu, có "vertical 9:16", không yêu cầu chữ trong ảnh.',
     'Không cam kết quá đà (100%, khỏi hẳn, tốt nhất thế giới…).',
   ].join('\n');
 }

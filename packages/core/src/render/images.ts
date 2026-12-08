@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, type SQL } from 'drizzle-orm';
 import type { Db } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
-import { asset, productImage } from '#src/db/schema.ts';
+import { asset, product, productImage } from '#src/db/schema.ts';
 import { callProvider, type ProviderSet } from '#src/providers/index.ts';
 import { imageKey } from '#src/render/index.ts';
 import { readImageSize } from '#src/render/image-size.ts';
@@ -108,13 +108,18 @@ async function generateImageBytes(
     size: { width: number; height: number; steps: number };
     /** Ảnh tham chiếu (sản phẩm) cho model image-to-image. */
     reference?: { bytes: Buffer; mime: string } | undefined;
+    /** Tên sản phẩm để nhắc model giữ đúng nhận diện. */
+    productName?: string | undefined;
     videoId?: string | undefined;
     signal?: AbortSignal | undefined;
   },
 ): Promise<Buffer> {
   const provider = providers.image;
   // Ảnh tham chiếu: nhắc model giữ đúng sản phẩm; prompt gốc vẫn giữ nguyên để cache không đổi.
-  const prompt = params.reference ? `Keep the exact product shown in the reference image. ${params.prompt}` : params.prompt;
+  const referenceNote = params.productName
+    ? `Use the exact product from the reference image (${params.productName}): same shape, color, logo and details. Keep it as the main subject; do not replace it with another product.`
+    : 'Use the exact product from the reference image: same shape, color, logo and details; keep it as the main subject.';
+  const prompt = params.reference ? `${referenceNote} ${params.prompt}` : params.prompt;
   const request = { prompt, ...params.size, ...(params.reference ? { reference: params.reference } : {}) };
   const outcome = await callProvider(
     db,
@@ -173,6 +178,7 @@ export async function ensureSceneImages(
   const referenceBytes = reference ? await storage.get(reference.storageKey).catch(() => null) : null;
   const referenceInput =
     reference && referenceBytes ? { bytes: referenceBytes, mime: reference.mime } : undefined;
+  const [productRow] = await db.select({ name: product.name }).from(product).where(eq(product.id, spec.product_id));
   const images: SceneImageAsset[] = [];
   let generated = 0;
   let reused = 0;
@@ -219,6 +225,7 @@ export async function ensureSceneImages(
         prompt,
         size,
         reference: referenceInput,
+        productName: productRow?.name,
         videoId: params.videoId,
         signal: params.signal,
       });
@@ -233,6 +240,7 @@ export async function ensureSceneImages(
       prompt,
       size,
       reference: referenceInput,
+      productName: productRow?.name,
       videoId: params.videoId,
       signal: params.signal,
     });

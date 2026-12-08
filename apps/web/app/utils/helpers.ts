@@ -165,7 +165,7 @@ export const SCENE_ROLE_LABEL: Record<string, string> = {
   demo: 'Demo',
   proof: 'Minh chứng',
   compare: 'So sánh',
-  cta: 'Kêu gọi',
+  cta: 'Kết bài',
 };
 
 /** Hiệu ứng chuyển động có thể chọn cho một cảnh; khớp `MOTIONS` bên @affilio/core. */

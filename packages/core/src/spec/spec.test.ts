@@ -88,7 +88,7 @@ describe('hash', () => {
   it('specHash đổi khi nội dung đổi', () => {
     const a = validSpec();
     expect(specHash(a)).toBe(specHash(validSpec()));
-    expect(specHash({ ...a, cta: { enabled: false } })).not.toBe(specHash(a));
+    expect(specHash({ ...a, product_id: 'prd_other' })).not.toBe(specHash(a));
     expect(sha256('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
 });

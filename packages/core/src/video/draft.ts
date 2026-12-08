@@ -197,7 +197,7 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
       },
       visual: useProductImage
         ? { type: 'image', asset_id: images[imageIdx++ % images.length] ?? null, motion }
-        : { type: 'ai_image', prompt: s.prompt ?? `product photo for ${role} scene, vertical 9:16`, asset_id: null, motion },
+        : { type: 'ai_image', prompt: s.prompt ?? `photorealistic ${role} scene, product centered, vertical 9:16`, asset_id: null, motion },
       mascot: null,
     });
   });
@@ -206,7 +206,6 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
     schema: SPEC_SCHEMA_VERSION,
     product_id: input.productId,
     template: input.template ?? { id: 'default', version: 1 },
-    cta: { enabled: true },
     music: null,
     scenes,
   });

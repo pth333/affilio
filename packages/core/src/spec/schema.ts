@@ -122,7 +122,6 @@ export const videoSpecSchema = z
       version: z.number().int().positive(),
       angle: z.string().optional(),
     }),
-    cta: z.object({ enabled: z.boolean() }),
     /** Lớp chữ/nhạc tuỳ chọn, tách khỏi nội dung kịch bản + AI. */
     edit: editSchema.optional(),
     music: z.object({ asset_id: z.string().min(1), volume: z.number().min(0).max(1) }).nullable().optional(),

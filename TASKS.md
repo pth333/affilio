@@ -140,6 +140,9 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Prompt kèm câu "Keep the exact product shown in the reference image"; model text-to-image (flux-1) bỏ qua ảnh tham chiếu.
 - [ ] Thử field/prompt thật với Cloudflare để tinh chỉnh độ bám sản phẩm (cần mạng).
 
+- [x] Bỏ cờ chết `spec.cta.enabled` (không luật/render/UI nào dùng); nhãn scene `cta` đổi thành "Kết bài".
+- [x] Prompt ảnh AI nhấn mạnh giữ đúng sản phẩm tham chiếu (tên/màu/logo/chi tiết) và chỉ tả bối cảnh/góc chụp.
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.

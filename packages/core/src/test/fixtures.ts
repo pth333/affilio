@@ -8,7 +8,6 @@ export function specInput(): VideoSpecInput {
     schema: 4,
     product_id: 'prd_1',
     template: { id: 'default', version: 1 },
-    cta: { enabled: true },
     music: null,
     scenes: [
       {
