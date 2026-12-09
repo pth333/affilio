@@ -68,8 +68,8 @@ export interface NewLibraryProduct {
   price: number;
   affiliateUrl: string;
   description?: string;
-  /** Data URL ảnh vừa chọn; API nhận base64 png/jpeg/webp ≤ 5 MB. */
-  imageDataUrl?: string | null;
+  /** Data URL các ảnh vừa chọn; ảnh đầu tiên là ảnh chính. */
+  imageDataUrls?: string[];
 }
 
 /** Thông tin tối thiểu để lấy id API của sản phẩm (giữ tên hàm cho nơi gọi cũ). */
@@ -89,9 +89,13 @@ export function useProductLibrary() {
       description: input.description?.trim() || undefined,
     });
     let imageUrl: string | null = null;
-    if (input.imageDataUrl) {
-      const image = await productApi.uploadImage(created.id, { dataUrl: input.imageDataUrl, isPrimary: true });
-      imageUrl = image.url;
+    const imageDataUrls = input.imageDataUrls ?? [];
+    for (const [index, dataUrl] of imageDataUrls.entries()) {
+      const image = await productApi.uploadImage(created.id, {
+        dataUrl,
+        isPrimary: index === 0,
+      });
+      if (index === 0) imageUrl = image.url;
     }
     const product = toLibraryProduct({ ...created, imageUrl });
     products.value = [product, ...products.value];

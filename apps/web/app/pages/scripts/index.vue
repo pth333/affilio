@@ -21,6 +21,8 @@ const showAiDialog = ref(false);
 const editorOpen = ref(false);
 /** null = tự viết kịch bản mới. */
 const editorScriptId = ref<string | null>(null);
+const creatingVideoId = ref('');
+const videoCreate = useVideoCreateStore();
 
 const columns: TableColumn<ScriptListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
@@ -33,7 +35,7 @@ const columns: TableColumn<ScriptListItemView>[] = [
     header: 'Cập nhật',
     meta: { class: { th: 'hidden w-44 sm:table-cell', td: 'hidden w-44 text-muted sm:table-cell' } },
   },
-  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-16 text-right', td: 'w-16 text-right' } } },
+  { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-24 text-right', td: 'w-24 text-right' } } },
 ];
 
 const STATUS_TONE: Record<ScriptStatus, string> = {
@@ -88,6 +90,28 @@ async function loadTemplates(): Promise<void> {
 function openEditor(id: string | null): void {
   editorScriptId.value = id;
   editorOpen.value = true;
+}
+
+/** Tạo ngay một video từ phiên bản kịch bản đang sẵn sàng; mỗi kịch bản tạo được nhiều video. */
+async function createVideo(item: ScriptListItemView): Promise<void> {
+  if (!item.currentVersionId || item.status !== 'ready' || creatingVideoId.value) return;
+  const confirmed = await askConfirm({
+    title: 'Tạo video từ kịch bản?',
+    message: `Video cho “${item.productName}” sẽ được dựng ở nền. Bạn có thể tạo thêm video khác từ cùng kịch bản này.`,
+    confirmLabel: 'Tạo video',
+  });
+  if (!confirmed) return;
+  creatingVideoId.value = item.id;
+  try {
+    await scriptApi.createVideo(item.id, { versionId: item.currentVersionId });
+    videoCreate.markCreated(1);
+    message.success(`Đã bắt đầu tạo video cho “${item.productName}”. Theo dõi ở mục Video.`);
+    await loadScripts(true, true);
+  } catch {
+    // interceptor đã hiện thông báo lỗi
+  } finally {
+    creatingVideoId.value = '';
+  }
 }
 
 /** Kịch bản AI mới ở trạng thái "đang viết": bỏ lọc để người dùng thấy ngay. */
@@ -189,6 +213,20 @@ onBeforeUnmount(() => {
 
       <template #actions-cell="{ row }">
         <div class="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            class="icon-btn size-8"
+            :disabled="row.original.status !== 'ready' || !row.original.currentVersionId || creatingVideoId === row.original.id"
+            :title="row.original.status === 'ready' ? 'Tạo video từ kịch bản' : 'Kịch bản chưa sẵn sàng để tạo video'"
+            :aria-label="`Tạo video từ kịch bản ${row.original.productName}`"
+            @click="createVideo(row.original)"
+          >
+            <AppIcon
+              :name="creatingVideoId === row.original.id ? 'rotate-ccw' : 'film'"
+              :size="17"
+              :class="creatingVideoId === row.original.id ? 'animate-spin' : ''"
+            />
+          </button>
           <button type="button" class="icon-btn size-8" title="Sửa kịch bản" aria-label="Sửa kịch bản" @click="openEditor(row.original.id)">
             <AppIcon name="pencil" :size="17" />
           </button>

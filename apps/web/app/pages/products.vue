@@ -13,6 +13,7 @@ const { products, loading, refresh } = useProductLibrary();
 const keyword = ref(queryText(route.query.q));
 const category = ref(queryText(route.query.category));
 const showCreateDialog = ref(false);
+const showScriptDialog = ref(false);
 const editing = ref<LibraryProduct | null>(null);
 const archivingId = ref('');
 
@@ -117,6 +118,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
       <button class="btn" :disabled="loading" @click="refresh()">
         <AppIcon name="rotate-ccw" :size="16" :class="loading ? 'animate-spin' : ''" /> Làm mới
       </button>
+      <button class="btn" @click="showScriptDialog = true">
+        <AppIcon name="sparkles" :size="17" /> Tạo kịch bản
+      </button>
       <button class="btn btn-primary" @click="showCreateDialog = true">
         <AppIcon name="plus" :size="17" /> Tạo sản phẩm
       </button>
@@ -218,6 +222,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
     </span>
   </p>
 
+  <AiScriptDialog :open="showScriptDialog" @close="showScriptDialog = false" @created="showScriptDialog = false" />
   <CreateProductDialog :open="showCreateDialog" @close="showCreateDialog = false" @created="handleProductCreated" />
   <EditProductDialog
     :open="Boolean(editing)"

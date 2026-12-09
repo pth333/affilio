@@ -19,7 +19,8 @@ interface ProductForm {
   price: number | null;
   affiliateUrl: string;
   description: string;
-  imageUrl: string | null;
+  /** Data URL các ảnh sản phẩm; ảnh đầu tiên là ảnh chính. */
+  imageUrls: string[];
 }
 
 /** Form trống; tách hàm để reset về đúng giá trị mặc định. */
@@ -31,7 +32,7 @@ function createEmptyForm(): ProductForm {
     price: null,
     affiliateUrl: '',
     description: '',
-    imageUrl: null,
+    imageUrls: [],
   };
 }
 
@@ -41,6 +42,7 @@ const clips = ref<{ key: string; file: File }[]>([]);
 const draggingImage = ref(false);
 const draggingClip = ref(false);
 const saving = ref(false);
+const readingImages = ref(false);
 const imageInput = ref<HTMLInputElement | null>(null);
 const clipInput = ref<HTMLInputElement | null>(null);
 
@@ -48,6 +50,7 @@ const canSubmit = computed(
   () =>
     form.value.name.trim().length > 0 &&
     /^https?:\/\/\S+$/i.test(form.value.affiliateUrl.trim()) &&
+    !readingImages.value &&
     !saving.value,
 );
 
@@ -56,37 +59,54 @@ function resetForm(): void {
   clips.value = [];
 }
 
-function clearImage(): void {
-  form.value.imageUrl = null;
+function removeImage(index: number): void {
+  form.value.imageUrls.splice(index, 1);
 }
 
-// ── Ảnh sản phẩm
-async function applyImageFile(file: File | null | undefined): Promise<void> {
-  if (!file) return;
-  if (!isImageFile(file)) {
-    message.warning('Chỉ nhận tệp ảnh (JPG, PNG, WebP).');
-    return;
+// ── Ảnh sản phẩm: chọn/kéo thả nhiều ảnh, ảnh đầu tiên là ảnh chính.
+async function applyImageFiles(files: FileList | null | undefined): Promise<void> {
+  if (!files || files.length === 0) return;
+  const all = Array.from(files);
+  const images = all.filter(isImageFile);
+  if (images.length < all.length) {
+    message.warning(`Đã bỏ qua ${all.length - images.length} tệp không phải ảnh.`);
   }
-  if (file.size > MAX_IMAGE_BYTES) {
-    message.warning('Ảnh tối đa 5 MB. Hãy chọn ảnh nhỏ hơn.');
-    return;
+  const accepted = images.filter((file) => file.size <= MAX_IMAGE_BYTES);
+  if (accepted.length < images.length) {
+    message.warning(`Đã bỏ qua ${images.length - accepted.length} ảnh lớn hơn 5 MB.`);
   }
+  if (accepted.length === 0) return;
+
+  readingImages.value = true;
   try {
-    form.value.imageUrl = await readFileAsDataUrl(file);
-  } catch {
-    message.error('Không đọc được ảnh. Hãy chọn ảnh khác.');
+    const results = await Promise.all(
+      accepted.map(async (file) => {
+        try {
+          return await readFileAsDataUrl(file);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const dataUrls = results.filter((item): item is string => Boolean(item));
+    form.value.imageUrls = [...form.value.imageUrls, ...dataUrls];
+    if (dataUrls.length < accepted.length) {
+      message.error('Một số ảnh không đọc được. Hãy chọn ảnh khác.');
+    }
+  } finally {
+    readingImages.value = false;
   }
 }
 
 function handleImageChange(event: Event): void {
   const input = event.target as HTMLInputElement;
-  void applyImageFile(input.files?.[0]);
+  void applyImageFiles(input.files);
   input.value = '';
 }
 
 function handleImageDrop(event: DragEvent): void {
   draggingImage.value = false;
-  void applyImageFile(event.dataTransfer?.files?.[0]);
+  void applyImageFiles(event.dataTransfer?.files);
 }
 
 // ── Clip từ điện thoại
@@ -134,7 +154,7 @@ async function createProduct(): Promise<void> {
       price: Number(form.value.price) || 0,
       affiliateUrl: form.value.affiliateUrl,
       description: form.value.description,
-      imageDataUrl: form.value.imageUrl,
+      imageDataUrls: form.value.imageUrls,
     });
     if (clips.value.length > 0) addClips(product.id, clips.value.map((clip) => clip.file));
 
@@ -217,33 +237,64 @@ async function createProduct(): Promise<void> {
         <div>
           <p class="form-label">Ảnh sản phẩm</p>
           <div
-            class="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed p-3.5 transition-colors"
+            class="rounded-xl border-2 border-dashed p-3.5 transition-colors"
             :class="draggingImage ? 'border-primary bg-primary-soft/60' : 'border-line bg-surface-2'"
             @dragover.prevent="draggingImage = true"
             @dragleave.prevent="draggingImage = false"
             @drop.prevent="handleImageDrop"
           >
-            <label class="grid size-24 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xl border border-line bg-surface">
-              <img v-if="form.imageUrl" :src="form.imageUrl" alt="Ảnh sản phẩm" class="size-full object-cover" />
-              <span v-else class="grid place-items-center gap-1 text-muted">
-                <AppIcon name="image" :size="24" />
-                <span class="text-[0.75rem]">Chọn ảnh</span>
-              </span>
-              <input ref="imageInput" type="file" accept="image/*" class="sr-only" @change="handleImageChange" />
-            </label>
-
-            <div class="min-w-0 flex-1 text-[0.85rem]">
-              <p class="font-medium">Kéo thả ảnh hoặc bấm để chọn</p>
-              <p class="mt-1 text-muted">JPG, PNG, WebP · tối đa 5 MB</p>
-              <button
-                v-if="form.imageUrl"
-                type="button"
-                class="mt-2 inline-flex items-center gap-1 font-medium text-bad hover:underline"
-                @click="clearImage"
+            <div class="flex flex-wrap gap-2">
+              <div
+                v-for="(url, index) in form.imageUrls"
+                :key="`${index}-${url.slice(0, 40)}`"
+                class="relative size-20 overflow-hidden rounded-xl border border-line bg-surface"
               >
-                <AppIcon name="trash-2" :size="14" /> Xoá ảnh
-              </button>
+                <img :src="url" :alt="`Ảnh sản phẩm ${index + 1}`" class="size-full object-cover" />
+                <span
+                  v-if="index === 0"
+                  class="absolute bottom-1 left-1 rounded bg-black/65 px-1 py-0.5 text-[0.65rem] font-medium text-white"
+                >
+                  Ảnh chính
+                </span>
+                <button
+                  type="button"
+                  class="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-black/60 text-white transition-colors hover:bg-bad"
+                  :aria-label="`Xoá ảnh ${index + 1}`"
+                  :disabled="saving"
+                  @click.stop="removeImage(index)"
+                >
+                  <AppIcon name="x" :size="13" />
+                </button>
+              </div>
+
+              <label
+                class="grid size-20 cursor-pointer place-items-center rounded-xl border border-dashed border-line bg-surface-2 text-muted transition-colors hover:border-primary hover:text-primary"
+                :class="{ 'pointer-events-none opacity-60': readingImages || saving }"
+              >
+                <span class="grid place-items-center gap-1">
+                  <AppIcon
+                    :name="readingImages ? 'rotate-ccw' : 'plus'"
+                    :size="20"
+                    :class="readingImages ? 'animate-spin' : ''"
+                  />
+                  <span class="text-[0.7rem]">{{ readingImages ? 'Đang đọc' : 'Thêm ảnh' }}</span>
+                </span>
+                <input
+                  ref="imageInput"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  class="sr-only"
+                  :disabled="readingImages || saving"
+                  @change="handleImageChange"
+                />
+              </label>
             </div>
+
+            <p class="mt-2.5 text-[0.8rem] leading-snug text-muted">
+              Kéo thả nhiều ảnh hoặc bấm “Thêm ảnh” · JPG, PNG, WebP · tối đa 5 MB/ảnh.
+              <span class="block">Ảnh đầu tiên là ảnh chính của sản phẩm.</span>
+            </p>
           </div>
         </div>
 

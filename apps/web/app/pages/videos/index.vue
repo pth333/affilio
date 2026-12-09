@@ -26,7 +26,8 @@ const statusOptions = [
 const route = useRoute();
 const router = useRouter();
 
-const DEFAULT_STATUS: VideoStatus = 'pending_review';
+/** Mặc định xem tất cả để video vừa tạo từ kịch bản (auto_check/drafting…) hiện ngay. */
+const DEFAULT_STATUS: VideoStatus | '' = '';
 
 function statusFromQuery(value: unknown): VideoStatus | '' {
   if (value === undefined) return DEFAULT_STATUS;
