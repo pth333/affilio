@@ -16,6 +16,7 @@ import {
 } from '#src/db/schema.ts';
 import {
   usesAi, type VideoSpec } from '#src/spec/schema.ts';
+import type { Platform } from '#src/publish/publisher.ts';
 import {
   transitionVideo } from '#src/video/index.ts';
 
@@ -29,7 +30,8 @@ import {
 
 export type ChannelRow = typeof channel.$inferSelect;
 export type PublicationRow = typeof publication.$inferSelect;
-export type Platform = ChannelRow['platform'];
+
+export * from '#src/publish/publisher.ts';
 
 // ───────────────────────── Nội dung đăng ─────────────────────────
 
@@ -115,42 +117,7 @@ export async function deleteChannel(db: Db, { workspaceId, channelId }: { worksp
   return rows.length > 0;
 }
 
-// ───────────────────────── Publisher ─────────────────────────
-
-export interface PublishRequest {
-  platform: Platform;
-  channel: ChannelRow;
-  fileName: string;
-  bytes: Buffer;
-  caption: string;
-  signal?: AbortSignal | undefined;
-}
-
-export interface PublishResult {
-  /** ID bài đăng do nền tảng trả về. */
-  externalId: string;
-  url: string;
-}
-
-export interface Publisher {
-  publish(request: PublishRequest): Promise<PublishResult>;
-}
-
-/** Adapter giả lập: chạy được toàn bộ luồng khi chưa có credential nền tảng thật. */
-const stubPublisher: Publisher = {
-  async publish(request) {
-    return { externalId: `stub_${newId('publication').slice(-12)}`, url: `https://stub.affilio.local/${request.platform}/stub` };
-  },
-};
-
-/**
- * Publisher theo kênh. Chỉ kênh `stub` chạy được ở giai đoạn này — adapter thật
- * (TikTok Content Posting API, Meta Graph API) sẽ thêm vào đây khi có credential.
- */
-export function createPublisher(row: ChannelRow): Publisher {
-  if (row.mode === 'stub') return stubPublisher;
-  throw new Error(`đăng trực tiếp lên ${row.platform} chưa hỗ trợ: kênh "${row.name}" cần adapter thật + credential OAuth`);
-}
+// ───────────────────────── Publisher (adapter theo platform nằm trong publish/) ─────────────────────────
 
 // ───────────────────────── Hàng đợi đăng ─────────────────────────
 

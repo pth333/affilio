@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildPublishDraft, createPublisher, videoUrlFor, type ChannelRow } from '#src/publish/index.ts';
 import { validSpec } from '#src/test/fixtures.ts';
 
@@ -47,8 +47,50 @@ describe('createPublisher', () => {
     expect(result.url).toContain('/tiktok/');
   });
 
-  it('kênh oauth báo rõ chưa có adapter thật thay vì đăng sai', () => {
-    expect(() => createPublisher(channelRow({ mode: 'oauth' }))).toThrow(/chưa hỗ trợ/);
+  it('kênh oauth của platform chưa có adapter thì báo rõ chưa hỗ trợ', () => {
+    expect(() => createPublisher(channelRow({ mode: 'oauth', platform: 'tiktok' }))).toThrow(/chưa hỗ trợ/);
+  });
+
+  it('facebook thiếu pageId/accessToken thì báo thiếu credential', () => {
+    expect(() => createPublisher(channelRow({ mode: 'oauth', platform: 'facebook', credentials: {} }))).toThrow(
+      /thiếu credential/,
+    );
+  });
+
+  it('facebook có credential thì gọi Graph API và trả id/url bài đăng', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, json: async () => ({ id: '1234567890' }) };
+    });
+
+    const channel = channelRow({
+      mode: 'oauth',
+      platform: 'facebook',
+      account: null,
+      credentials: { pageId: 'page_1', accessToken: 'tok_1' },
+    });
+    const result = await createPublisher(channel).publish({
+      platform: 'facebook',
+      channel,
+      fileName: 'vid_1.mp4',
+      bytes: Buffer.from('video-bytes'),
+      caption: 'caption thử',
+    });
+
+    expect(result).toEqual({ externalId: '1234567890', url: 'https://www.facebook.com/1234567890' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toContain('graph-video.facebook.com');
+    expect(calls[0]?.url).toContain('/page_1/videos');
+    expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe('Bearer tok_1');
+    const body = calls[0]?.init.body as FormData;
+    expect(body.get('source')).toBeInstanceOf(File);
+    expect(body.get('description')).toBe('caption thử');
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 });
 

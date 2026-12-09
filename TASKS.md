@@ -143,6 +143,10 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Bỏ cờ chết `spec.cta.enabled` (không luật/render/UI nào dùng); nhãn scene `cta` đổi thành "Kết bài".
 - [x] Prompt ảnh AI nhấn mạnh giữ đúng sản phẩm tham chiếu (tên/màu/logo/chi tiết) và chỉ tả bối cảnh/góc chụp.
 
+#### Xuất bản theo nền tảng
+- [x] Tách adapter publish: `publish/publisher.ts` (interface + `createPublisher` chọn theo **platform** khi `mode=oauth`, stub chung cho mọi platform) và mỗi nền tảng một file: `facebook.ts` / `tiktok.ts` / `youtube.ts` / `shopee.ts`.
+- [x] Facebook adapter thật (Meta Graph API): upload Page video bằng multipart `source` + `description`, credential `pageId` + Page access token trong `channel.credentials`; TikTok/YouTube/Shopee báo "chưa hỗ trợ" rõ ràng.
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.
