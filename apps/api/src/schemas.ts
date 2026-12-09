@@ -305,3 +305,6 @@ export const facebookCallbackQuerySchema = z.object({
   state: z.string().min(1),
 });
 export type FacebookCallbackQuery = z.infer<typeof facebookCallbackQuerySchema>;
+/** Số video Page lấy về từ Facebook (tab Đã đăng). */
+export const facebookVideosQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25) });
+export type FacebookVideosQuery = z.infer<typeof facebookVideosQuerySchema>;

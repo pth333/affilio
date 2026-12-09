@@ -527,3 +527,10 @@ export interface MetricsOverview {
   summary: MetricsSummary;
   publications: PublicationMetricItem[];
 }
+/** Video đã đăng trên Page Facebook (Graph API `/{page-id}/videos`). */
+export interface FacebookPageVideo {
+  id: string;
+  description: string | null;
+  createdAt: string | null;
+  url: string;
+}

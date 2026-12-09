@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
 // Số liệu hiệu quả chưa có nguồn thật nên tab thứ hai là lịch sử đăng, không phải mock cũ.
-import type { Platform, PublicationItem, PublishChannel, PublishQueueItem, PublishStatus } from '~/types';
+import type { FacebookPageVideo, Platform, PublicationItem, PublishChannel, PublishQueueItem, PublishStatus } from '~/types';
 import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
 definePageMeta({ title: 'Đăng tải & hiệu quả' });
@@ -165,6 +165,46 @@ onMounted(() => {
   handleFacebookReturn();
 });
 
+// ── Video trên Page Facebook (tab Đã đăng)
+const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth'));
+const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name })));
+const pageChannelId = ref<string>(typeof route.query.page === 'string' ? route.query.page : '');
+const pageVideos = ref<FacebookPageVideo[]>([]);
+const pageVideosLoading = ref(false);
+
+// Kênh Facebook chọn xem video cũng lấy từ route query (?page=) như các bộ lọc khác.
+watch(
+  facebookChannels,
+  (list) => {
+    if (!list.some((channel) => channel.id === pageChannelId.value)) pageChannelId.value = list[0]?.id ?? '';
+  },
+  { immediate: true },
+);
+
+watch(pageChannelId, (id) => {
+  const query = { ...route.query };
+  if (id) query.page = id;
+  else delete query.page;
+  void router.replace({ query });
+});
+
+async function loadPageVideos(): Promise<void> {
+  if (!pageChannelId.value || pageVideosLoading.value) return;
+  pageVideosLoading.value = true;
+  try {
+    pageVideos.value = (await channelApi.facebookVideos(pageChannelId.value, { limit: 25 })).items;
+  } catch {
+    // interceptor đã hiện lỗi (thiếu quyền/chưa kết nối OAuth…)
+  } finally {
+    pageVideosLoading.value = false;
+  }
+}
+
+// Chỉ tải khi bấm nút, không tự gọi API khi mở tab.
+watch(pageChannelId, () => {
+  pageVideos.value = [];
+});
+
 // ── Kênh
 const connecting = ref(false);
 const newChannel = ref<{ platform: Platform; name: string; account: string; accessToken: string }>({
@@ -233,7 +273,7 @@ function statusClass(status: PublishStatus): string {
 
 <template>
   <PageHeader
-    title="Đăng tải & hiệu quả"
+    title="Đăng tải"
     description="Video đã render xong tự sang đây. Kết nối Facebook bằng OAuth để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận."
   >
     <template #actions>
@@ -409,6 +449,40 @@ function statusClass(status: PublishStatus): string {
   </template>
 
   <template v-else>
+    <section class="card mb-5 p-5">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <div>
+          <p class="font-semibold">Video trên Page Facebook</p>
+          <p class="text-[0.82rem] text-muted">Đọc trực tiếp bằng Graph API với Page token đã kết nối.</p>
+        </div>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <AppSelect v-model="pageChannelId" :options="pageChannelOptions" class="w-52" aria-label="Chọn Page Facebook" />
+          <button class="btn" :disabled="!pageChannelId || pageVideosLoading" @click="loadPageVideos">
+            <AppIcon name="rotate-ccw" :size="16" :class="pageVideosLoading ? 'animate-spin' : ''" /> Tải video
+          </button>
+        </div>
+      </div>
+      <p v-if="facebookChannels.length === 0" class="text-[0.85rem] text-muted">
+        Chưa có kênh Facebook OAuth. Bấm “Kết nối Facebook” ở tab Sẵn sàng đăng.
+      </p>
+      <p v-else-if="pageVideos.length === 0" class="text-[0.85rem] text-muted">
+        Bấm “Tải video” để lấy danh sách video đã đăng trên Page.
+      </p>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="video in pageVideos" :key="video.id" class="flex flex-wrap items-center gap-3 py-2.5">
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[0.9rem]">{{ video.description ?? '(không có mô tả)' }}</span>
+            <span class="text-[0.8rem] text-muted">
+              {{ video.createdAt ? formatDateTime(video.createdAt) : video.id }}
+            </span>
+          </span>
+          <a class="btn btn-sm" :href="externalUrl(video.url) ?? undefined" target="_blank" rel="noreferrer">
+            <AppIcon name="arrow-up-right" :size="14" /> Mở
+          </a>
+        </li>
+      </ul>
+    </section>
+
     <section class="card overflow-hidden">
       <p v-if="loading" class="p-6 text-muted">Đang tải…</p>
       <p v-else-if="history.length === 0" class="p-10 text-center text-muted">Chưa đăng video nào.</p>
@@ -423,7 +497,7 @@ function statusClass(status: PublishStatus): string {
             </span>
             <span v-if="item.error" class="block truncate text-[0.82rem] text-bad">{{ item.error }}</span>
           </span>
-          <a v-if="item.url" class="btn btn-sm" :href="item.url" target="_blank" rel="noreferrer">
+          <a v-if="item.url" class="btn btn-sm" :href="externalUrl(item.url) ?? undefined" target="_blank" rel="noreferrer">
             <AppIcon name="arrow-up-right" :size="14" /> Mở bài đăng
           </a>
         </li>

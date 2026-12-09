@@ -79,8 +79,8 @@ const envSchema = z.object({
   FB_OAUTH_REDIRECT: z.string().default('http://localhost:3100/api/channels/facebook/oauth/callback'),
   FB_OAUTH_SCOPES: z
     .string()
-    .default('pages_show_list,pages_manage_posts,pages_read_engagement,publish_video'),
-  FB_GRAPH_VERSION: z.string().default('v23.0'),
+    .default('pages_show_list,pages_manage_posts,pages_read_engagement'),
+  FB_GRAPH_VERSION: z.string().default('v27.0'),
   /** Key AES-256-GCM mã hoá credential kênh (base64/hex 32 byte). Bỏ trống = lưu plaintext (dev). */
   CREDENTIALS_KEY: optionalString,
   /** URL web để redirect về sau khi OAuth xong. */

@@ -407,3 +407,11 @@ export function getErrorMessage(err: unknown): string {
   }
   return err instanceof Error && err.message ? err.message : 'Lỗi không xác định';
 }
+/** Link bài đăng luôn là URL tuyệt đối: Graph có thể trả `/reel/<id>/` (thiếu host → thành localhost). */
+export function externalUrl(url: string | null | undefined): string | null {
+  const raw = (url ?? '').trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('/')) return 'https://www.facebook.com' + raw;
+  return 'https://www.facebook.com/' + raw;
+}

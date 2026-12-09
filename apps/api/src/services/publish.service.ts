@@ -9,10 +9,12 @@ import {
   exchangeFacebookCode,
   FB_DEFAULT_SCOPES,
   listChannels,
+  listFacebookPageVideos,
   listFacebookPages,
   listPublicationMetrics,
   listPublications,
   metricsSummary,
+  decryptCredentials,
   parseCredentialsKey,
   publishQueue,
   signOAuthState,
@@ -262,4 +264,21 @@ export async function getMetrics(db: Db, workspaceId: string, limit: number): Pr
     summary: await metricsSummary(db, { workspaceId, limit }),
     publications: await listPublicationMetrics(db, { workspaceId, limit }),
   };
+}
+/** Video đã đăng trên Page Facebook của một kênh (OAuth) — dùng cho tab "Đã đăng". */
+export async function getFacebookPageVideos(
+  db: Db,
+  config: Pick<AppConfig, 'CREDENTIALS_KEY' | 'FB_GRAPH_VERSION'>,
+  params: { workspaceId: string; channelId: string; limit: number },
+) {
+  const channels = await listChannels(db, params.workspaceId);
+  const channel = channels.find((item) => item.id === params.channelId);
+  if (!channel) throw notFound('Không tìm thấy kênh');
+  if (channel.platform !== 'facebook') throw badRequest('Chỉ kênh Facebook mới có danh sách video trên Page');
+  if (channel.mode !== 'oauth') throw conflict('Kênh Facebook chưa kết nối OAuth nên không đọc được video trên Page');
+  const decrypted = {
+    ...channel,
+    credentials: decryptCredentials(channel.credentials, parseCredentialsKey(config.CREDENTIALS_KEY)),
+  };
+  return listFacebookPageVideos(decrypted, { limit: params.limit, graphVersion: config.FB_GRAPH_VERSION });
 }

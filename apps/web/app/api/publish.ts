@@ -1,7 +1,7 @@
 // Endpoint đăng tải — kênh đã nối + hàng đợi video đã render xong + bản ghi đăng.
 // Nuxt tự import `channelApi` / `publicationApi`.
 import type { AxiosRequestConfig } from 'axios';
-import type { MetricsOverview, MetricSnapshot, Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
+import type { FacebookPageVideo, MetricsOverview, MetricSnapshot, Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
 import { http } from '~/utils/http';
 
 const CHANNELS = '/channels';
@@ -11,6 +11,10 @@ export const channelApi = {
   list: (config?: AxiosRequestConfig) => http.get<{ items: PublishChannel[] }>(CHANNELS, config),
   /** URL đăng nhập Facebook (OAuth) — user không phải dán token tay. */
   facebookStart: (config?: AxiosRequestConfig) => http.get<{ url: string }>(`${CHANNELS}/facebook/oauth/start`, config),
+  /** Video đã đăng trên Page Facebook (đọc bằng Graph API + Page token của kênh). */
+  facebookVideos: (channelId: string, params: { limit?: number } = {}, config?: AxiosRequestConfig) =>
+    http.get<{ items: FacebookPageVideo[] }>(`${CHANNELS}/${encodeURIComponent(channelId)}/facebook-videos`, { ...config, params }),
+
   /** accessToken bỏ trống = kênh stub (chạy thử luồng đăng khi chưa có app OAuth). */
   connect: (
     body: { platform: Platform; name: string; account?: string; accessToken?: string },

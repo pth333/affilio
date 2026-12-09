@@ -26,6 +26,7 @@ import {
 
 export * from '#src/publish/credentials.ts';
 export * from '#src/publish/facebook-oauth.ts';
+export * from '#src/publish/facebook.ts';
 
 /**
  * Xuất bản: hàng đợi video đã render xong, kênh đã nối, và bản ghi `publication`.

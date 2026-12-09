@@ -5,6 +5,7 @@ import {
   confirmPublicationSchema,
   connectChannelSchema,
   facebookCallbackQuerySchema,
+  facebookVideosQuerySchema,
   metricsQuerySchema,
   createPublicationSchema,
   publicationParamsSchema,
@@ -16,6 +17,7 @@ import {
   disconnectChannel,
   facebookOAuthCallback,
   facebookOAuthStart,
+  getFacebookPageVideos,
   getChannels,
   getMetrics,
   getPublications,
@@ -60,6 +62,19 @@ export const publishController = {
     const result = await facebookOAuthCallback(db, config, query);
     req.log.info({ pages: result.pages }, 'OAuth Facebook xong');
     return reply.redirect(result.redirectUrl);
+  },
+
+  /** Video đã đăng trên Page Facebook của một kênh (đọc bằng Page token đã mã hoá). */
+  async facebookVideos(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { id } = validate(channelParamsSchema, req.params);
+    const query = validate(facebookVideosQuerySchema, req.query);
+    const { config, db, session } = req.server.deps;
+    const items = await getFacebookPageVideos(db, config, {
+      workspaceId: session.workspaceId,
+      channelId: id,
+      limit: query.limit,
+    });
+    return reply.send({ items });
   },
 
   async disconnectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {

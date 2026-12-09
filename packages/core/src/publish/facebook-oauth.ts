@@ -7,7 +7,7 @@ import { FB_GRAPH_VERSION } from '#src/publish/facebook.ts';
  */
 
 export const FB_OAUTH_DIALOG = `https://www.facebook.com/${FB_GRAPH_VERSION}/dialog/oauth`;
-export const FB_DEFAULT_SCOPES = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement', 'publish_video'] as const;
+export const FB_DEFAULT_SCOPES = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'] as const;
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 export interface FacebookOAuthConfig {

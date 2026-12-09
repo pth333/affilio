@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildFacebookOAuthUrl,
   exchangeFacebookCode,
+  listFacebookPageVideos,
   listFacebookPages,
   signOAuthState,
+  toFacebookUrl,
   verifyOAuthState,
 } from '#src/publish/index.ts';
 
@@ -59,5 +61,52 @@ describe('Facebook OAuth API', () => {
       .fn()
       .mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'invalid code' } }) }) as unknown as typeof fetch;
     await expect(exchangeFacebookCode({ ...config, fetchImpl }, 'bad')).rejects.toThrow(/invalid code/);
+  });
+});
+describe('video trên Page Facebook', () => {
+  const channel = {
+    id: 'chn_1',
+    workspaceId: 'ws_1',
+    platform: 'facebook' as const,
+    name: 'Page 1',
+    account: null,
+    mode: 'oauth' as const,
+    credentials: { pageId: 'p_1', accessToken: 'page-token' },
+    status: 'connected' as const,
+    lastUsedAt: null,
+    createdAt: new Date(),
+  };
+
+  it('gọi Graph API đúng Page + map kết quả', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ id: 'v1', description: 'video 1', created_time: '2026-12-01T00:00:00+0000', permalink_url: 'https://fb.com/v1' }] }),
+      };
+    }) as unknown as typeof fetch;
+
+    const videos = await listFacebookPageVideos(channel, { fetchImpl, limit: 10 });
+
+    expect(videos).toEqual([
+      { id: 'v1', description: 'video 1', createdAt: '2026-12-01T00:00:00+0000', url: 'https://fb.com/v1' },
+    ]);
+    expect(calls[0]?.url).toContain('/p_1/videos');
+    expect(calls[0]?.url).toContain('limit=10');
+    expect((calls[0]?.init?.headers as Record<string, string>).authorization).toBe('Bearer page-token');
+  });
+
+  it('thiếu credential thì báo lỗi rõ', async () => {
+    await expect(listFacebookPageVideos({ ...channel, credentials: {} })).rejects.toThrow(/thiếu credential/);
+  });
+});
+describe('toFacebookUrl', () => {
+  it('permalink tương đối của Graph thành URL facebook tuyệt đối', () => {
+    expect(toFacebookUrl('/reel/1169050869393018/')).toBe('https://www.facebook.com/reel/1169050869393018/');
+    expect(toFacebookUrl('https://www.facebook.com/reel/1/')).toBe('https://www.facebook.com/reel/1/');
+    expect(toFacebookUrl('', 'v1')).toBe('https://www.facebook.com/v1');
+    expect(toFacebookUrl('reel/2/')).toBe('https://www.facebook.com/reel/2/');
   });
 });
