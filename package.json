@@ -12,6 +12,7 @@
     "db:down": "docker compose -f deploy/docker-compose.dev.yml down",
     "db:generate": "pnpm --filter @affilio/core db:generate",
     "db:migrate": "pnpm --filter @affilio/core db:migrate",
+    "seed:publish": "pnpm --filter @affilio/core db:seed-publish",
     "dev:api": "pnpm --filter @affilio/api dev",
     "dev:worker": "pnpm --filter @affilio/worker dev",
     "dev:web": "pnpm --filter @affilio/web dev",

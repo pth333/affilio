@@ -23,7 +23,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
     "test": "vitest run",
-    "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/db/migrate-cli.ts"
+    "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/db/migrate-cli.ts",
+    "db:seed-publish": "node --env-file-if-exists=../../.env --import tsx src/db/seed-publish.ts"
   },
   "dependencies": {
     "@temporalio/client": "^1.26.0",
