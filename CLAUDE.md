@@ -3,3 +3,4 @@
 - Bộ lọc của các trang lấy từ route query
 - Chỉ cập nhật file TASKS.md sau mỗi lần commit git
 - Không đọc file .env
+- Không tự commit hay push: phải hỏi và được đồng ý trước khi chạy `git commit` / `git push`

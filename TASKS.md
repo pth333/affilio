@@ -432,7 +432,7 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 
 - **Chỉ làm trong phạm vi yêu cầu** (CLAUDE.md). Không refactor ngoài scope, không thêm abstraction "để sau", không đổi schema/luồng nếu chưa được nhờ.
 - **Hàm có khả năng tái sử dụng → viết vào một file** dùng chung, không lặp code (CLAUDE.md).
-- **Không tự push.** Commit xong phải báo và **chờ người dùng đồng ý** mới push (kể cả `--force-with-lease`). Sửa lịch sử đã push cũng phải hỏi.
+- **Không tự commit, không tự push.** Mọi lần `git commit` hoặc `git push` (kể cả `--force-with-lease`, sửa lịch sử) phải hỏi và được người dùng đồng ý trước. Sửa code xong thì báo diff + kiểm chứng, chờ duyệt.
 - **Không tự ý xoá/đổi dữ liệu thật**: DB dev, volume Postgres, thư mục storage, template/asset đang dùng. Thao tác phá huỷ phải hỏi trước.
 - **Không chiếm tài nguyên đang chạy**: kiểm tra cổng 3100/3001 trước khi chạy dev server; không kill tiến trình của người dùng.
 - Khi bí mật (`.env`, token CF, mật khẩu DB) — không in ra, không commit; `.env` đã nằm trong `.gitignore`.
