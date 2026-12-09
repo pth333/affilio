@@ -20,8 +20,12 @@ import { createFacebookPublisher } from '#src/publish/facebook.ts';
 import { createShopeePublisher } from '#src/publish/shopee.ts';
 import { createTiktokPublisher } from '#src/publish/tiktok.ts';
 import { createYoutubePublisher } from '#src/publish/youtube.ts';
+import { decryptCredentials, parseCredentialsKey } from '#src/publish/credentials.ts';
 import {
   transitionVideo } from '#src/video/index.ts';
+
+export * from '#src/publish/credentials.ts';
+export * from '#src/publish/facebook-oauth.ts';
 
 /**
  * Xuất bản: hàng đợi video đã render xong, kênh đã nối, và bản ghi `publication`.
@@ -160,13 +164,18 @@ const ADAPTERS: Record<Platform, (channel: ChannelRow) => Publisher> = {
 
 /**
  * Publisher theo kênh: stub thì dùng adapter giả lập cho mọi platform; mode oauth thì
- * chọn adapter thật theo `platform` (adapter thiếu API/credential sẽ ném lỗi rõ ràng).
+ * chọn adapter thật theo `platform`. Credential lưu trong DB có thể đã mã hoá — giải mã
+ * bằng `credentialsKey` (env `CREDENTIALS_KEY`) trước khi đưa cho adapter.
  */
-export function createPublisher(row: ChannelRow): Publisher {
+export function createPublisher(row: ChannelRow, options: { credentialsKey?: string | undefined } = {}): Publisher {
   if (row.mode === 'stub') return stubPublisher;
-  const factory = ADAPTERS[row.platform];
-  if (!factory) throw new Error(`chưa có adapter cho nền tảng ${row.platform}`);
-  return factory(row);
+  const channel: ChannelRow = {
+    ...row,
+    credentials: decryptCredentials(row.credentials, parseCredentialsKey(options.credentialsKey)),
+  };
+  const factory = ADAPTERS[channel.platform];
+  if (!factory) throw new Error(`chưa có adapter cho nền tảng ${channel.platform}`);
+  return factory(channel);
 }
 
 // ───────────────────────── Hàng đợi đăng ─────────────────────────

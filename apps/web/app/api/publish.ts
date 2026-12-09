@@ -9,6 +9,8 @@ const PUBLICATIONS = '/publications';
 
 export const channelApi = {
   list: (config?: AxiosRequestConfig) => http.get<{ items: PublishChannel[] }>(CHANNELS, config),
+  /** URL đăng nhập Facebook (OAuth) — user không phải dán token tay. */
+  facebookStart: (config?: AxiosRequestConfig) => http.get<{ url: string }>(`${CHANNELS}/facebook/oauth/start`, config),
   /** accessToken bỏ trống = kênh stub (chạy thử luồng đăng khi chưa có app OAuth). */
   connect: (
     body: { platform: Platform; name: string; account?: string; accessToken?: string },

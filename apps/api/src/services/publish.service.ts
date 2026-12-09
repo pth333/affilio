@@ -1,17 +1,26 @@
 import {
   addMetricSnapshot,
+  buildFacebookOAuthUrl,
   confirmPublication as confirmPublicationRecord,
   createChannel,
   createPublication as createPublicationRecord,
   deleteChannel,
+  encryptCredentials,
+  exchangeFacebookCode,
+  FB_DEFAULT_SCOPES,
   listChannels,
+  listFacebookPages,
   listPublicationMetrics,
   listPublications,
   metricsSummary,
+  parseCredentialsKey,
   publishQueue,
+  signOAuthState,
   startPublishWorkflow,
+  verifyOAuthState,
   videoUrlFor,
   type AddMetricInput,
+  type AppConfig,
   type ChannelRow,
   type MetricsSummary,
   type Db,
@@ -58,10 +67,16 @@ export async function getChannels(db: Db, workspaceId: string): Promise<ChannelV
   return (await listChannels(db, workspaceId)).map(toChannelView);
 }
 
-export async function connectChannel(db: Db, workspaceId: string, input: ConnectChannelInput): Promise<ChannelView> {
+export async function connectChannel(
+  db: Db,
+  workspaceId: string,
+  input: ConnectChannelInput,
+  options: { credentialsKey?: string | undefined } = {},
+): Promise<ChannelView> {
   const credentials: Record<string, unknown> = {};
   if (input.accessToken) credentials.accessToken = input.accessToken;
   if (input.refreshToken) credentials.refreshToken = input.refreshToken;
+  const key = parseCredentialsKey(options.credentialsKey);
   const row = await createChannel(db, {
     workspaceId,
     platform: input.platform,
@@ -69,9 +84,96 @@ export async function connectChannel(db: Db, workspaceId: string, input: Connect
     account: input.account ?? null,
     // Có token nghĩa là người dùng đã có app OAuth; chưa có thì tạo kênh stub để chạy thử luồng đăng.
     mode: input.accessToken ? 'oauth' : 'stub',
-    credentials,
+    // Token nền tảng phải mã hoá khi có CREDENTIALS_KEY (khuyến nghị bật ở production).
+    credentials: key && input.accessToken ? { ...encryptCredentials(credentials, key) } : credentials,
   });
   return toChannelView(row);
+}
+
+// ───────────────────────── Facebook OAuth ─────────────────────────
+
+export interface FacebookOAuthStartView {
+  url: string;
+}
+
+/** URL đăng nhập Facebook kèm `state` ký theo workspace — user không phải dán token tay. */
+export function facebookOAuthStart(
+  config: Pick<AppConfig, 'FB_APP_ID' | 'FB_APP_SECRET' | 'FB_OAUTH_REDIRECT' | 'FB_OAUTH_SCOPES' | 'FB_GRAPH_VERSION'>,
+  session: { workspaceId: string; userId: string },
+): FacebookOAuthStartView {
+  if (!config.FB_APP_ID || !config.FB_APP_SECRET) {
+    throw conflict('Chưa cấu hình Facebook App: thiếu FB_APP_ID / FB_APP_SECRET');
+  }
+  const state = signOAuthState(
+    { workspaceId: session.workspaceId, userId: session.userId, issuedAt: Date.now() },
+    config.FB_APP_SECRET,
+  );
+  const scopes = config.FB_OAUTH_SCOPES.split(',').map((scope) => scope.trim()).filter(Boolean);
+  const url = buildFacebookOAuthUrl({
+    appId: config.FB_APP_ID,
+    redirectUri: config.FB_OAUTH_REDIRECT,
+    state,
+    scopes: scopes.length > 0 ? scopes : FB_DEFAULT_SCOPES,
+    graphVersion: config.FB_GRAPH_VERSION,
+  });
+  return { url };
+}
+
+export interface FacebookOAuthCallbackResult {
+  redirectUrl: string;
+  pages: number;
+}
+
+/**
+ * Callback Facebook trả về: verify state → đổi code lấy user token → lấy Page + Page token
+ * → lưu mỗi Page thành một kênh (mode oauth, credential mã hoá) → redirect về web.
+ */
+export async function facebookOAuthCallback(
+  db: Db,
+  config: Pick<
+    AppConfig,
+    'FB_APP_ID' | 'FB_APP_SECRET' | 'FB_OAUTH_REDIRECT' | 'FB_GRAPH_VERSION' | 'CREDENTIALS_KEY' | 'WEB_APP_URL'
+  >,
+  params: { code: string; state: string },
+): Promise<FacebookOAuthCallbackResult> {
+  const base = config.WEB_APP_URL.replace(/\/+$/, '');
+  const failed = (reason: string): FacebookOAuthCallbackResult => ({
+    redirectUrl: `${base}/publishing?facebook=error&reason=${encodeURIComponent(reason)}`,
+    pages: 0,
+  });
+  if (!config.FB_APP_ID || !config.FB_APP_SECRET) return failed('chưa cấu hình Facebook App');
+
+  const state = verifyOAuthState(params.state, config.FB_APP_SECRET);
+  if (!state) return failed('state không hợp lệ hoặc đã hết hạn, thử kết nối lại');
+
+  const oauth = {
+    appId: config.FB_APP_ID,
+    appSecret: config.FB_APP_SECRET,
+    redirectUri: config.FB_OAUTH_REDIRECT,
+    graphVersion: config.FB_GRAPH_VERSION,
+  };
+  try {
+    const token = await exchangeFacebookCode(oauth, params.code);
+    const pages = await listFacebookPages(oauth, token.accessToken);
+    if (pages.length === 0) {
+      return { redirectUrl: `${base}/publishing?facebook=no_pages`, pages: 0 };
+    }
+    const key = parseCredentialsKey(config.CREDENTIALS_KEY);
+    for (const page of pages) {
+      const credentials: Record<string, unknown> = { pageId: page.id, accessToken: page.accessToken };
+      await createChannel(db, {
+        workspaceId: state.workspaceId,
+        platform: 'facebook',
+        name: page.name,
+        account: page.id,
+        mode: 'oauth',
+        credentials: key ? { ...encryptCredentials(credentials, key) } : credentials,
+      });
+    }
+    return { redirectUrl: `${base}/publishing?facebook=connected&pages=${pages.length}`, pages: pages.length };
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : 'không hoàn tất được OAuth Facebook');
+  }
 }
 
 export async function disconnectChannel(db: Db, workspaceId: string, channelId: string): Promise<void> {

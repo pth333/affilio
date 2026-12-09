@@ -1,10 +1,5 @@
 import type { ChannelRow, Publisher } from '#src/publish/index.ts';
 
-/**
- * Facebook: đăng video lên Page qua Meta Graph API.
- * Credential trong `channel.credentials`: `pageId` (hoặc dùng `channel.account`) + `accessToken`
- * (Page access token có quyền `pages_manage_posts`/`publish_video`), tuỳ chọn `graphVersion`.
- */
 export const FB_GRAPH_VERSION = 'v23.0';
 
 export interface FacebookCredentials {

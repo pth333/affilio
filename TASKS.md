@@ -147,6 +147,12 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Tách adapter publish: `publish/publisher.ts` (interface + `createPublisher` chọn theo **platform** khi `mode=oauth`, stub chung cho mọi platform) và mỗi nền tảng một file: `facebook.ts` / `tiktok.ts` / `youtube.ts` / `shopee.ts`.
 - [x] Facebook adapter thật (Meta Graph API): upload Page video bằng multipart `source` + `description`, credential `pageId` + Page access token trong `channel.credentials`; TikTok/YouTube/Shopee báo "chưa hỗ trợ" rõ ràng.
 
+#### Facebook OAuth (đăng Page)
+- [x] Config: `FB_APP_ID`, `FB_APP_SECRET`, `FB_OAUTH_REDIRECT`, `FB_OAUTH_SCOPES`, `FB_GRAPH_VERSION`, `WEB_APP_URL`, `CREDENTIALS_KEY` (AES-256-GCM).
+- [x] API: `GET /api/channels/facebook/oauth/start` (state ký HMAC theo workspace, TTL 10 phút) và `GET /api/channels/facebook/oauth/callback` (đổi code → lấy Page + Page token → lưu mỗi Page thành kênh mode `oauth`, credential mã hoá) → redirect `/publishing?facebook=…`.
+- [x] UI Đăng tải: nút **Kết nối Facebook**, form token tay chuyển vào mục "thủ công", báo kết quả sau redirect và refresh danh sách kênh.
+- [x] `createPublisher` giải mã credential (`CREDENTIALS_KEY`) trước khi gọi adapter; plaintext cũ vẫn đọc được.
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.

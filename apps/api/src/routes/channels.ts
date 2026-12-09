@@ -5,5 +5,7 @@ import { publishController } from '#src/controllers/publish.controller.ts';
 export const channelRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', publishController.channels);
   app.post('/', publishController.connectChannel);
+  app.get('/facebook/oauth/start', publishController.facebookStart);
+  app.get('/facebook/oauth/callback', publishController.facebookCallback);
   app.delete('/:id', publishController.disconnectChannel);
 };

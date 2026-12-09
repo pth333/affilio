@@ -4,6 +4,7 @@ import {
   channelParamsSchema,
   confirmPublicationSchema,
   connectChannelSchema,
+  facebookCallbackQuerySchema,
   metricsQuerySchema,
   createPublicationSchema,
   publicationParamsSchema,
@@ -13,6 +14,8 @@ import {
   confirmPublished,
   connectChannel,
   disconnectChannel,
+  facebookOAuthCallback,
+  facebookOAuthStart,
   getChannels,
   getMetrics,
   getPublications,
@@ -31,11 +34,32 @@ export const publishController = {
 
   /** Nối kênh mới; dán accessToken khi đã có app OAuth, bỏ trống thì tạo kênh stub để chạy thử. */
   async connectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
-    const { db, session } = req.server.deps;
+    const { db, config, session } = req.server.deps;
     const body = validate(connectChannelSchema, req.body);
-    const channel = await connectChannel(db, session.workspaceId, body);
+    const channel = await connectChannel(db, session.workspaceId, body, { credentialsKey: config.CREDENTIALS_KEY });
     req.log.info({ channelId: channel.id, platform: channel.platform, mode: channel.mode }, 'đã nối kênh');
     return reply.status(201).send(channel);
+  },
+
+  /** Bắt đầu OAuth Facebook: trả URL đăng nhập (user không phải dán token). */
+  async facebookStart(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { config, session } = req.server.deps;
+    return reply.send(facebookOAuthStart(config, session));
+  },
+
+  /** Callback Facebook: lưu Page thành kênh (credential mã hoá) rồi redirect về web. */
+  async facebookCallback(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { db, config } = req.server.deps;
+    // Người dùng bấm "Huỷ" trên Facebook → không có code, chỉ có error/error_description.
+    const raw = req.query as Record<string, unknown>;
+    if (typeof raw.error === 'string') {
+      const reason = typeof raw.error_description === 'string' ? raw.error_description : raw.error;
+      return reply.redirect(`${config.WEB_APP_URL.replace(/\/+$/, '')}/publishing?facebook=error&reason=${encodeURIComponent(reason)}`);
+    }
+    const query = validate(facebookCallbackQuerySchema, req.query);
+    const result = await facebookOAuthCallback(db, config, query);
+    req.log.info({ pages: result.pages }, 'OAuth Facebook xong');
+    return reply.redirect(result.redirectUrl);
   },
 
   async disconnectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {

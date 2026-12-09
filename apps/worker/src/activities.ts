@@ -811,7 +811,7 @@ export function createActivities(deps: WorkerDeps) {
       try {
         // Publisher cần nội dung tệp: materialize để chắc chắn tệp có trên đĩa (R2 thì tải về cache).
         const bytes = await readFile(await storage.materialize(loaded.videoStorageKey));
-        const publisher = createPublisher(loaded.channel);
+        const publisher = createPublisher(loaded.channel, { credentialsKey: deps.config.CREDENTIALS_KEY });
         const result = await publisher.publish({
           platform: loaded.publication.platform,
           channel: loaded.channel,

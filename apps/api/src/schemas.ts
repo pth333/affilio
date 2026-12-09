@@ -299,3 +299,9 @@ export type AddPublicationMetricsInput = z.infer<typeof addPublicationMetricsSch
 
 /** Lọc bảng hiệu quả. */
 export const metricsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+/** Query Facebook trả về cho callback OAuth (`code` + `state` đã ký). */
+export const facebookCallbackQuerySchema = z.object({
+  code: z.string().min(1),
+  state: z.string().min(1),
+});
+export type FacebookCallbackQuery = z.infer<typeof facebookCallbackQuerySchema>;

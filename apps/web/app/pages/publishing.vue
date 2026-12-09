@@ -122,6 +122,49 @@ async function recordManual(): Promise<void> {
   }
 }
 
+// ── Kết nối Facebook (OAuth) ──
+const route = useRoute();
+const router = useRouter();
+const facebookBusy = ref(false);
+
+/** Chuyển hẳn sang trang đăng nhập Facebook; callback sẽ redirect về /publishing?facebook=… */
+async function connectFacebook(): Promise<void> {
+  if (facebookBusy.value) return;
+  facebookBusy.value = true;
+  try {
+    const { url } = await channelApi.facebookStart();
+    window.location.href = url;
+  } catch {
+    // interceptor đã hiện lỗi (vd. chưa cấu hình FB_APP_ID)
+  } finally {
+    facebookBusy.value = false;
+  }
+}
+
+/** Facebook redirect về kèm ?facebook=connected|no_pages|error — báo 1 lần rồi xoá query. */
+function handleFacebookReturn(): void {
+  const flag = typeof route.query.facebook === 'string' ? route.query.facebook : '';
+  if (!flag) return;
+  if (flag === 'connected') {
+    const pages = typeof route.query.pages === 'string' ? route.query.pages : '';
+    message.success(`Đã kết nối Facebook${pages ? ` (${pages} Page)` : ''} — chọn kênh để đăng ngay.`);
+  } else if (flag === 'no_pages') {
+    message.error('Tài khoản Facebook chưa có Page nào để đăng video.');
+  } else {
+    const reason = typeof route.query.reason === 'string' ? route.query.reason : 'không rõ lý do';
+    message.error(`Kết nối Facebook lỗi: ${reason}`);
+  }
+  const query = { ...route.query };
+  delete query.facebook;
+  delete query.pages;
+  delete query.reason;
+  void router.replace({ query });
+}
+
+onMounted(() => {
+  handleFacebookReturn();
+});
+
 // ── Kênh
 const connecting = ref(false);
 const newChannel = ref<{ platform: Platform; name: string; account: string; accessToken: string }>({
@@ -191,7 +234,7 @@ function statusClass(status: PublishStatus): string {
 <template>
   <PageHeader
     title="Đăng tải & hiệu quả"
-    description="Video đã render xong tự sang đây. Chọn kênh để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận."
+    description="Video đã render xong tự sang đây. Kết nối Facebook bằng OAuth để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận."
   >
     <template #actions>
       <button class="btn" @click="loadAll"><AppIcon name="rotate-ccw" :size="16" /> Làm mới</button>
@@ -319,9 +362,16 @@ function statusClass(status: PublishStatus): string {
 
       <aside class="flex flex-col gap-5">
         <div class="card p-5">
-          <p class="mb-3 font-semibold">Kênh đã nối</p>
-          <p v-if="channels.length === 0" class="text-[0.85rem] text-muted">Chưa có kênh. Nối kênh bên dưới để đăng trực tiếp.</p>
-          <ul v-else class="mb-3 space-y-2">
+          <p class="mb-1 font-semibold">Kênh đăng bài</p>
+          <p class="mb-3 text-[0.82rem] text-muted">Kết nối Facebook bằng OAuth — không cần dán token tay.</p>
+          <button class="btn btn-primary w-full" :disabled="facebookBusy" @click="connectFacebook">
+            <AppIcon :name="facebookBusy ? 'rotate-ccw' : 'link'" :size="16" :class="facebookBusy ? 'animate-spin' : ''" />
+            Kết nối Facebook
+          </button>
+          <p v-if="channels.length === 0" class="mt-3 text-[0.85rem] text-muted">
+            Chưa có kênh nào. Bấm “Kết nối Facebook” để thêm Page của bạn.
+          </p>
+          <ul v-else class="mt-3 space-y-2">
             <li v-for="channel in channels" :key="channel.id" class="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
               <span class="flex-1 truncate text-[0.9rem]">
                 <span class="font-medium">{{ channel.name }}</span>
@@ -329,27 +379,30 @@ function statusClass(status: PublishStatus): string {
                 <span v-if="channel.account" class="text-muted"> · {{ channel.account }}</span>
               </span>
               <span class="badge" :class="channel.mode === 'stub' ? 'bg-hover text-muted' : 'bg-ok/12 text-ok'">
-                {{ channel.mode === 'stub' ? 'stub' : 'đã nối' }}
+                {{ channel.mode === 'stub' ? 'stub' : 'OAuth' }}
               </span>
               <button class="icon-btn size-7" aria-label="Bỏ kết nối" @click="removeChannel(channel)"><AppIcon name="x" :size="14" /></button>
             </li>
           </ul>
 
-          <div class="mt-4 grid gap-2">
-            <p class="text-[0.85rem] font-semibold">Nối kênh mới</p>
-            <div class="flex gap-2">
-              <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-36" aria-label="Nền tảng kênh mới" />
-              <input v-model="newChannel.name" class="field min-w-0 flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
+          <details class="mt-4">
+            <summary class="cursor-pointer text-[0.85rem] font-semibold">Nối kênh thủ công (stub / nền tảng khác)</summary>
+            <div class="mt-2 grid gap-2">
+              <div class="flex gap-2">
+                <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-36" aria-label="Nền tảng kênh mới" />
+                <input v-model="newChannel.name" class="field min-w-0 flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
+              </div>
+              <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />
+              <input v-model="newChannel.accessToken" class="field w-full" placeholder="Access token (bỏ trống = kênh stub để chạy thử)" />
+              <button class="btn" :disabled="connecting || !newChannel.name.trim()" @click="connectChannel">
+                <AppIcon name="plus" :size="16" /> Nối kênh
+              </button>
+              <p class="text-[0.78rem] text-muted">
+                Kênh <strong>stub</strong> chỉ giả lập upload để chạy hết luồng. Token dán tay được mã hoá nếu bật
+                <code>CREDENTIALS_KEY</code>; TikTok/YouTube/Shopee chưa có adapter thật.
+              </p>
             </div>
-            <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />
-            <input v-model="newChannel.accessToken" class="field w-full" placeholder="Access token (bỏ trống = kênh stub để chạy thử)" />
-            <button class="btn btn-primary" :disabled="connecting || !newChannel.name.trim()" @click="connectChannel">
-              <AppIcon name="plus" :size="16" /> Nối kênh
-            </button>
-            <p class="text-[0.78rem] text-muted">
-              Kênh <strong>stub</strong> giả lập upload để chạy hết luồng. Khi có app OAuth (TikTok/Meta), dán access token vào đây — adapter thật sẽ dùng token này.
-            </p>
-          </div>
+          </details>
         </div>
       </aside>
     </div>

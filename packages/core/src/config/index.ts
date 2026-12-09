@@ -72,6 +72,19 @@ const envSchema = z.object({
   CF_WORKER_AI_URL: optionalString,
   /** Tên field ảnh tham chiếu cho flux-2 (bỏ trống = tự dò input_image/image/init_image). */
   CF_IMAGE_REF_FIELD: optionalString,
+
+  /** Facebook App (OAuth) để user bấm "Kết nối Facebook" thay vì dán token tay. */
+  FB_APP_ID: optionalString,
+  FB_APP_SECRET: optionalString,
+  FB_OAUTH_REDIRECT: z.string().default('http://localhost:3100/api/channels/facebook/oauth/callback'),
+  FB_OAUTH_SCOPES: z
+    .string()
+    .default('pages_show_list,pages_manage_posts,pages_read_engagement,publish_video'),
+  FB_GRAPH_VERSION: z.string().default('v23.0'),
+  /** Key AES-256-GCM mã hoá credential kênh (base64/hex 32 byte). Bỏ trống = lưu plaintext (dev). */
+  CREDENTIALS_KEY: optionalString,
+  /** URL web để redirect về sau khi OAuth xong. */
+  WEB_APP_URL: z.string().default('http://localhost:3001'),
   /** Model image-to-image ưu tiên khi có ảnh sản phẩm; bỏ trống = dùng CF_IMAGE_MODEL nếu model đó hỗ trợ. */
   CF_IMAGE_I2I_MODEL: optionalString,
 
