@@ -1,5 +1,4 @@
-import type { ChannelRow } from '#src/publish/index.ts';
-import type { Publisher } from '#src/publish/publisher.ts';
+import type { ChannelRow, Publisher } from '#src/publish/index.ts';
 
 /**
  * Facebook: đăng video lên Page qua Meta Graph API.

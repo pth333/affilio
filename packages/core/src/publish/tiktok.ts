@@ -1,8 +1,8 @@
-import type { ChannelRow } from '#src/publish/index.ts';
-import { unsupportedPublisher } from '#src/publish/adapter.ts';
-import type { Publisher } from '#src/publish/publisher.ts';
+import type { ChannelRow, Publisher } from '#src/publish/index.ts';
 
 /** TikTok: chưa nối Content Posting API (cần app + OAuth token của từng user). */
 export function createTiktokPublisher(channel: ChannelRow): Publisher {
-  return unsupportedPublisher(`tiktok (kênh "${channel.name}")`, 'TikTok Content Posting API');
+  throw new Error(
+    `đăng trực tiếp lên tiktok chưa hỗ trợ: cần TikTok Content Posting API và credential trong channel.credentials (mode=oauth) — kênh "${channel.name}"`,
+  );
 }

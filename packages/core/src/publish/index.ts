@@ -16,7 +16,10 @@ import {
 } from '#src/db/schema.ts';
 import {
   usesAi, type VideoSpec } from '#src/spec/schema.ts';
-import type { Platform } from '#src/publish/publisher.ts';
+import { createFacebookPublisher } from '#src/publish/facebook.ts';
+import { createShopeePublisher } from '#src/publish/shopee.ts';
+import { createTiktokPublisher } from '#src/publish/tiktok.ts';
+import { createYoutubePublisher } from '#src/publish/youtube.ts';
 import {
   transitionVideo } from '#src/video/index.ts';
 
@@ -30,8 +33,7 @@ import {
 
 export type ChannelRow = typeof channel.$inferSelect;
 export type PublicationRow = typeof publication.$inferSelect;
-
-export * from '#src/publish/publisher.ts';
+export type Platform = ChannelRow['platform'];
 
 // ───────────────────────── Nội dung đăng ─────────────────────────
 
@@ -117,7 +119,55 @@ export async function deleteChannel(db: Db, { workspaceId, channelId }: { worksp
   return rows.length > 0;
 }
 
-// ───────────────────────── Publisher (adapter theo platform nằm trong publish/) ─────────────────────────
+// ───────────────────────── Publisher (mỗi platform một adapter trong publish/) ─────────────────────────
+
+export interface PublishRequest {
+  platform: Platform;
+  channel: ChannelRow;
+  fileName: string;
+  bytes: Buffer;
+  caption: string;
+  signal?: AbortSignal | undefined;
+}
+
+export interface PublishResult {
+  /** ID bài đăng do nền tảng trả về. */
+  externalId: string;
+  url: string;
+}
+
+export interface Publisher {
+  publish(request: PublishRequest): Promise<PublishResult>;
+}
+
+/** Adapter giả lập: chạy được toàn bộ luồng khi chưa có credential nền tảng thật. */
+const stubPublisher: Publisher = {
+  async publish(request) {
+    return {
+      externalId: `stub_${newId('publication').slice(-12)}`,
+      url: `https://stub.affilio.local/${request.platform}/stub`,
+    };
+  },
+};
+
+/** Adapter thật của từng nền tảng; thêm platform mới = thêm file + đăng ký ở đây. */
+const ADAPTERS: Record<Platform, (channel: ChannelRow) => Publisher> = {
+  facebook: createFacebookPublisher,
+  tiktok: createTiktokPublisher,
+  youtube: createYoutubePublisher,
+  shopee: createShopeePublisher,
+};
+
+/**
+ * Publisher theo kênh: stub thì dùng adapter giả lập cho mọi platform; mode oauth thì
+ * chọn adapter thật theo `platform` (adapter thiếu API/credential sẽ ném lỗi rõ ràng).
+ */
+export function createPublisher(row: ChannelRow): Publisher {
+  if (row.mode === 'stub') return stubPublisher;
+  const factory = ADAPTERS[row.platform];
+  if (!factory) throw new Error(`chưa có adapter cho nền tảng ${row.platform}`);
+  return factory(row);
+}
 
 // ───────────────────────── Hàng đợi đăng ─────────────────────────
 

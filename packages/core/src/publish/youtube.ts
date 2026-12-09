@@ -1,8 +1,8 @@
-import type { ChannelRow } from '#src/publish/index.ts';
-import { unsupportedPublisher } from '#src/publish/adapter.ts';
-import type { Publisher } from '#src/publish/publisher.ts';
+import type { ChannelRow, Publisher } from '#src/publish/index.ts';
 
 /** YouTube: chưa nối YouTube Data API v3 (resumable upload + OAuth token). */
 export function createYoutubePublisher(channel: ChannelRow): Publisher {
-  return unsupportedPublisher(`youtube (kênh "${channel.name}")`, 'YouTube Data API v3');
+  throw new Error(
+    `đăng trực tiếp lên youtube chưa hỗ trợ: cần YouTube Data API v3 và credential trong channel.credentials (mode=oauth) — kênh "${channel.name}"`,
+  );
 }
