@@ -175,26 +175,34 @@ function choosePreviewSize(next: string | number): void {
   void changePreviewSize(next as OutputSize);
 }
 
-/** Tự làm mới danh sách + chi tiết để bắt video vừa xử lý xong quay lại hộp thư. */
-function pollInbox(): void {
-  if (document.hidden) return;
-  void store.refreshInbox();
-  if (store.selectedId) {
-    void store.loadDetail(store.selectedId);
-    void store.loadVersions(store.selectedId);
-  }
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** SSE báo trạng thái video đổi → làm mới danh sách/chi tiết (debounce để gộp nhiều event liền nhau). */
+function scheduleRefresh(): void {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    void store.refreshInbox();
+    if (store.selectedId) {
+      void store.loadDetail(store.selectedId);
+      void store.loadVersions(store.selectedId);
+    }
+  }, 400);
 }
 
-let timer: ReturnType<typeof setInterval> | undefined;
+useRealtimeEvents((event) => {
+  if (event.type === 'video') scheduleRefresh();
+});
 onMounted(async () => {
   await store.refreshInbox();
   const hasQuery = typeof route.query.video === 'string' && route.query.video.length > 0;
   // Ưu tiên video chờ duyệt; chỉ còn video lỗi/đang render/trạng thái khác thì mở video đầu tiên.
   const first = store.pendingVideos[0] ?? store.failedVideos[0] ?? store.renderingVideos[0] ?? store.otherVideos[0];
   if (!hasQuery && first) selectVideo(first.id);
-  timer = setInterval(pollInbox, 6000);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+  if (refreshTimer) clearTimeout(refreshTimer);
+});
 
 // Store tự đổi video (vd. sau khi duyệt) thì đồng bộ ngược lên URL.
 watch(selectedId, (id) => syncQuery(id));

@@ -15,6 +15,7 @@ import {
   type VideoStatus,
 } from '#src/db/schema.ts';
 import { specHash, stableStringify } from '#src/spec/hash.ts';
+import { notifyRealtime } from '#src/events/index.ts';
 import { applyScenePatch } from '#src/spec/patch.ts';
 import {
   narrationSeconds,
@@ -75,14 +76,34 @@ export async function transitionVideo(db: Executor, { videoId, to, from, set }: 
     .set({ ...set, status: to, updatedAt: sql`now()` })
     .where(and(eq(video.id, videoId), inArray(video.status, allowed)))
     .returning();
+  if (row) {
+    // SSE: client đang mở hộp duyệt/Đăng tải nhận trạng thái mới ngay, không cần polling.
+    await notifyRealtime(db, {
+      type: 'video',
+      workspaceId: row.workspaceId,
+      videoId,
+      status: row.status,
+      versionId: row.currentVersionId,
+    });
+  }
   return row ?? null;
 }
 
 export async function markVideoFailed(db: Executor, videoId: string, step: string, reason: string): Promise<void> {
-  await db
+  const [row] = await db
     .update(video)
     .set({ status: 'failed', failedStep: step, failedReason: reason.slice(0, 2000), updatedAt: sql`now()` })
-    .where(and(eq(video.id, videoId), inArray(video.status, BUSY_STATUSES)));
+    .where(and(eq(video.id, videoId), inArray(video.status, BUSY_STATUSES)))
+    .returning({ workspaceId: video.workspaceId, currentVersionId: video.currentVersionId });
+  if (row) {
+    await notifyRealtime(db, {
+      type: 'video',
+      workspaceId: row.workspaceId,
+      videoId,
+      status: 'failed',
+      versionId: row.currentVersionId,
+    });
+  }
 }
 
 // ───────────────────────── Phiên bản ─────────────────────────

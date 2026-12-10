@@ -100,6 +100,9 @@ function handleVideoCreated(): void {
 async function retryVideo(item: VideoListItemView): Promise<void> {
   if (retryingId.value) return;
   retryingId.value = item.id;
+  // Phản hồi ngay ở cột trạng thái: đổi sang "Đang tạo lại…" thay vì chờ API/SSE.
+  const previousStatus = item.status;
+  item.status = 'queued';
   try {
     if (item.currentVersionId) {
       await videoApi.submitReview(item.id, { versionId: item.currentVersionId, decision: 'approve' });
@@ -114,9 +117,13 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
     if (statusVideo.value === '') await loadVideos(true, true);
     else applyStatus('');
     await reviewStore.refreshInbox();
+    // Giữ spinner tới khi SSE/list cập nhật trạng thái thật (hoặc tối đa 20 giây).
+    setTimeout(() => {
+      if (retryingId.value === item.id) retryingId.value = null;
+    }, 20_000);
   } catch {
-    // interceptor đã hiện thông báo lỗi
-  } finally {
+    // Lỗi: trả trạng thái cũ để người dùng thấy vẫn là video lỗi và thử lại được.
+    item.status = previousStatus;
     retryingId.value = null;
   }
 }
@@ -138,15 +145,26 @@ watch(
   },
 );
 
-// Tự làm mới khi còn video đang xử lý.
-let timer: ReturnType<typeof setInterval> | undefined;
+// SSE: video đổi trạng thái (tạo nháp, render, duyệt…) thì làm mới danh sách — không polling.
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleRefresh(): void {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    if (!loading.value) void loadVideos(true, true);
+  }, 500);
+}
+
+useRealtimeEvents((event) => {
+  if (event.type === 'video') scheduleRefresh();
+});
+
 onMounted(() => {
   void loadVideos();
-  timer = setInterval(() => {
-    if (!loading.value && items.value.some((v) => BUSY.includes(v.status))) void loadVideos(true, true);
-  }, 5000);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+  if (refreshTimer) clearTimeout(refreshTimer);
+});
 </script>
 
 <template>
@@ -208,7 +226,11 @@ onBeforeUnmount(() => clearInterval(timer));
       </template>
 
       <template #status-cell="{ row }">
-        <StatusBadge :status="row.original.status" />
+        <span v-if="retryingId === row.original.id" class="inline-flex items-center gap-1.5 text-[0.82rem] text-muted">
+          <AppIcon name="rotate-ccw" :size="13" class="animate-spin" />
+          Đang tạo lại…
+        </span>
+        <StatusBadge v-else :status="row.original.status" />
       </template>
 
       <template #updatedAt-cell="{ row }">

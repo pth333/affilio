@@ -17,3 +17,4 @@ export * from '#src/publish/index.ts';
 export * from '#src/render/audio.ts';
 export * from '#src/voice/index.ts';
 export * from '#src/paths.ts';
+export * from '#src/events/index.ts';

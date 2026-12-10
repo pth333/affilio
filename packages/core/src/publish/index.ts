@@ -17,6 +17,7 @@ import {
 import {
   usesAi, type VideoSpec } from '#src/spec/schema.ts';
 import { createFacebookPublisher } from '#src/publish/facebook.ts';
+import { notifyRealtime } from '#src/events/index.ts';
 import { createShopeePublisher } from '#src/publish/shopee.ts';
 import { createTiktokPublisher } from '#src/publish/tiktok.ts';
 import { createYoutubePublisher } from '#src/publish/youtube.ts';
@@ -386,15 +387,34 @@ export async function completePublication(
     .set({ status: 'published', externalId, url, postedAt: new Date(), error: null })
     .where(eq(publication.id, publicationId))
     .returning();
-  if (row) await transitionVideo(db, { videoId: row.videoId, from: ['ready'], to: 'published' });
+  if (row) {
+    await transitionVideo(db, { videoId: row.videoId, from: ['ready'], to: 'published' });
+    await notifyRealtime(db, {
+      type: 'publication',
+      workspaceId: row.workspaceId,
+      publicationId,
+      videoId: row.videoId,
+      status: 'published',
+    });
+  }
   return row ?? null;
 }
 
 export async function failPublication(db: Db, { publicationId, error }: { publicationId: string; error: string }): Promise<void> {
-  await db
+  const [row] = await db
     .update(publication)
     .set({ status: 'failed', error: error.slice(0, 1000) })
-    .where(eq(publication.id, publicationId));
+    .where(eq(publication.id, publicationId))
+    .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
+  if (row) {
+    await notifyRealtime(db, {
+      type: 'publication',
+      workspaceId: row.workspaceId,
+      publicationId,
+      videoId: row.videoId,
+      status: 'failed',
+    });
+  }
 }
 
 /** Người dùng đăng tay ngoài hệ thống rồi dán link vào: ghi nhận luôn là đã đăng. */

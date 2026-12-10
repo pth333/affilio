@@ -534,3 +534,7 @@ export interface FacebookPageVideo {
   createdAt: string | null;
   url: string;
 }
+/** Sự kiện SSE từ `/api/events` (worker/API phát qua Postgres NOTIFY). */
+export type RealtimeEvent =
+  | { type: 'video'; workspaceId: string; videoId: string; status: VideoStatus; versionId?: string | null }
+  | { type: 'publication'; workspaceId: string; publicationId: string; videoId: string; status: PublishStatus };

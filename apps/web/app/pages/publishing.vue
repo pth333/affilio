@@ -34,10 +34,20 @@ watch(
   { immediate: true },
 );
 
-/** Còn bản ghi đang chờ/đang đăng thì làm mới định kỳ để thấy trạng thái worker. */
-const hasPending = computed(() => history.value.some((item) => item.status === 'queued' || item.status === 'uploading'));
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-let timer: ReturnType<typeof setInterval> | undefined;
+/** SSE báo publication/video đổi trạng thái → làm mới danh sách (debounce ngắn). */
+function scheduleRefresh(): void {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    void loadAll();
+  }, 400);
+}
+
+useRealtimeEvents((event) => {
+  if (event.type === 'publication' || event.type === 'video') scheduleRefresh();
+});
 
 async function loadAll(): Promise<void> {
   const [channelResult, queueResult, historyResult] = await Promise.all([
@@ -59,11 +69,10 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-  timer = setInterval(() => {
-    if (hasPending.value) void loadAll();
-  }, 4000);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+  if (refreshTimer) clearTimeout(refreshTimer);
+});
 
 /** Caption gửi đi = caption người dùng sửa + hashtag họ giữ lại (nền tảng đều đọc hashtag trong caption). */
 function captionToSend(): string | undefined {
@@ -281,16 +290,31 @@ function statusClass(status: PublishStatus): string {
     </template>
   </PageHeader>
 
-  <div class="mb-5 flex flex-wrap items-center gap-3">
-    <div class="tabs" role="tablist">
-      <button role="tab" class="tab" :class="{ 'tab-active': tab === 'ready' }" :aria-selected="tab === 'ready'" @click="tab = 'ready'">
+  <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div class="tabs w-full sm:w-auto" role="tablist">
+      <button
+        role="tab"
+        class="tab flex-1 text-center sm:flex-none"
+        :class="{ 'tab-active': tab === 'ready' }"
+        :aria-selected="tab === 'ready'"
+        @click="tab = 'ready'"
+      >
         Sẵn sàng đăng <span class="ml-1 text-muted">{{ visibleQueue.length }}</span>
       </button>
-      <button role="tab" class="tab" :class="{ 'tab-active': tab === 'history' }" :aria-selected="tab === 'history'" @click="tab = 'history'">
+      <button
+        role="tab"
+        class="tab flex-1 text-center sm:flex-none"
+        :class="{ 'tab-active': tab === 'history' }"
+        :aria-selected="tab === 'history'"
+        @click="tab = 'history'"
+      >
         Đã đăng <span class="ml-1 text-muted">{{ history.length }}</span>
       </button>
     </div>
-    <label v-if="tab === 'ready' && queue.length > 0" class="ml-auto flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted">
+    <label
+      v-if="tab === 'ready' && queue.length > 0"
+      class="flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted sm:ml-auto"
+    >
       <input v-model="onlyUnposted" type="checkbox" class="size-4 accent-(--primary)" />
       Chỉ video chưa đăng kênh nào
     </label>
@@ -313,13 +337,13 @@ function statusClass(status: PublishStatus): string {
       <button v-else class="btn mt-2" @click="onlyUnposted = false">Xem tất cả video</button>
     </div>
 
-    <div v-else class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
-      <section class="card p-5">
-        <div class="mb-4 flex flex-wrap gap-2">
+    <div v-else class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
+      <section class="card min-w-0 p-4 sm:p-5">
+        <div class="mb-4 flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
           <button
             v-for="item in visibleQueue"
             :key="item.videoId"
-            class="flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
+            class="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
             :class="item.videoId === current.videoId ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
             @click="selectedId = item.videoId"
           >
@@ -334,7 +358,7 @@ function statusClass(status: PublishStatus): string {
             v-if="current.videoUrl"
             :key="current.videoUrl"
             :src="current.videoUrl"
-            class="mx-auto max-h-[420px] w-full object-contain"
+            class="mx-auto max-h-[50vh] w-full object-contain sm:max-h-[420px]"
             controls
             playsinline
           />
@@ -377,31 +401,31 @@ function statusClass(status: PublishStatus): string {
           <p v-else class="text-[0.85rem] text-muted">Chưa nối kênh nào — nối ở cột bên phải để đăng trực tiếp.</p>
         </div>
 
-        <div class="flex flex-wrap items-end gap-2">
-          <a v-if="current.videoUrl" class="btn" :href="current.videoUrl" download>
+        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <a v-if="current.videoUrl" class="btn w-full sm:w-auto" :href="current.videoUrl" download>
             <AppIcon name="download" :size="16" /> Tải mp4
           </a>
-          <button class="btn btn-primary" :disabled="busy || selectedChannelIds.length === 0" @click="publishNow">
+          <button class="btn btn-primary w-full sm:w-auto" :disabled="busy || selectedChannelIds.length === 0" @click="publishNow">
             <AppIcon :name="busy ? 'rotate-ccw' : 'upload'" :size="16" :class="busy ? 'animate-spin' : ''" />
             Đăng ngay<span v-if="selectedChannelIds.length > 1"> ({{ selectedChannelIds.length }} kênh)</span>
           </button>
-          <button class="btn" :disabled="busy" @click="manualOpen = !manualOpen">
+          <button class="btn w-full sm:w-auto" :disabled="busy" @click="manualOpen = !manualOpen">
             <AppIcon name="check" :size="16" /> Đã đăng thủ công
           </button>
         </div>
 
         <div v-if="manualOpen" class="mt-4 rounded-lg border border-line p-3.5">
           <p class="mb-2 text-[0.85rem] text-muted">Đăng tay trên điện thoại/nền tảng rồi dán link bài đăng vào đây để ghi nhận.</p>
-          <div class="flex flex-wrap items-center gap-2">
-            <AppSelect v-model="manualPlatform" :options="platformOptions" class="w-40" aria-label="Nền tảng đăng thủ công" />
-            <input v-model="manualUrl" type="url" class="field min-w-0 flex-1" placeholder="https://www.tiktok.com/@…/video/…" />
-            <button class="btn btn-ok" :disabled="busy || !canManual" @click="recordManual">Ghi nhận</button>
+          <div class="grid gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <AppSelect v-model="manualPlatform" :options="platformOptions" class="w-full sm:w-40" aria-label="Nền tảng đăng thủ công" />
+            <input v-model="manualUrl" type="url" class="field w-full sm:min-w-0 sm:flex-1" placeholder="https://www.tiktok.com/@…/video/…" />
+            <button class="btn btn-ok w-full sm:w-auto" :disabled="busy || !canManual" @click="recordManual">Ghi nhận</button>
           </div>
         </div>
       </section>
 
-      <aside class="flex flex-col gap-5">
-        <div class="card p-5">
+      <aside class="flex min-w-0 flex-col gap-5">
+        <div class="card p-4 sm:p-5">
           <p class="mb-1 font-semibold">Kênh đăng bài</p>
           <p class="mb-3 text-[0.82rem] text-muted">Kết nối Facebook bằng OAuth — không cần dán token tay.</p>
           <button class="btn btn-primary w-full" :disabled="facebookBusy" @click="connectFacebook">
@@ -428,9 +452,9 @@ function statusClass(status: PublishStatus): string {
           <details class="mt-4">
             <summary class="cursor-pointer text-[0.85rem] font-semibold">Nối kênh thủ công (stub / nền tảng khác)</summary>
             <div class="mt-2 grid gap-2">
-              <div class="flex gap-2">
-                <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-36" aria-label="Nền tảng kênh mới" />
-                <input v-model="newChannel.name" class="field min-w-0 flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
+              <div class="grid gap-2 sm:flex">
+                <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-full sm:w-36" aria-label="Nền tảng kênh mới" />
+                <input v-model="newChannel.name" class="field w-full sm:min-w-0 sm:flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
               </div>
               <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />
               <input v-model="newChannel.accessToken" class="field w-full" placeholder="Access token (bỏ trống = kênh stub để chạy thử)" />
@@ -449,15 +473,15 @@ function statusClass(status: PublishStatus): string {
   </template>
 
   <template v-else>
-    <section class="card mb-5 p-5">
-      <div class="mb-3 flex flex-wrap items-center gap-2">
-        <div>
+    <section class="card mb-5 p-4 sm:p-5">
+      <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
           <p class="font-semibold">Video trên Page Facebook</p>
           <p class="text-[0.82rem] text-muted">Đọc trực tiếp bằng Graph API với Page token đã kết nối.</p>
         </div>
-        <div class="ml-auto flex flex-wrap items-center gap-2">
-          <AppSelect v-model="pageChannelId" :options="pageChannelOptions" class="w-52" aria-label="Chọn Page Facebook" />
-          <button class="btn" :disabled="!pageChannelId || pageVideosLoading" @click="loadPageVideos">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <AppSelect v-model="pageChannelId" :options="pageChannelOptions" class="w-full sm:w-52" aria-label="Chọn Page Facebook" />
+          <button class="btn w-full sm:w-auto" :disabled="!pageChannelId || pageVideosLoading" @click="loadPageVideos">
             <AppIcon name="rotate-ccw" :size="16" :class="pageVideosLoading ? 'animate-spin' : ''" /> Tải video
           </button>
         </div>
@@ -469,14 +493,14 @@ function statusClass(status: PublishStatus): string {
         Bấm “Tải video” để lấy danh sách video đã đăng trên Page.
       </p>
       <ul v-else class="divide-y divide-line">
-        <li v-for="video in pageVideos" :key="video.id" class="flex flex-wrap items-center gap-3 py-2.5">
+        <li v-for="video in pageVideos" :key="video.id" class="flex flex-col gap-2 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[0.9rem]">{{ video.description ?? '(không có mô tả)' }}</span>
             <span class="text-[0.8rem] text-muted">
               {{ video.createdAt ? formatDateTime(video.createdAt) : video.id }}
             </span>
           </span>
-          <a class="btn btn-sm" :href="externalUrl(video.url) ?? undefined" target="_blank" rel="noreferrer">
+          <a class="btn btn-sm self-start sm:self-auto" :href="externalUrl(video.url) ?? undefined" target="_blank" rel="noreferrer">
             <AppIcon name="arrow-up-right" :size="14" /> Mở
           </a>
         </li>
@@ -487,8 +511,8 @@ function statusClass(status: PublishStatus): string {
       <p v-if="loading" class="p-6 text-muted">Đang tải…</p>
       <p v-else-if="history.length === 0" class="p-10 text-center text-muted">Chưa đăng video nào.</p>
       <ul v-else class="divide-y divide-line">
-        <li v-for="item in history" :key="item.id" class="flex flex-wrap items-center gap-3 p-4">
-          <span class="badge" :class="statusClass(item.status)">{{ PUBLISH_STATUS_LABEL[item.status] }}</span>
+        <li v-for="item in history" :key="item.id" class="flex flex-col gap-2 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+          <span class="badge self-start" :class="statusClass(item.status)">{{ PUBLISH_STATUS_LABEL[item.status] }}</span>
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ item.productName }}</span>
             <span class="text-[0.82rem] text-muted">
@@ -497,7 +521,7 @@ function statusClass(status: PublishStatus): string {
             </span>
             <span v-if="item.error" class="block truncate text-[0.82rem] text-bad">{{ item.error }}</span>
           </span>
-          <a v-if="item.url" class="btn btn-sm" :href="externalUrl(item.url) ?? undefined" target="_blank" rel="noreferrer">
+          <a v-if="item.url" class="btn btn-sm self-start sm:self-auto" :href="externalUrl(item.url) ?? undefined" target="_blank" rel="noreferrer">
             <AppIcon name="arrow-up-right" :size="14" /> Mở bài đăng
           </a>
         </li>

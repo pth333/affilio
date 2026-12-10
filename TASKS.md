@@ -153,6 +153,12 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] UI Đăng tải: nút **Kết nối Facebook**, form token tay chuyển vào mục "thủ công", báo kết quả sau redirect và refresh danh sách kênh.
 - [x] `createPublisher` giải mã credential (`CREDENTIALS_KEY`) trước khi gọi adapter; plaintext cũ vẫn đọc được.
 
+#### Realtime (SSE)
+- [x] `pg_notify('affilio_events')` trong `transitionVideo`/`markVideoFailed`/`completePublication`/`failPublication` (chỉ phát sau commit) → API LISTEN → `GET /api/events` (SSE, ping 15s).
+- [x] Web: composable `useRealtimeEvents`; bỏ polling ở Hộp thư duyệt (6s), Đăng tải (4s), màn Video (5s) và `useApprovalWatch` (8s).
+- [x] Video lỗi bấm **Tạo lại**: cột trạng thái đổi ngay "Đang tạo lại…" (quay icon), giữ tới khi SSE cập nhật hoặc 20s.
+- [ ] Trang Kịch bản còn polling 5s (chưa có event `script`) — cần phát thêm từ `transitionScript`.
+
 #### Domain/API mới
 - [x] State machine: `failed → approved`, `failed → pending_review`.
 - [x] `RESTORABLE_VIDEO_STATUSES`, `OUTPUT_SIZE_STATUSES`, `SCENE_IMAGE_STATUSES`.

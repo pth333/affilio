@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import sensible from '@fastify/sensible';
-import type { AppConfig, Db, DbHandle, DefaultContext, Logger, ProviderSet, Storage, TemporalClient } from '@affilio/core';
+import { listenRealtime, type AppConfig, type Db, type DbHandle, type DefaultContext, type Logger, type ProviderSet, type Storage, type TemporalClient } from '@affilio/core';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { publishRealtime } from '#src/realtime/bus.ts';
+import { eventRoutes } from '#src/routes/events.ts';
 import { healthRoutes } from '#src/routes/health.ts';
 import { channelRoutes } from '#src/routes/channels.ts';
 import { mediaRoutes } from '#src/routes/media.ts';
@@ -105,5 +107,12 @@ export async function buildApp(deps: AppDeps, logger: Logger): Promise<FastifyIn
   await app.register(voiceRoutes, { prefix: '/api/voices' });
   await app.register(channelRoutes, { prefix: '/api/channels' });
   await app.register(publicationRoutes, { prefix: '/api/publications' });
+  await app.register(eventRoutes, { prefix: '/api' });
+  // LISTEN sự kiện từ Postgres (worker phát) một lần cho cả tiến trình API.
+  const stopRealtime = await listenRealtime(deps.handle.sql, publishRealtime);
+  app.addHook('onClose', async () => {
+    await stopRealtime();
+  });
+
   return app;
 }
