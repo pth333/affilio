@@ -318,50 +318,59 @@ async function lastDonePreview(
   };
 }
 
-export async function getVideoDetail(
-  db: Db,
-  params: {
-    workspaceId: string;
-    videoId: string;
-    imageModel: string;
-    /** Có storage thì có thể tái tạo sceneTimings cho bản render cũ. */
-    storage?: Storage;
-    ffprobeBin?: string;
-    /** Provider TTS đang bật, để tra đúng cache giọng đọc (đổi provider là đổi key). */
-    ttsProvider?: string;
-  },
-): Promise<VideoDetail> {
-  const row = await findVideoWithProduct(db, params);
-  if (!row) throw notFound('Không tìm thấy video');
+export interface GetVideoDetailParams {
+  workspaceId: string;
+  videoId: string;
+  imageModel: string;
+  /** Có storage thì có thể tái tạo sceneTimings cho bản render cũ. */
+  storage?: Storage;
+  ffprobeBin?: string;
+  /** Provider TTS đang bật, để tra đúng cache giọng đọc (đổi provider là đổi key). */
+  ttsProvider?: string;
+}
 
-  const versionId = row.video.currentVersionId;
-  const bundle: VersionBundle = versionId
-    ? await findVersionBundle(db, versionId)
-    : { version: null, check: null, notes: [], reviews: [] };
-  const imageUrls = await primaryImageUrlMap(db, [row.product.id]);
+/** Tham số dựng lại sceneTimings cho render cũ; thiếu storage/spec thì bỏ qua. */
+function renderTimingFallback(params: GetVideoDetailParams, spec: VideoSpec | undefined) {
+  if (!params.storage || !spec) return undefined;
   return {
-    ...row,
-    product: { ...row.product, imageUrl: imageUrls.get(row.product.id) ?? null },
+    workspaceId: params.workspaceId,
+    storage: params.storage,
+    spec,
+    ...(params.ffprobeBin ? { ffprobeBin: params.ffprobeBin } : {}),
+    ...(params.ttsProvider ? { ttsProvider: params.ttsProvider } : {}),
+  };
+}
+
+export async function getVideoDetail(db: Db, params: GetVideoDetailParams): Promise<VideoDetail> {
+  const found = await findVideoWithProduct(db, params);
+  if (!found) throw notFound('Không tìm thấy video');
+
+  const bundle: VersionBundle = found.video.currentVersionId
+    ? await findVersionBundle(db, found.video.currentVersionId)
+    : { version: null, check: null, notes: [], reviews: [] };
+
+  const spec = bundle.version?.spec;
+  const fallback = renderTimingFallback(params, spec);
+  const [imageUrls, sceneImages, sceneVideos, sceneMotionDefaults, renders, lastPreview] = await Promise.all([
+    primaryImageUrlMap(db, [found.product.id]),
+    sceneImageUrls(db, params.workspaceId, spec, params.imageModel),
+    sceneVideoUrls(db, params.workspaceId, spec),
+    sceneDefaultMotions(db, params.workspaceId, spec),
+    bundle.version
+      ? versionRenders(db, { videoId: params.videoId, versionId: bundle.version.id }, fallback)
+      : Promise.resolve<VideoDetail['renders']>({ preview: null, final: null }),
+    bundle.version ? lastDonePreview(db, params.videoId, bundle.version.id) : Promise.resolve(null),
+  ]);
+
+  return {
+    ...found,
+    product: { ...found.product, imageUrl: imageUrls.get(found.product.id) ?? null },
     ...bundle,
-    sceneImages: await sceneImageUrls(db, params.workspaceId, bundle.version?.spec, params.imageModel),
-    sceneVideos: await sceneVideoUrls(db, params.workspaceId, bundle.version?.spec),
-    sceneMotionDefaults: await sceneDefaultMotions(db, params.workspaceId, bundle.version?.spec),
-    renders: bundle.version
-      ? await versionRenders(
-          db,
-          { videoId: params.videoId, versionId: bundle.version.id },
-          params.storage && bundle.version.spec
-            ? {
-                workspaceId: params.workspaceId,
-                storage: params.storage,
-                spec: bundle.version.spec,
-                ...(params.ffprobeBin ? { ffprobeBin: params.ffprobeBin } : {}),
-                ...(params.ttsProvider ? { ttsProvider: params.ttsProvider } : {}),
-              }
-            : undefined,
-        )
-      : { preview: null, final: null },
-    lastPreview: bundle.version ? await lastDonePreview(db, params.videoId, bundle.version.id) : null,
+    sceneImages,
+    sceneVideos,
+    sceneMotionDefaults,
+    renders,
+    lastPreview,
   };
 }
 
