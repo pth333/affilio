@@ -1,13 +1,10 @@
 <script setup lang="ts">
-// Popup tạo video, hai cách:
-//   - "Từ kịch bản có sẵn": chọn một hoặc nhiều kịch bản đã sẵn sàng → dựng video ngay (server kiểm luật lại).
-//   - "AI viết kịch bản mới": giao AI viết ở nền (AiScriptForm); xong người dùng xem ở mục Kịch bản rồi mới tạo video.
 import type { ScriptListItemView } from '~/api/script';
 import { CHANNELS } from '~/data/mock';
 import type { Channel } from '~/types';
 
 const props = defineProps<{ open: boolean }>();
-const emit = defineEmits<{ close: []; created: [number] }>();
+const emit = defineEmits<{ close: []; created: [count: number, showVideos?: boolean] }>();
 
 type Tab = 'existing' | 'ai';
 
@@ -22,16 +19,27 @@ const scripts = ref<ScriptListItemView[]>([]);
 const loadingScripts = ref(false);
 const keyword = ref('');
 const selectedIds = ref<string[]>([]);
+const expandedProductId = ref<string | null>(null);
 const submitting = ref(false);
 const aiBusy = ref(false);
 
 const busy = computed(() => submitting.value || aiBusy.value);
 const selectedChannel = computed<Channel | null>(() => channels.find((channel) => channel.id === channelId.value) ?? null);
 const reachedLimit = computed(() => selectedIds.value.length >= MAX_SCRIPTS);
-const filteredScripts = computed(() => {
+const scriptGroups = computed(() => {
   const query = keyword.value.trim().toLowerCase();
-  if (!query) return scripts.value;
-  return scripts.value.filter((item) => item.productName.toLowerCase().includes(query));
+  const groups = new Map<string, { product: ScriptListItemView; scripts: ScriptListItemView[]; selectedCount: number }>();
+  for (const item of scripts.value) {
+    let group = groups.get(item.productId);
+    if (!group) {
+      group = { product: item, scripts: [], selectedCount: 0 };
+      groups.set(item.productId, group);
+    }
+    if (selectedIds.value.includes(item.id)) group.selectedCount++;
+    const searchFields = [item.productName, item.templateName, item.openingNarration, item.id];
+    if (!query || searchFields.some((value) => value?.toLowerCase().includes(query))) group.scripts.push(item);
+  }
+  return [...groups.values()].filter((group) => group.scripts.length > 0);
 });
 
 function toggleScript(id: string): void {
@@ -58,6 +66,7 @@ watch(
     tab.value = 'existing';
     keyword.value = '';
     selectedIds.value = [];
+    expandedProductId.value = null;
     void loadScripts();
   },
   { immediate: true },
@@ -75,9 +84,11 @@ async function submit(): Promise<void> {
         return scriptApi.createVideo(item.id, { versionId: item.currentVersionId }, { silent: true });
       }),
     );
-    const failures = results.flatMap((result, index) =>
-      result.status === 'rejected' ? [`${chosen[index]?.productName ?? ''}: ${getErrorMessage(result.reason)}`] : [],
-    );
+    const failures = results.flatMap((result, index) => {
+      if (result.status === 'fulfilled') return [];
+      const item = chosen[index];
+      return [`${item?.productName ?? ''} · ${item?.id.slice(-8) ?? ''}: ${getErrorMessage(result.reason)}`];
+    });
     const created = results.length - failures.length;
     if (failures.length === 0) {
       message.success(`Đã tạo ${created} video — AI đang dựng preview, xong sẽ vào Hộp thư duyệt.`);
@@ -97,8 +108,8 @@ async function submit(): Promise<void> {
   }
 }
 
-function handleAiSubmitted(): void {
-  // Chưa có video nào được tạo — kịch bản AI viết xong sẽ ở mục Kịch bản.
+function handleAiSubmitted(count: number): void {
+  emit('created', count, true);
   emit('close');
 }
 </script>
@@ -110,7 +121,7 @@ function handleAiSubmitted(): void {
     :width="820"
     eyebrow="Video mới"
     title="Tạo video"
-    description="Dựng video từ kịch bản có sẵn, hoặc giao AI viết kịch bản mới rồi duyệt ở mục Kịch bản trước khi tạo video."
+    description="Chọn kịch bản có sẵn hoặc giao AI viết và dựng bản xem trước. Theo dõi tiến độ ở danh sách Video."
     @close="emit('close')"
   >
     <div class="space-y-5">
@@ -177,41 +188,78 @@ function handleAiSubmitted(): void {
             Bỏ chọn ({{ selectedIds.length }})
           </button>
         </div>
-        <p class="mb-2 text-[0.82rem] text-muted">Chọn nhiều kịch bản (tối đa {{ MAX_SCRIPTS }}) — mỗi kịch bản một video.</p>
+        <p class="mb-2 text-[0.82rem] text-muted">Chọn tối đa {{ MAX_SCRIPTS }} kịch bản. Mỗi kịch bản sẽ tạo một video.</p>
         <div class="relative mb-2">
           <AppIcon name="search" :size="16" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-          <input v-model="keyword" class="field w-full pl-9" type="search" placeholder="Tìm theo tên sản phẩm…" />
+          <input v-model="keyword" class="field w-full pl-9" type="search" placeholder="Tìm theo sản phẩm, định dạng hoặc câu mở đầu…" />
         </div>
         <p v-if="loadingScripts && scripts.length === 0" class="py-6 text-center text-[0.85rem] text-muted">Đang tải kịch bản…</p>
-        <ul v-else class="max-h-[300px] space-y-2 overflow-y-auto pr-1">
-          <li v-for="item in filteredScripts" :key="item.id">
-            <label
-              class="flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors"
-              :class="selectedIds.includes(item.id) ? 'border-primary bg-primary-soft/60' : 'border-line hover:border-primary/40 hover:bg-hover'"
+        <ul v-else class="max-h-[340px] space-y-2 overflow-y-auto pr-1">
+          <li
+            v-for="{ product, scripts: productScripts, selectedCount } in scriptGroups"
+            :key="product.productId"
+            class="overflow-hidden rounded-xl border border-line"
+          >
+            <button
+              type="button"
+              class="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+              :aria-expanded="expandedProductId === product.productId"
+              :aria-controls="`video-scripts-${product.productId}`"
+              @click="expandedProductId = expandedProductId === product.productId ? null : product.productId"
             >
-              <input
-                class="size-5 shrink-0 accent-(--primary)"
-                type="checkbox"
-                :checked="selectedIds.includes(item.id)"
-                :disabled="submitting || (reachedLimit && !selectedIds.includes(item.id))"
-                @change="toggleScript(item.id)"
-              />
               <ProductThumb
-                :name="item.productName"
-                :color="pickAccentColor(item.productName)"
-                :image-url="item.productImageUrl ?? null"
-                :size="40"
+                :name="product.productName"
+                :color="pickAccentColor(product.productName)"
+                :image-url="product.productImageUrl ?? null"
+                :size="32"
               />
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium">{{ item.productName }}</span>
-                <span class="block truncate text-[0.82rem] text-muted">
-                  {{ item.origin === 'ai' ? 'AI viết' : 'Tự viết' }} · đã tạo {{ item.videoCount }} video · {{ formatDateTime(item.updatedAt) }}
-                </span>
+                <span class="block font-semibold">{{ product.productName }}</span>
+                <span class="block text-[0.8rem] text-muted">{{ productScripts.length }} kịch bản</span>
               </span>
-              <span v-if="isNewScript(item)" class="badge bg-primary text-white">Mới</span>
-            </label>
+              <span v-if="selectedCount" class="shrink-0 text-[0.8rem] font-semibold text-primary">Đã chọn {{ selectedCount }}</span>
+              <AppIcon
+                name="chevron-down"
+                :size="16"
+                class="shrink-0 text-muted transition-transform"
+                :class="{ 'rotate-180': expandedProductId === product.productId }"
+              />
+            </button>
+            <ul
+              v-show="expandedProductId === product.productId"
+              :id="`video-scripts-${product.productId}`"
+              class="space-y-2 border-t border-line p-2"
+            >
+              <li v-for="item in productScripts" :key="item.id">
+                <label
+                  class="flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors"
+                  :class="selectedIds.includes(item.id) ? 'border-primary bg-primary-soft/60' : 'border-line hover:border-primary/40 hover:bg-hover'"
+                >
+                  <input
+                    class="mt-0.5 size-5 shrink-0 accent-(--primary)"
+                    type="checkbox"
+                    :checked="selectedIds.includes(item.id)"
+                    :disabled="submitting || (reachedLimit && !selectedIds.includes(item.id))"
+                    @change="toggleScript(item.id)"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block font-medium">{{ item.templateName ?? 'Kịch bản' }}</span>
+                    <span v-if="item.openingNarration" class="mt-1 line-clamp-2 text-[0.9rem]" :title="item.openingNarration">
+                      “{{ item.openingNarration }}”
+                    </span>
+                    <span class="mt-1 flex flex-wrap gap-x-2 text-[0.78rem] text-muted">
+                      <span>{{ item.origin === 'ai' ? 'AI viết' : 'Tự viết' }}</span>
+                      <span>Tạo lúc {{ formatDateTime(item.createdAt) }}</span>
+                      <span>{{ item.videoCount }} video</span>
+                      <span :title="item.id">Mã {{ item.id.slice(-8) }}</span>
+                    </span>
+                  </span>
+                  <span v-if="isNewScript(item)" class="badge bg-primary text-white">Mới</span>
+                </label>
+              </li>
+            </ul>
           </li>
-          <li v-if="filteredScripts.length === 0" class="rounded-xl border border-dashed border-line px-4 py-8 text-center text-muted">
+          <li v-if="scriptGroups.length === 0" class="rounded-xl border border-dashed border-line px-4 py-8 text-center text-muted">
             {{ scripts.length === 0 ? 'Chưa có kịch bản nào sẵn sàng.' : 'Không tìm thấy kịch bản phù hợp.' }}
             <button type="button" class="font-semibold text-primary hover:underline" @click="tab = 'ai'">Giao AI viết</button>
             hoặc
@@ -238,7 +286,7 @@ function handleAiSubmitted(): void {
       </section>
 
       <!-- AI viết kịch bản mới -->
-      <AiScriptForm v-else v-model:busy="aiBusy" @cancel="emit('close')" @submitted="handleAiSubmitted" />
+      <AiScriptForm v-else v-model:busy="aiBusy" for-video @cancel="emit('close')" @submitted="handleAiSubmitted" />
     </div>
   </AppModal>
 </template>

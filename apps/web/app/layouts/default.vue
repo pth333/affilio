@@ -3,12 +3,14 @@ import { useReviewStore } from '~/stores/review';
 import { useVideoCreateStore } from '~/stores/videoCreate';
 
 const sidebarOpen = ref(false);
+const route = useRoute();
 const videoCreate = useVideoCreateStore();
 const reviewStore = useReviewStore();
 
-function handleVideoCreated(count: number): void {
+async function handleVideoCreated(count: number, showVideos = false): Promise<void> {
   videoCreate.markCreated(count);
   void reviewStore.refreshInbox();
+  if (showVideos && route.path !== '/videos') await navigateTo('/videos');
 }
 </script>
 

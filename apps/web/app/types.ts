@@ -22,8 +22,10 @@ export interface VideoListItem {
   failedReason: string | null;
   /** Bước bị lỗi (vd. `scripting` = AI viết kịch bản lỗi) để chọn nút xử lý phù hợp. */
   failedStep: string | null;
-  /** Kịch bản nguồn; null = video cũ AI viết thẳng trong workflow. */
+  /** Kịch bản nguồn; null nếu AI viết trong workflow của video. */
   scriptId: string | null;
+  /** URL ảnh chính của sản phẩm; API danh sách trả kèm để hiện thumbnail. */
+  productImageUrl?: string | null;
   updatedAt: string;
 }
 
@@ -227,7 +229,7 @@ export interface VoiceCatalog {
 }
 
 export const STATUS_LABEL: Record<VideoStatus, string> = {
-  queued: 'Chờ xử lý', drafting: 'Đang viết', auto_check: 'Đang kiểm tra', previewing: 'Đang dựng preview',
+  queued: 'Đang chờ viết kịch bản', drafting: 'AI đang viết kịch bản', auto_check: 'Đang kiểm tra', previewing: 'Đang dựng preview',
   pending_review: 'Chờ duyệt', approved: 'Đã duyệt', rendering: 'Đang render', ready: 'Sẵn sàng',
   published: 'Đã đăng', rejected_auto: 'Bị luật chặn', rejected: 'Bị từ chối', needs_changes: 'Cần sửa',
   revising: 'Đang sửa', failed: 'Lỗi',
@@ -335,6 +337,8 @@ export interface ScriptListItem {
   productId: string;
   productName: string;
   templateId: string | null;
+  templateName: string | null;
+  openingNarration: string | null;
   currentVersionId: string | null;
   currentSource: ScriptVersionSource | null;
   failedReason: string | null;

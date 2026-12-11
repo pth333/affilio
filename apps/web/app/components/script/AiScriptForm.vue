@@ -1,16 +1,12 @@
 <script setup lang="ts">
-// Form giao AI viết kịch bản: chọn một hoặc nhiều sản phẩm + định dạng (template); mỗi sản phẩm một kịch bản.
-// Gửi xong trả về ngay — AI viết ở nền, kết quả hiện ở trang Kịch bản. Dùng trong AiScriptDialog và tab
-// "AI viết kịch bản mới" của CreateVideoDialog. Component được mount lại mỗi lần popup mở nên state tự reset.
 import type { ScriptTemplate } from '~/types';
 
-/** initialTemplateId: mở từ màn Định dạng & mẫu thì chọn sẵn định dạng vừa bấm. */
-const props = defineProps<{ initialTemplateId?: string }>();
+const props = defineProps<{ fixedTemplate?: Pick<ScriptTemplate, 'id' | 'name'>; forVideo?: boolean }>();
 const emit = defineEmits<{ cancel: []; submitted: [number]; 'update:busy': [boolean] }>();
 
 const { products, ensureApiProductId } = useProductLibrary();
 
-/** Khớp giới hạn `productIds.max(20)` của API. */
+/** Khớp giới hạn `productIds.max(20)` của API kịch bản. */
 const MAX_PRODUCTS = 20;
 
 const templates = ref<ScriptTemplate[]>([]);
@@ -22,9 +18,10 @@ const submitting = ref(false);
 
 watch(submitting, (value) => emit('update:busy', value));
 
-const template = computed(() => templates.value.find((item) => item.id === templateId.value) ?? null);
+const template = computed(() => props.fixedTemplate ?? templates.value.find((item) => item.id === templateId.value) ?? null);
 const selectedProducts = computed(() => products.value.filter((item) => selectedIds.value.includes(item.id)));
 const reachedLimit = computed(() => selectedIds.value.length >= MAX_PRODUCTS);
+const resultLabel = computed(() => props.forVideo ? 'video' : 'kịch bản');
 
 const filteredProducts = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -42,9 +39,7 @@ async function loadTemplates(): Promise<void> {
   try {
     const { items } = await templateApi.getTemplates();
     templates.value = items;
-    templateId.value = items.some((item) => item.id === props.initialTemplateId)
-      ? (props.initialTemplateId ?? '')
-      : (items[0]?.id ?? '');
+    templateId.value = items[0]?.id ?? '';
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
@@ -52,15 +47,36 @@ async function loadTemplates(): Promise<void> {
   }
 }
 
-onMounted(() => void loadTemplates());
+onMounted(() => {
+  if (!props.fixedTemplate) void loadTemplates();
+});
+
+async function requestVideos(productsToCreate: { id: string; name: string }[], formatId: string): Promise<void> {
+  const results = await Promise.allSettled(
+    productsToCreate.map((product) => videoApi.createVideo({ productId: product.id, templateId: formatId }, { silent: true })),
+  );
+  const failures = results.flatMap((result, index) => {
+    if (result.status === 'fulfilled') return [];
+    return [`${productsToCreate[index]?.name ?? ''} gặp lỗi ${getErrorMessage(result.reason)}`];
+  });
+  const created = results.length - failures.length;
+  if (failures.length) {
+    message.warning(`Đã gửi tạo ${created}/${results.length} video. ${failures.join(' · ')}`);
+  }
+  if (created > 0) emit('submitted', created);
+}
 
 async function submit(): Promise<void> {
-  if (selectedProducts.value.length === 0 || !template.value || submitting.value) return;
+  const formatId = template.value?.id;
+  if (selectedProducts.value.length === 0 || !formatId || submitting.value) return;
   submitting.value = true;
   try {
-    // Sản phẩm thư viện chỉ có ở client: bảo đảm có id trên API trước khi giao AI.
+    if (props.forVideo) {
+      await requestVideos(selectedProducts.value, formatId);
+      return;
+    }
     const productIds = await Promise.all(selectedProducts.value.map((item) => ensureApiProductId(item)));
-    const { items } = await scriptApi.requestAi({ productIds, templateId: template.value.id });
+    const { items } = await scriptApi.requestAi({ productIds, templateId: formatId });
     const started = items.filter((item) => item.workflowId !== null).length;
     if (started < items.length) {
       message.warning(
@@ -91,8 +107,9 @@ async function submit(): Promise<void> {
           Bỏ chọn ({{ selectedIds.length }})
         </button>
       </div>
-      <p class="mb-2 text-[0.82rem] text-muted">Chọn nhiều sản phẩm (tối đa {{ MAX_PRODUCTS }}) — mỗi sản phẩm một kịch
-        bản riêng.</p>
+      <p class="mb-2 text-[0.82rem] text-muted">
+        Chọn tối đa {{ MAX_PRODUCTS }} sản phẩm. Mỗi sản phẩm sẽ có một {{ resultLabel }} riêng.
+      </p>
       <div class="relative mb-2">
         <AppIcon name="search" :size="16"
           class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
@@ -123,7 +140,7 @@ async function submit(): Promise<void> {
       </ul>
     </section>
 
-    <section>
+    <section v-if="!props.fixedTemplate">
       <p class="form-label">Định dạng kịch bản</p>
       <p v-if="loadingTemplates" class="text-[0.85rem] text-muted">Đang tải định dạng…</p>
       <p v-else-if="templates.length === 0" class="text-[0.85rem] text-muted">Chưa có định dạng nào — kiểm tra API
@@ -144,16 +161,17 @@ async function submit(): Promise<void> {
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
       <p class="text-[0.88rem] text-muted">
         <template v-if="selectedIds.length && template">
-          {{ selectedIds.length }} kịch bản theo định dạng <strong class="text-fg">{{ template.name }}</strong>.
+          {{ selectedIds.length }} {{ resultLabel }}
+          <template v-if="!props.fixedTemplate">theo định dạng <strong class="text-fg">{{ template.name }}</strong></template>
         </template>
-        <template v-else>Chọn ít nhất một sản phẩm và một định dạng.</template>
+        <template v-else>{{ props.fixedTemplate ? 'Chọn ít nhất một sản phẩm.' : 'Chọn ít nhất một sản phẩm và một định dạng.' }}</template>
       </p>
       <div class="flex gap-2">
         <button type="button" class="btn" :disabled="submitting" @click="emit('cancel')">Huỷ</button>
         <button type="button" class="btn btn-primary" :disabled="submitting || selectedIds.length === 0 || !template"
           @click="submit">
           <AppIcon name="sparkles" :size="16" :class="submitting ? 'animate-pulse' : ''" />
-          {{ submitting ? 'Đang gửi…' : `Gửi AI viết kịch bản (${selectedIds.length})` }}
+          {{ submitting ? 'Đang gửi…' : `${props.forVideo ? 'Tạo video' : 'Gửi AI viết kịch bản'} (${selectedIds.length})` }}
         </button>
       </div>
     </div>

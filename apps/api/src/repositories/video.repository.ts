@@ -23,8 +23,9 @@ export interface VideoListItem {
   failedReason: string | null;
   /** Bước bị lỗi (vd. `scripting`) để giao diện chọn nút xử lý phù hợp. */
   failedStep: string | null;
-  /** Kịch bản nguồn (null = AI viết thẳng qua CLI). */
+  /** Kịch bản nguồn; null nếu AI viết trong workflow của video. */
   scriptId: string | null;
+  templateId: string | null;
   updatedAt: Date;
   createdAt: Date;
 }
@@ -53,6 +54,7 @@ export async function listVideos(
       failedReason: video.failedReason,
       failedStep: video.failedStep,
       scriptId: video.scriptId,
+      templateId: video.templateId,
       updatedAt: video.updatedAt,
       createdAt: video.createdAt,
     })

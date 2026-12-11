@@ -125,7 +125,12 @@ async function askApproveSelected(): Promise<void> {
             class="flex min-w-0 flex-1 items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-hover"
             @click="emit('select', video.id)"
           >
-            <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
+            <ProductThumb
+              :name="video.productName"
+              :color="pickAccentColor(video.productName)"
+              :image-url="video.productImageUrl ?? null"
+              :size="38"
+            />
             <span class="min-w-0 flex-1">
               <span class="block truncate font-medium">{{ video.productName }}</span>
               <span class="block truncate text-[0.82rem] text-muted">{{ formatDateTime(video.updatedAt) }}</span>
@@ -150,7 +155,12 @@ async function askApproveSelected(): Promise<void> {
               :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
               @click="emit('select', video.id)"
             >
-              <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
+              <ProductThumb
+              :name="video.productName"
+              :color="pickAccentColor(video.productName)"
+              :image-url="video.productImageUrl ?? null"
+              :size="38"
+            />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
                 <span class="block truncate text-[0.8rem] text-primary-strong">Đang render bản cuối…</span>
@@ -192,7 +202,12 @@ async function askApproveSelected(): Promise<void> {
               class="flex min-w-0 flex-1 items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-hover"
               @click="emit('select', video.id)"
             >
-              <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
+              <ProductThumb
+              :name="video.productName"
+              :color="pickAccentColor(video.productName)"
+              :image-url="video.productImageUrl ?? null"
+              :size="38"
+            />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
                 <span class="block truncate text-[0.8rem] text-bad">
@@ -229,7 +244,12 @@ async function askApproveSelected(): Promise<void> {
               :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
               @click="emit('select', video.id)"
             >
-              <ProductThumb :name="video.productName" :color="pickAccentColor(video.productName)" :size="38" />
+              <ProductThumb
+              :name="video.productName"
+              :color="pickAccentColor(video.productName)"
+              :image-url="video.productImageUrl ?? null"
+              :size="38"
+            />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
                 <span class="mt-1 flex flex-wrap items-center gap-1.5">

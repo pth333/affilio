@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, lt, product, script, scriptVersion, sql, video } from '@affilio/core';
+import { and, desc, eq, ilike, isNull, lt, or, product, script, scriptVersion, sql, template, video } from '@affilio/core';
 import type { Executor, ScriptOrigin, ScriptStatus, ScriptVersionSource } from '@affilio/core';
 
 /**
@@ -14,6 +14,8 @@ export interface ScriptListItem {
   productId: string;
   productName: string;
   templateId: string | null;
+  templateName: string | null;
+  openingNarration: string | null;
   currentVersionId: string | null;
   /** Nguồn phiên bản hiện tại: `ai_draft` + chưa có video = "Mới" (người dùng chưa xem/sửa). */
   currentSource: ScriptVersionSource | null;
@@ -55,6 +57,8 @@ export async function listScripts(
       productId: script.productId,
       productName: product.name,
       templateId: script.templateId,
+      templateName: template.name,
+      openingNarration: sql<string | null>`${scriptVersion.spec} #>> '{scenes,0,narration}'`,
       currentVersionId: script.currentVersionId,
       currentSource: scriptVersion.source,
       failedReason: script.failedReason,
@@ -65,6 +69,14 @@ export async function listScripts(
     .from(script)
     .innerJoin(product, eq(product.id, script.productId))
     .leftJoin(scriptVersion, eq(scriptVersion.id, script.currentVersionId))
+    .leftJoin(
+      template,
+      and(
+        eq(template.id, script.templateId),
+        eq(template.version, script.templateVersion),
+        or(isNull(template.workspaceId), eq(template.workspaceId, script.workspaceId)),
+      ),
+    )
     .where(
       and(
         eq(script.workspaceId, workspaceId),

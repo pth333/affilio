@@ -25,9 +25,7 @@ const tab = ref<TemplateTab>(parseTab(route.query.tab));
 const templates = ref<TemplateItem[]>([]);
 const loading = ref(false);
 const showCreate = ref(false);
-const showAi = ref(false);
-/** Định dạng đang chọn để AI viết kịch bản (mở popup với mẫu này). */
-const aiTemplateId = ref('');
+const aiTemplate = shallowRef<TemplateItem>();
 
 const visible = computed(() =>
   templates.value.filter((item) => tab.value === 'all' || (tab.value === 'system' ? item.system : !item.system)),
@@ -66,12 +64,6 @@ function handleCreated(): void {
   if (tab.value !== 'mine') selectTab('mine');
 }
 
-/** Dùng định dạng này để AI viết kịch bản cho sản phẩm (popup chọn sẵn mẫu). */
-function useTemplate(item: TemplateItem): void {
-  aiTemplateId.value = item.id;
-  showAi.value = true;
-}
-
 onMounted(() => void loadTemplates());
 </script>
 
@@ -90,12 +82,12 @@ onMounted(() => void loadTemplates());
     </template>
   </PageHeader>
 
-  <div class="tabs mb-5" role="tablist">
+  <div class="tabs mb-5 grid w-full grid-cols-3 sm:inline-grid sm:w-auto" role="tablist">
     <button
       v-for="item in TABS"
       :key="item.key"
       role="tab"
-      class="tab"
+      class="tab px-2 sm:px-3.5"
       :class="{ 'tab-active': tab === item.key }"
       :aria-selected="tab === item.key"
       @click="selectTab(item.key)"
@@ -115,58 +107,66 @@ onMounted(() => void loadTemplates());
   </p>
 
   <div v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-    <article v-for="item in visible" :key="`${item.id}@${item.version}`" class="card flex flex-col overflow-hidden">
-      <div
-        class="grid h-28 place-items-center"
-        :style="{ background: `linear-gradient(135deg, ${pickAccentColor(item.name)}26, ${pickAccentColor(item.name)}59)` }"
-      >
-        <span class="text-[2rem] font-extrabold tracking-[-0.04em]" :style="{ color: pickAccentColor(item.name) }">
-          {{ getInitials(item.name, 2) }}
-        </span>
-      </div>
-      <div class="flex flex-1 flex-col p-5">
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-semibold">{{ item.name }}</h3>
+    <article
+      v-for="item in visible"
+      :key="`${item.id}@${item.version}`"
+      class="card row-span-5 grid min-w-0 grid-rows-subgrid p-4 transition-colors hover:border-primary/30 sm:p-5"
+    >
+      <header>
+        <div class="flex items-center justify-between gap-2">
           <span
-            class="badge"
-            :class="item.system ? 'bg-hover text-muted' : 'bg-primary-soft text-primary-strong'"
+            aria-hidden="true"
+            class="grid size-11 shrink-0 place-items-center rounded-xl text-[0.95rem] font-bold"
+            :style="{ backgroundColor: `${pickAccentColor(item.name)}22` }"
           >
-            {{ item.system ? 'Hệ thống' : 'Của tôi' }}
+            {{ getInitials(item.name, 2) }}
           </span>
-          <span class="badge bg-hover text-muted">v{{ item.version }}</span>
+          <div class="flex flex-wrap justify-end gap-1.5">
+            <span
+              class="badge"
+              :class="item.system ? 'bg-hover text-muted' : 'bg-primary-soft text-primary-strong'"
+            >
+              {{ item.system ? 'Hệ thống' : 'Của tôi' }}
+            </span>
+            <span class="badge bg-hover text-muted">v{{ item.version }}</span>
+          </div>
         </div>
-        <p class="mt-1 line-clamp-2 text-[0.9rem] text-muted">{{ item.content.tone }}</p>
-        <p class="mt-3 text-[0.85rem]">
-          <span v-for="(scene, index) in item.content.scenes" :key="index">
-            <span class="font-medium">{{ SCENE_ROLE_LABEL[scene.role] ?? scene.role }}</span>
-            <span v-if="index < item.content.scenes.length - 1" class="mx-1 text-muted">→</span>
-          </span>
-        </p>
-        <dl class="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3 text-[0.88rem]">
-          <div>
-            <dt class="text-muted">Số cảnh</dt>
-            <dd class="font-semibold">{{ item.content.scenes.length }}</dd>
-          </div>
-          <div>
-            <dt class="text-muted">Câu tối đa/cảnh</dt>
-            <dd class="font-semibold">{{ item.content.maxSentencesPerScene }}</dd>
-          </div>
-          <div>
-            <dt class="text-muted">Giọng đọc</dt>
-            <dd class="font-semibold">{{ templateVoiceLabel(item.content.voice.name) }}</dd>
-          </div>
-          <div>
-            <dt class="text-muted">Hiệu ứng</dt>
-            <dd class="font-semibold">
-              {{ MOTION_LABEL[item.content.motion ?? ''] ?? item.content.motion ?? '—' }}
-            </dd>
-          </div>
-        </dl>
-        <button class="btn btn-sm mt-4 w-full" @click="useTemplate(item)">Dùng định dạng này</button>
-      </div>
+        <h3 class="mt-3 text-base leading-snug font-semibold wrap-anywhere">{{ item.name }}</h3>
+      </header>
+
+      <p class="text-[0.9rem] leading-snug wrap-anywhere text-muted">{{ item.content.tone }}</p>
+      <p class="rounded-lg bg-surface-2 px-3 py-2 text-[0.83rem] leading-relaxed font-medium wrap-anywhere">
+        {{ templateOutline(item) }}
+      </p>
+
+      <dl class="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-3 text-[0.85rem] wrap-anywhere">
+        <div>
+          <dt class="text-muted">Số cảnh</dt>
+          <dd class="font-semibold tabular-nums">{{ item.content.scenes.length }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Câu tối đa/cảnh</dt>
+          <dd class="font-semibold tabular-nums">{{ item.content.maxSentencesPerScene }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Giọng đọc</dt>
+          <dd class="font-semibold">{{ templateVoiceLabel(item.content.voice.name) }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted">Hiệu ứng</dt>
+          <dd class="font-semibold">
+            {{ MOTION_LABEL[item.content.motion ?? ''] ?? item.content.motion ?? '—' }}
+          </dd>
+        </div>
+      </dl>
+
+      <button type="button" class="btn h-9 w-full self-end" @click="aiTemplate = item">
+        Dùng định dạng này
+        <AppIcon name="arrow-right" :size="15" />
+      </button>
     </article>
   </div>
 
   <CreateTemplateDialog :open="showCreate" @close="showCreate = false" @created="handleCreated" />
-  <AiScriptDialog :open="showAi" :template-id="aiTemplateId" @close="showAi = false" />
+  <AiScriptDialog :open="!!aiTemplate" :fixed-template="aiTemplate" @close="aiTemplate = undefined" />
 </template>

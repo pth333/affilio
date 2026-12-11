@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Danh sách video từ API thật (/api/videos). Video mới được tạo từ kịch bản (CreateVideoDialog).
+// Danh sách video từ API (/api/videos), gồm cả video đang chờ AI viết kịch bản.
 // Bảng dùng UTable (Nuxt UI) với giao diện chung ở utils/helpers.ts (TABLE_UI).
 // Lỗi request đã được http interceptor báo bằng message.error.
 import type { TableColumn } from '@nuxt/ui';
@@ -7,33 +7,28 @@ import type { VideoListItemView } from '~/api/video';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
 import { useReviewStore } from '~/stores/review';
 import { useVideoCreateStore } from '~/stores/videoCreate';
-import { STATUS_LABEL, VIDEO_STATUSES, type VideoStatus } from '~/types';
+import { STATUS_LABEL, type VideoStatus } from '~/types';
 import { videoErrorMessage } from '~/utils/helpers';
 
 definePageMeta({ title: 'Video' });
 
-const BUSY: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previewing', 'revising', 'rendering'];
-
 /** Approved/rendering chỉ nằm trong Hộp thư duyệt; video vào mục Video khi đã render xong. */
 const HIDDEN_IN_VIDEO: readonly VideoStatus[] = ['approved', 'rendering'];
-const STATUS_OPTIONS = VIDEO_STATUSES.filter((item) => !HIDDEN_IN_VIDEO.includes(item));
+const FILTERABLE_STATUSES: readonly VideoStatus[] = [
+  'pending_review', 'ready', 'published', 'rejected_auto', 'rejected', 'needs_changes', 'failed',
+];
 const statusOptions = [
   { value: '', label: 'Tất cả trạng thái' },
-  ...STATUS_OPTIONS.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
+  ...FILTERABLE_STATUSES.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
 ];
 
 // Bộ lọc status lấy từ URL (?status=...); select chỉ ghi URL, watch bên dưới tự áp lại và tải.
 const route = useRoute();
 const router = useRouter();
 
-/** Mặc định xem tất cả để video vừa tạo từ kịch bản (auto_check/drafting…) hiện ngay. */
-const DEFAULT_STATUS: VideoStatus | '' = '';
-
 function statusFromQuery(value: unknown): VideoStatus | '' {
-  if (value === undefined) return DEFAULT_STATUS;
   const parsed = parseVideoStatusQuery(value);
-  // Hai trạng thái này chỉ thuộc Hộp thư duyệt; nếu URL cũ trỏ tới thì coi như xem tất cả.
-  return parsed && HIDDEN_IN_VIDEO.includes(parsed) ? '' : parsed;
+  return parsed && FILTERABLE_STATUSES.includes(parsed) ? parsed : '';
 }
 
 const statusVideo = ref<VideoStatus | ''>(statusFromQuery(route.query.status));
@@ -41,6 +36,7 @@ const items = ref<VideoListItemView[]>([]);
 const cursor = ref<string | null>(null);
 const loading = ref(false);
 const retryingId = ref<string | null>(null);
+let latestRequest = 0;
 
 const { watchApproval } = useApprovalWatch();
 const reviewStore = useReviewStore();
@@ -51,7 +47,7 @@ const visibleItems = computed(() => items.value.filter((video) => !HIDDEN_IN_VID
 
 const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
-  { accessorKey: 'status', header: 'Trạng thái', meta: { class: { th: 'w-44', td: 'w-44' } } },
+  { accessorKey: 'status', header: 'Trạng thái', meta: { class: { th: 'w-52', td: 'w-52' } } },
   {
     accessorKey: 'updatedAt',
     header: 'Cập nhật',
@@ -61,19 +57,21 @@ const columns: TableColumn<VideoListItemView>[] = [
 ];
 
 async function loadVideos(reset = true, silent = false): Promise<void> {
+  const request = ++latestRequest;
   loading.value = true;
   try {
     const page = await videoApi.getVideos(
       { status: statusVideo.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: 30 },
       { silent },
     );
+    if (request !== latestRequest) return;
     items.value = reset ? page.items : [...items.value, ...page.items];
     cursor.value = page.nextCursor;
   } catch (err) {
     // Đã báo lỗi qua interceptor; giữ nguyên danh sách hiện tại.
     if (silent) console.warn('[videos] làm mới ngầm thất bại', err);
   } finally {
-    loading.value = false;
+    if (request === latestRequest) loading.value = false;
   }
 }
 
@@ -83,7 +81,7 @@ function applyStatus(value: VideoStatus | ''): void {
 }
 
 function onStatusChange(value: string | number): void {
-  applyStatus(parseVideoStatusQuery(value));
+  applyStatus(statusFromQuery(value));
 }
 
 /** Video nháp mới đang ở trạng thái "chờ xử lý": bỏ lọc để người dùng thấy ngay kết quả. */
@@ -109,7 +107,7 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
       watchApproval(item.id, item.productName);
       message.success(`Đã gửi tạo lại video cho “${item.productName}” — đang render lại bản cuối.`);
     } else {
-      const created = await videoApi.createVideo({ productId: item.productId });
+      const created = await videoApi.createVideo({ productId: item.productId, templateId: item.templateId ?? undefined });
       watchApproval(created.video.id, item.productName);
       message.success(`Đã tạo video mới cho “${item.productName}” — AI đang viết kịch bản.`);
     }
@@ -151,7 +149,7 @@ function scheduleRefresh(): void {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = undefined;
-    if (!loading.value) void loadVideos(true, true);
+    void loadVideos(true, true);
   }, 500);
 }
 
@@ -170,7 +168,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader
     title="Video"
-    description="Tạo video từ kịch bản có sẵn (hoặc giao AI viết mới) và theo dõi trạng thái xử lý. Video đang render nằm trong Hộp thư duyệt tới khi xong."
+    description="Theo dõi video từ lúc chờ viết kịch bản đến khi bản xem trước sẵn sàng. Bản xem trước và video đang render có trong Hộp thư duyệt."
   >
     <template #actions>
       <button class="btn btn-primary" @click="videoCreate.show()">
@@ -218,9 +216,13 @@ onBeforeUnmount(() => {
             <NuxtLink :to="{ path: '/review', query: { video: row.original.id } }" class="font-medium hover:text-primary">
               {{ row.original.productName }}
             </NuxtLink>
-            <div v-if="row.original.scriptId" class="text-[0.8rem] text-primary">Từ kịch bản</div>
+            <div v-if="row.original.scriptId" class="text-[0.8rem] text-primary" :title="row.original.scriptId">
+              Kịch bản {{ row.original.scriptId.slice(-8) }}
+            </div>
             <div class="text-[0.8rem] text-muted">{{ row.original.id }}</div>
-            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">{{ videoErrorMessage(row.original.failedReason) }}</div>
+            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">
+              {{ row.original.failedStep === 'drafting' ? 'AI chưa viết được kịch bản. Bạn có thể thử tạo lại video.' : videoErrorMessage(row.original.failedReason) }}
+            </div>
           </div>
         </div>
       </template>

@@ -24,6 +24,7 @@ export interface VideoListParams {
 /** Video trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */
 export interface VideoListItemView extends VideoListItem {
   productImageUrl: string | null;
+  templateId: string | null;
 }
 
 const VIDEOS = '/videos';
@@ -50,7 +51,7 @@ export const videoApi = {
   /** Dự phòng khi job preview backend không vào queue (API bản cũ/Temporal lỗi): xin enqueue lại. */
   requestPreview: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
     http.post<{ workflowId: string; runId: string | null }>(`${buildVideoPath(id)}/preview`, body, config),
-  /** Tạo video từ kịch bản đã duyệt (có `spec`) hoặc để AI viết trong workflow. */
+  /** Tạo bản ghi video rồi giao workflow viết kịch bản và dựng bản xem trước. */
   createVideo: (body: CreateVideoBody, config?: AxiosRequestConfig) =>
     http.post<{ video: { id: string }; workflowId: string }>(VIDEOS, body, config),
   /** Gửi kèm versionId: server từ chối nếu đã có bản mới hơn (tránh duyệt nhầm bản cũ). */
