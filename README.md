@@ -2,6 +2,17 @@
 
 Bộ khung M0/M0.5 theo `plan-video-module-v4.html`. Pipeline: sản phẩm → LLM viết nháp spec → kiểm tra luật cứng → render preview → **hộp duyệt** → render final.
 
+## Đăng nhập bằng Basic Auth
+
+Mở đường dẫn HTTPS do quản trị viên Affilio cung cấp. Khi trình duyệt hiện hộp thoại đăng nhập, nhập thông tin sau rồi chọn **Đăng nhập**.
+
+| Trường | Giá trị |
+|---|---|
+| Tên người dùng | `admin` theo cấu hình mẫu. Nếu máy chủ dùng tên khác, quản trị viên sẽ cung cấp tên đã đặt trong `BASIC_AUTH_USER`. |
+| Mật khẩu | Xin quản trị viên Affilio chia sẻ mật khẩu của máy chủ qua kênh riêng. |
+
+Nếu trình duyệt hỏi lại mật khẩu, hãy kiểm tra đúng địa chỉ máy chủ và tài khoản với quản trị viên. Caddy dùng `BASIC_AUTH_HASH` để xác minh mật khẩu. Giá trị băm này không dùng được để đăng nhập.
+
 ## Cấu trúc
 
 | Thư mục | Vai trò |
@@ -149,7 +160,7 @@ TEST_DATABASE_URL=postgres://affilio:affilio@localhost:5432/affilio_test pnpm te
 
 - Push lên `main` → CI xanh → workflow `deploy` build 2 image (`ghcr.io/<owner>/<repo>-app`, `-web`), tag theo commit sha, rồi SSH vào VPS: backup DB → pull → `docker compose up -d`.
 - GitHub secrets cần có: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`. Environment `production` (nên bật required reviewers).
-- Trên VPS, thư mục `/opt/affilio` cần có `.env` (lấy từ `.env.example`, đổi `POSTGRES_PASSWORD`, `DOMAIN`, `BASIC_AUTH_HASH`, `IMAGE_APP`, `IMAGE_WEB`, `CF_*`, `MIGRATE_ON_START=true`).
+- Trên VPS, thư mục `/opt/affilio` cần có `.env` (lấy từ `.env.example`, đổi `POSTGRES_PASSWORD`, `DOMAIN`, `BASIC_AUTH_USER`, `BASIC_AUTH_HASH`, `IMAGE_APP`, `IMAGE_WEB`, `CF_*`, `MIGRATE_ON_START=true`).
 - Caddy tự cấp HTTPS cho `DOMAIN`, bảo vệ toàn site bằng basic auth.
 - Temporal chạy trong compose, dùng chung container Postgres nhưng 2 DB riêng `temporal` / `temporal_visibility` (service `temporal-schema` tự tạo + cập nhật schema mỗi lần `up`). Temporal UI chỉ mở ở `127.0.0.1:8080` của VPS — xem qua `ssh -L 8080:127.0.0.1:8080 <vps>`.
 - Backup: `deploy/scripts/backup.sh` (pg_dump nén, giữ 14 bản), chạy trước mỗi lần deploy; nên thêm cron hằng ngày trên VPS.

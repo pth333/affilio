@@ -320,12 +320,14 @@ export const video = pgTable(
     /** Kịch bản (và phiên bản) video được tạo từ; null nếu AI viết thẳng cho video (CLI). */
     scriptId: text('script_id').references(() => script.id),
     scriptVersionId: text('script_version_id'),
+    channelId: text('channel_id').references(() => channel.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: tsz('updated_at').defaultNow().notNull(),
   },
   (t) => [
     index('video_ws_status_updated_idx').on(t.workspaceId, t.status, t.updatedAt),
     index('video_product_idx').on(t.productId),
+    index('video_ws_channel_status_idx').on(t.workspaceId, t.channelId, t.status),
   ],
 );
 
@@ -599,6 +601,11 @@ export const channel = pgTable(
     /** Token OAuth/refresh token — KHÔNG trả ra API, chỉ worker dùng. */
     credentials: jsonb('credentials').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status', { enum: CHANNEL_STATUSES }).notNull().default('connected'),
+    category: text('category'),
+    series: text('series'),
+    tone: text('tone'),
+    followers: integer('followers'),
+    archivedAt: tsz('archived_at'),
     lastUsedAt: tsz('last_used_at'),
     createdAt: createdAt(),
   },
@@ -643,6 +650,7 @@ export const publication = pgTable(
     index('publication_ws_posted_idx').on(t.workspaceId, t.postedAt),
     index('publication_ws_status_idx').on(t.workspaceId, t.status),
     index('publication_video_idx').on(t.videoId),
+    index('publication_ws_channel_posted_idx').on(t.workspaceId, t.channelId, t.postedAt),
   ],
 );
 

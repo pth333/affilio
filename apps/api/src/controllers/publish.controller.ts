@@ -1,24 +1,31 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   addPublicationMetricsSchema,
+  channelOverviewQuerySchema,
   channelParamsSchema,
   confirmPublicationSchema,
   connectChannelSchema,
   facebookCallbackQuerySchema,
+  facebookStartQuerySchema,
   facebookVideosQuerySchema,
   metricsQuerySchema,
   createPublicationSchema,
   publicationParamsSchema,
+  updateChannelSchema,
 } from '#src/schemas.ts';
 import {
   addMetrics as addMetricsService,
   confirmPublished,
   connectChannel,
+  copyChannel,
   disconnectChannel,
+  editChannel,
   facebookOAuthCallback,
+  facebookOAuthCancel,
   facebookOAuthStart,
   getFacebookPageVideos,
   getChannels,
+  getChannelOverview,
   getMetrics,
   getPublications,
   getPublishQueue,
@@ -34,6 +41,25 @@ export const publishController = {
     return reply.send({ items: await getChannels(db, session.workspaceId) });
   },
 
+  async channelOverview(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { db, session } = req.server.deps;
+    const { days } = validate(channelOverviewQuerySchema, req.query);
+    return reply.send(await getChannelOverview(db, session.workspaceId, days));
+  },
+
+  async editChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { db, session } = req.server.deps;
+    const { id } = validate(channelParamsSchema, req.params);
+    const body = validate(updateChannelSchema, req.body);
+    return reply.send(await editChannel(db, session.workspaceId, id, body));
+  },
+
+  async copyChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { db, session } = req.server.deps;
+    const { id } = validate(channelParamsSchema, req.params);
+    return reply.status(201).send(await copyChannel(db, session.workspaceId, id));
+  },
+
   /** Nối kênh mới; dán accessToken khi đã có app OAuth, bỏ trống thì tạo kênh stub để chạy thử. */
   async connectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, config, session } = req.server.deps;
@@ -46,17 +72,18 @@ export const publishController = {
   /** Bắt đầu OAuth Facebook: trả URL đăng nhập (user không phải dán token). */
   async facebookStart(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { config, session } = req.server.deps;
-    return reply.send(facebookOAuthStart(config, session));
+    const { returnTo } = validate(facebookStartQuerySchema, req.query);
+    return reply.send(facebookOAuthStart(config, session, returnTo));
   },
 
-  /** Callback Facebook: lưu Page thành kênh (credential mã hoá) rồi redirect về web. */
+  /** Callback Facebook: lưu Page thành kênh rồi chuyển về trang đã mở kết nối. */
   async facebookCallback(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, config } = req.server.deps;
     // Người dùng bấm "Huỷ" trên Facebook → không có code, chỉ có error/error_description.
     const raw = req.query as Record<string, unknown>;
     if (typeof raw.error === 'string') {
       const reason = typeof raw.error_description === 'string' ? raw.error_description : raw.error;
-      return reply.redirect(`${config.WEB_APP_URL.replace(/\/+$/, '')}/publishing?facebook=error&reason=${encodeURIComponent(reason)}`);
+      return reply.redirect(facebookOAuthCancel(config, typeof raw.state === 'string' ? raw.state : '', reason));
     }
     const query = validate(facebookCallbackQuerySchema, req.query);
     const result = await facebookOAuthCallback(db, config, query);
@@ -125,6 +152,6 @@ export const publishController = {
   async metrics(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const query = validate(metricsQuerySchema, req.query);
     const { db, session } = req.server.deps;
-    return reply.send(await getMetrics(db, session.workspaceId, query.limit));
+    return reply.send(await getMetrics(db, session.workspaceId, query.limit, query.channelId));
   },
 };

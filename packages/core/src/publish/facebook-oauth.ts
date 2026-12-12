@@ -8,6 +8,8 @@ import { FB_GRAPH_VERSION } from '#src/publish/facebook.ts';
 
 export const FB_OAUTH_DIALOG = `https://www.facebook.com/${FB_GRAPH_VERSION}/dialog/oauth`;
 export const FB_DEFAULT_SCOPES = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'] as const;
+export const FACEBOOK_OAUTH_RETURN_PATHS = ['/channels', '/publishing'] as const;
+export type FacebookOAuthReturnPath = (typeof FACEBOOK_OAUTH_RETURN_PATHS)[number];
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 export interface FacebookOAuthConfig {
@@ -23,6 +25,7 @@ export interface OAuthStatePayload {
   workspaceId: string;
   userId: string;
   issuedAt: number;
+  returnTo?: FacebookOAuthReturnPath;
 }
 
 function base64url(input: Buffer | string): string {
@@ -47,7 +50,13 @@ export function verifyOAuthState(state: string, secret: string, now = Date.now()
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Partial<OAuthStatePayload>;
     if (!payload.workspaceId || !payload.userId || typeof payload.issuedAt !== 'number') return null;
     if (now - payload.issuedAt > STATE_TTL_MS) return null;
-    return { workspaceId: payload.workspaceId, userId: payload.userId, issuedAt: payload.issuedAt };
+    if (payload.returnTo !== undefined && !FACEBOOK_OAUTH_RETURN_PATHS.includes(payload.returnTo)) return null;
+    return {
+      workspaceId: payload.workspaceId,
+      userId: payload.userId,
+      issuedAt: payload.issuedAt,
+      ...(payload.returnTo ? { returnTo: payload.returnTo } : {}),
+    };
   } catch {
     return null;
   }

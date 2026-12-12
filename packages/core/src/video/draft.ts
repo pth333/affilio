@@ -25,6 +25,7 @@ export type DraftOutcome =
 export interface RequestDraftParams {
   workspaceId: string;
   productId: string;
+  channelId?: string | undefined;
   userId: string | null;
   template?: { id: string; version: number } | undefined;
 }
@@ -48,6 +49,7 @@ export async function requestDraft(db: Db, temporal: TemporalClient, params: Req
         id: newId('video'),
         workspaceId,
         productId,
+        channelId: params.channelId ?? null,
         status: 'queued',
         createdBy: userId,
         templateId: template?.id ?? null,

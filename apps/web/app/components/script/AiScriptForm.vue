@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import type { ScriptTemplate } from '~/types';
 
-const props = defineProps<{ fixedTemplate?: Pick<ScriptTemplate, 'id' | 'name'>; forVideo?: boolean }>();
+const props = defineProps<{
+  fixedTemplate?: Pick<ScriptTemplate, 'id' | 'name'>;
+  forVideo?: boolean;
+  channelId?: string;
+  productId?: string;
+  submitDisabled?: boolean;
+}>();
 const emit = defineEmits<{ cancel: []; submitted: [number]; 'update:busy': [boolean] }>();
 
 const { products, ensureApiProductId } = useProductLibrary();
@@ -13,7 +19,7 @@ const templates = ref<ScriptTemplate[]>([]);
 const templateId = ref('');
 const loadingTemplates = ref(false);
 const keyword = ref('');
-const selectedIds = ref<string[]>([]);
+const selectedIds = ref<string[]>(props.productId ? [props.productId] : []);
 const submitting = ref(false);
 
 watch(submitting, (value) => emit('update:busy', value));
@@ -53,7 +59,7 @@ onMounted(() => {
 
 async function requestVideos(productsToCreate: { id: string; name: string }[], formatId: string): Promise<void> {
   const results = await Promise.allSettled(
-    productsToCreate.map((product) => videoApi.createVideo({ productId: product.id, templateId: formatId }, { silent: true })),
+    productsToCreate.map((product) => videoApi.createVideo({ productId: product.id, templateId: formatId, channelId: props.channelId }, { silent: true })),
   );
   const failures = results.flatMap((result, index) => {
     if (result.status === 'fulfilled') return [];
@@ -68,7 +74,7 @@ async function requestVideos(productsToCreate: { id: string; name: string }[], f
 
 async function submit(): Promise<void> {
   const formatId = template.value?.id;
-  if (selectedProducts.value.length === 0 || !formatId || submitting.value) return;
+  if (selectedProducts.value.length === 0 || !formatId || submitting.value || props.submitDisabled) return;
   submitting.value = true;
   try {
     if (props.forVideo) {
@@ -168,7 +174,7 @@ async function submit(): Promise<void> {
       </p>
       <div class="flex gap-2">
         <button type="button" class="btn" :disabled="submitting" @click="emit('cancel')">Huỷ</button>
-        <button type="button" class="btn btn-primary" :disabled="submitting || selectedIds.length === 0 || !template"
+        <button type="button" class="btn btn-primary" :disabled="submitting || selectedProducts.length === 0 || !template || submitDisabled"
           @click="submit">
           <AppIcon name="sparkles" :size="16" :class="submitting ? 'animate-pulse' : ''" />
           {{ submitting ? 'Đang gửi…' : `${props.forVideo ? 'Tạo video' : 'Gửi AI viết kịch bản'} (${selectedIds.length})` }}

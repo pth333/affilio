@@ -17,6 +17,11 @@ describe('OAuth state', () => {
     expect(verifyOAuthState(state, 'secret_1')).toMatchObject({ workspaceId: 'ws_1', userId: 'u_1' });
   });
 
+  it.each(['/channels', '/publishing'] as const)('giữ trang bắt đầu OAuth %s trong state đã ký', (returnTo) => {
+    const state = signOAuthState({ workspaceId: 'ws_1', userId: 'u_1', issuedAt: Date.now(), returnTo }, 'secret_1');
+    expect(verifyOAuthState(state, 'secret_1')?.returnTo).toBe(returnTo);
+  });
+
   it('sai secret, bị sửa, hoặc quá 10 phút đều bị từ chối', () => {
     const state = signOAuthState({ workspaceId: 'ws_1', userId: 'u_1', issuedAt: Date.now() }, 'secret_1');
     expect(verifyOAuthState(state, 'secret_2')).toBeNull();
@@ -73,6 +78,11 @@ describe('video trên Page Facebook', () => {
     mode: 'oauth' as const,
     credentials: { pageId: 'p_1', accessToken: 'page-token' },
     status: 'connected' as const,
+    archivedAt: null,
+    category: null,
+    series: null,
+    tone: null,
+    followers: null,
     lastUsedAt: null,
     createdAt: new Date(),
   };

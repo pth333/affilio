@@ -1,4 +1,5 @@
 import {
+  FACEBOOK_OAUTH_RETURN_PATHS,
   MOTIONS,
   OUTPUT_SIZES,
   PLATFORMS,
@@ -57,11 +58,12 @@ export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 // ───────────────────────── Video ─────────────────────────
 
-export const videoListQuerySchema = pageQuerySchema.extend({ status: z.enum(VIDEO_STATUSES).optional() });
+export const videoListQuerySchema = pageQuerySchema.extend({ status: z.enum(VIDEO_STATUSES).optional(), channelId: idSchema.optional() });
 export type VideoListQuery = z.infer<typeof videoListQuerySchema>;
 
 export const createVideoSchema = z.object({
   productId: idSchema,
+  channelId: idSchema.optional(),
   /** Định dạng kịch bản (template); bỏ trống = template mặc định. */
   templateId: idSchema.optional(),
 });
@@ -120,7 +122,7 @@ export const updateScriptSchema = z.object({
 export type UpdateScriptInput = z.infer<typeof updateScriptSchema>;
 
 /** Tạo video từ đúng phiên bản kịch bản người dùng đang xem. */
-export const createVideoFromScriptSchema = z.object({ versionId: idSchema });
+export const createVideoFromScriptSchema = z.object({ versionId: idSchema, channelId: idSchema.optional() });
 
 // ───────────────────────── Ảnh sản phẩm ─────────────────────────
 
@@ -264,6 +266,17 @@ export const connectChannelSchema = z.object({
 });
 export type ConnectChannelInput = z.infer<typeof connectChannelSchema>;
 
+export const updateChannelSchema = z.object({
+  category: z.string().trim().min(1).max(100).nullable().optional(),
+  series: z.string().trim().min(1).max(200).nullable().optional(),
+  tone: z.string().trim().min(1).max(500).nullable().optional(),
+  followers: z.number().int().min(0).max(2_147_483_647).nullable().optional(),
+  archived: z.boolean().optional(),
+}).refine((value) => Object.values(value).some((item) => item !== undefined), { message: 'Cần thông tin để cập nhật kênh' });
+export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;
+
+export const channelOverviewQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).optional() });
+
 /** Đăng một video đã render xong lên kênh (channelId) hoặc chỉ ghi nhận nền tảng (platform). */
 export const createPublicationSchema = z
   .object({
@@ -298,7 +311,9 @@ export const addPublicationMetricsSchema = z.object({
 export type AddPublicationMetricsInput = z.infer<typeof addPublicationMetricsSchema>;
 
 /** Lọc bảng hiệu quả. */
-export const metricsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+export const metricsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), channelId: idSchema.optional() });
+export const facebookStartQuerySchema = z.object({ returnTo: z.enum(FACEBOOK_OAUTH_RETURN_PATHS).optional() });
+
 /** Query Facebook trả về cho callback OAuth (`code` + `state` đã ký). */
 export const facebookCallbackQuerySchema = z.object({
   code: z.string().min(1),

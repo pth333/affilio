@@ -24,6 +24,7 @@ import {
 } from '#src/repositories/script.repository.ts';
 import type { Video } from '#src/repositories/video.repository.ts';
 import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
+import { requireActiveChannel } from '#src/services/publish.service.ts';
 import { resolveTemplate } from '#src/services/video.service.ts';
 import { AppError, conflict, notFound, toPage, type Page } from '#src/shared.ts';
 import type { ScriptListQuery } from '#src/schemas.ts';
@@ -163,8 +164,9 @@ export async function archive(db: Db, params: ScriptActionParams): Promise<Scrip
 export async function createVideo(
   db: Db,
   temporal: TemporalClient,
-  params: ScriptActionParams & { versionId: string },
+  params: ScriptActionParams & { versionId: string; channelId?: string | undefined },
 ): Promise<{ video: Video; workflowId: string }> {
+  await requireActiveChannel(db, params.workspaceId, params.channelId);
   const result = await createVideoFromScript(db, temporal, params);
   if (!result.ok) throw scriptError(result);
   return { video: result.video, workflowId: result.workflowId };

@@ -5,9 +5,13 @@ import {
   createChannel,
   createPublication as createPublicationRecord,
   deleteChannel,
+  duplicateChannel,
   encryptCredentials,
   exchangeFacebookCode,
   FB_DEFAULT_SCOPES,
+  findChannel,
+  listChannelStats,
+  listChannelTopHooks,
   listChannels,
   listFacebookPageVideos,
   listFacebookPages,
@@ -19,6 +23,7 @@ import {
   publishQueue,
   signOAuthState,
   startPublishWorkflow,
+  updateChannel,
   verifyOAuthState,
   videoUrlFor,
   type AddMetricInput,
@@ -26,13 +31,14 @@ import {
   type ChannelRow,
   type MetricsSummary,
   type Db,
+  type FacebookOAuthReturnPath,
   type PublicationFailure,
   type PublicationListItem,
   type PublicationMetricRow,
   type PublishQueueItem,
   type TemporalClient,
 } from '@affilio/core';
-import type { ConnectChannelInput, CreatePublicationInput } from '#src/schemas.ts';
+import type { ConnectChannelInput, CreatePublicationInput, UpdateChannelInput } from '#src/schemas.ts';
 import { badRequest, conflict, notFound } from '#src/shared.ts';
 
 /**
@@ -41,16 +47,7 @@ import { badRequest, conflict, notFound } from '#src/shared.ts';
  */
 
 /** Kênh trả ra client: KHÔNG bao giờ kèm credentials (token nền tảng). */
-export interface ChannelView {
-  id: string;
-  platform: string;
-  name: string;
-  account: string | null;
-  mode: 'stub' | 'oauth';
-  status: string;
-  lastUsedAt: Date | null;
-  createdAt: Date;
-}
+export type ChannelView = Omit<ChannelRow, 'workspaceId' | 'credentials'>;
 
 function toChannelView(row: ChannelRow): ChannelView {
   return {
@@ -60,6 +57,11 @@ function toChannelView(row: ChannelRow): ChannelView {
     account: row.account,
     mode: row.mode,
     status: row.status,
+    category: row.category,
+    series: row.series,
+    tone: row.tone,
+    followers: row.followers,
+    archivedAt: row.archivedAt,
     lastUsedAt: row.lastUsedAt,
     createdAt: row.createdAt,
   };
@@ -67,6 +69,57 @@ function toChannelView(row: ChannelRow): ChannelView {
 
 export async function getChannels(db: Db, workspaceId: string): Promise<ChannelView[]> {
   return (await listChannels(db, workspaceId)).map(toChannelView);
+}
+
+export async function getChannelOverview(db: Db, workspaceId: string, days?: number) {
+  const since = days === undefined ? undefined : new Date(Date.now() - days * 86_400_000);
+  const [channels, { posts, videos }, hooks] = await Promise.all([
+    getChannels(db, workspaceId),
+    listChannelStats(db, workspaceId, since),
+    since ? listChannelTopHooks(db, workspaceId, since) : undefined,
+  ]);
+  const items = channels.map((row) => {
+    const stats = posts.get(row.id);
+    return {
+      ...row,
+      pending: videos.get(row.id)?.pending ?? 0,
+      ready: videos.get(row.id)?.ready ?? 0,
+      published: stats?.published ?? 0,
+      measured: stats?.measured ?? 0,
+      views: stats?.views ?? 0,
+      clicks: stats?.clicks ?? 0,
+      orders: stats?.orders ?? 0,
+      revenue: stats?.revenue ?? 0,
+      lastPostedAt: stats?.lastPostedAt ?? null,
+      topHook: hooks?.get(row.id) ?? null,
+    };
+  });
+  return {
+    items,
+    summary: {
+      ready: [...videos.values()].reduce((sum, row) => sum + row.ready, 0),
+      published: [...posts.values()].reduce((sum, row) => sum + row.published, 0),
+    },
+  };
+}
+
+export async function editChannel(db: Db, workspaceId: string, id: string, input: UpdateChannelInput): Promise<ChannelView> {
+  const row = await updateChannel(db, workspaceId, id, input);
+  if (!row) throw notFound('Không tìm thấy kênh');
+  return toChannelView(row);
+}
+
+export async function copyChannel(db: Db, workspaceId: string, id: string): Promise<ChannelView> {
+  const row = await duplicateChannel(db, workspaceId, id);
+  if (!row) throw notFound('Không tìm thấy kênh');
+  return toChannelView(row);
+}
+
+export async function requireActiveChannel(db: Db, workspaceId: string, id?: string): Promise<void> {
+  if (!id) return;
+  const row = await findChannel(db, workspaceId, id);
+  if (!row) throw notFound('Không tìm thấy kênh');
+  if (row.archivedAt) throw conflict('Kênh đã lưu trữ');
 }
 
 export async function connectChannel(
@@ -102,12 +155,13 @@ export interface FacebookOAuthStartView {
 export function facebookOAuthStart(
   config: Pick<AppConfig, 'FB_APP_ID' | 'FB_APP_SECRET' | 'FB_OAUTH_REDIRECT' | 'FB_OAUTH_SCOPES' | 'FB_GRAPH_VERSION'>,
   session: { workspaceId: string; userId: string },
+  returnTo: FacebookOAuthReturnPath = '/publishing',
 ): FacebookOAuthStartView {
   if (!config.FB_APP_ID || !config.FB_APP_SECRET) {
     throw conflict('Chưa cấu hình Facebook App: thiếu FB_APP_ID / FB_APP_SECRET');
   }
   const state = signOAuthState(
-    { workspaceId: session.workspaceId, userId: session.userId, issuedAt: Date.now() },
+    { workspaceId: session.workspaceId, userId: session.userId, issuedAt: Date.now(), returnTo },
     config.FB_APP_SECRET,
   );
   const scopes = config.FB_OAUTH_SCOPES.split(',').map((scope) => scope.trim()).filter(Boolean);
@@ -126,9 +180,22 @@ export interface FacebookOAuthCallbackResult {
   pages: number;
 }
 
+function facebookReturnUrl(config: Pick<AppConfig, 'WEB_APP_URL'>, returnTo: FacebookOAuthReturnPath, query: Record<string, string>): string {
+  return `${config.WEB_APP_URL.replace(/\/+$/, '')}${returnTo}?${new URLSearchParams(query)}`;
+}
+
+export function facebookOAuthCancel(
+  config: Pick<AppConfig, 'FB_APP_SECRET' | 'WEB_APP_URL'>,
+  state: string,
+  reason: string,
+): string {
+  const signedState = config.FB_APP_SECRET ? verifyOAuthState(state, config.FB_APP_SECRET) : null;
+  return facebookReturnUrl(config, signedState?.returnTo ?? (signedState ? '/publishing' : '/channels'), { facebook: 'error', reason });
+}
+
 /**
  * Callback Facebook trả về: verify state → đổi code lấy user token → lấy Page + Page token
- * → lưu mỗi Page thành một kênh (mode oauth, credential mã hoá) → redirect về web.
+ * → lưu mỗi Page thành một kênh → chuyển về trang đã mở kết nối.
  */
 export async function facebookOAuthCallback(
   db: Db,
@@ -138,14 +205,14 @@ export async function facebookOAuthCallback(
   >,
   params: { code: string; state: string },
 ): Promise<FacebookOAuthCallbackResult> {
-  const base = config.WEB_APP_URL.replace(/\/+$/, '');
+  const state = config.FB_APP_SECRET ? verifyOAuthState(params.state, config.FB_APP_SECRET) : null;
+  const returnTo = state?.returnTo ?? (state ? '/publishing' : '/channels');
   const failed = (reason: string): FacebookOAuthCallbackResult => ({
-    redirectUrl: `${base}/publishing?facebook=error&reason=${encodeURIComponent(reason)}`,
+    redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'error', reason }),
     pages: 0,
   });
   if (!config.FB_APP_ID || !config.FB_APP_SECRET) return failed('chưa cấu hình Facebook App');
 
-  const state = verifyOAuthState(params.state, config.FB_APP_SECRET);
   if (!state) return failed('state không hợp lệ hoặc đã hết hạn, thử kết nối lại');
 
   const oauth = {
@@ -158,7 +225,7 @@ export async function facebookOAuthCallback(
     const token = await exchangeFacebookCode(oauth, params.code);
     const pages = await listFacebookPages(oauth, token.accessToken);
     if (pages.length === 0) {
-      return { redirectUrl: `${base}/publishing?facebook=no_pages`, pages: 0 };
+      return { redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'no_pages' }), pages: 0 };
     }
     const key = parseCredentialsKey(config.CREDENTIALS_KEY);
     for (const page of pages) {
@@ -172,7 +239,10 @@ export async function facebookOAuthCallback(
         credentials: key ? { ...encryptCredentials(credentials, key) } : credentials,
       });
     }
-    return { redirectUrl: `${base}/publishing?facebook=connected&pages=${pages.length}`, pages: pages.length };
+    return {
+      redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'connected', pages: String(pages.length) }),
+      pages: pages.length,
+    };
   } catch (err) {
     return failed(err instanceof Error ? err.message : 'không hoàn tất được OAuth Facebook');
   }
@@ -259,11 +329,9 @@ export async function addMetrics(db: Db, workspaceId: string, publicationId: str
 }
 
 /** Tổng hợp + bảng hiệu quả theo lần đo mới nhất của từng lần đăng. */
-export async function getMetrics(db: Db, workspaceId: string, limit: number): Promise<MetricsOverview> {
-  return {
-    summary: await metricsSummary(db, { workspaceId, limit }),
-    publications: await listPublicationMetrics(db, { workspaceId, limit }),
-  };
+export async function getMetrics(db: Db, workspaceId: string, limit: number, channelId?: string): Promise<MetricsOverview> {
+  const publications = await listPublicationMetrics(db, { workspaceId, limit, channelId });
+  return { summary: metricsSummary(publications), publications };
 }
 /** Video đã đăng trên Page Facebook của một kênh (OAuth) — dùng cho tab "Đã đăng". */
 export async function getFacebookPageVideos(
@@ -271,8 +339,7 @@ export async function getFacebookPageVideos(
   config: Pick<AppConfig, 'CREDENTIALS_KEY' | 'FB_GRAPH_VERSION'>,
   params: { workspaceId: string; channelId: string; limit: number },
 ) {
-  const channels = await listChannels(db, params.workspaceId);
-  const channel = channels.find((item) => item.id === params.channelId);
+  const channel = await findChannel(db, params.workspaceId, params.channelId);
   if (!channel) throw notFound('Không tìm thấy kênh');
   if (channel.platform !== 'facebook') throw badRequest('Chỉ kênh Facebook mới có danh sách video trên Page');
   if (channel.mode !== 'oauth') throw conflict('Kênh Facebook chưa kết nối OAuth nên không đọc được video trên Page');

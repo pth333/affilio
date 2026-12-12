@@ -76,6 +76,7 @@ import {
 } from '#src/repositories/video.repository.ts';
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
 import { mediaUrl, primaryImageUrlMap } from '#src/services/product-image.service.ts';
+import { requireActiveChannel } from '#src/services/publish.service.ts';
 import { badRequest, conflict, notFound, toPage, tooManyRequests, type Page } from '#src/shared.ts';
 
 /**
@@ -182,8 +183,8 @@ export interface ListVideosParams extends VideoListQuery {
 export type VideoListItemView = VideoListItem & { productImageUrl: string | null };
 
 export async function listVideoPage(db: Db, params: ListVideosParams): Promise<Page<VideoListItemView>> {
-  const { workspaceId, limit, cursor, status } = params;
-  const rows = await listVideos(db, { workspaceId, limit, cursor, status });
+  const { limit } = params;
+  const rows = await listVideos(db, params);
   const page = toPage(rows, limit);
   const imageUrls = await primaryImageUrlMap(
     db,
@@ -383,18 +384,21 @@ export interface CreateDraftVideoParams {
   workspaceId: string;
   userId: string;
   productId: string;
+  channelId?: string | undefined;
   /** Định dạng kịch bản; bỏ trống thì dùng template mặc định. */
   templateId?: string | undefined;
 }
 
 /** Tạo video mới cho sản phẩm rồi start workflow: AI viết kịch bản và dựng nháp luôn, không dừng chờ duyệt kịch bản. */
 export async function createDraftVideo(db: Db, temporal: TemporalClient, params: CreateDraftVideoParams): Promise<DraftCreated> {
+  await requireActiveChannel(db, params.workspaceId, params.channelId);
   const template = await resolveTemplate(db, params.workspaceId, params.templateId);
 
   const result = await requestDraft(db, temporal, {
     workspaceId: params.workspaceId,
     userId: params.userId,
     productId: params.productId,
+    channelId: params.channelId,
     ...(template ? { template } : {}),
   });
   if (!result.ok) throw notFound(result.message);

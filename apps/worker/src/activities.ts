@@ -20,6 +20,7 @@ import {
   callProvider,
   canFinalRender,
   checkHardRules,
+  channel,
   claimPublication,
   completePublication,
   createPublisher,
@@ -383,12 +384,13 @@ export function createActivities(deps: WorkerDeps) {
     template: { id: string; version: number } | undefined;
     content: TemplateContent;
     images: readonly string[];
+    series?: string | null;
   }): Promise<{ kind: 'deferred'; retryAt: string } | { kind: 'spec'; spec: VideoSpec }> {
     const ctx = Context.current();
     const { content } = input;
     const request = {
       system: buildDraftSystemPrompt(content),
-      prompt: buildDraftPrompt(input.product),
+      prompt: input.series ? `${buildDraftPrompt(input.product)}\nSeries của kênh: ${input.series}` : buildDraftPrompt(input.product),
       // Kịch bản 5 cảnh + phần suy luận của gpt-oss: 800 token là bị cắt giữa JSON.
       maxTokens: deps.config.LLM_SCRIPT_MAX_TOKENS,
     };
@@ -489,9 +491,10 @@ export function createActivities(deps: WorkerDeps) {
     async draftVideo({ workspaceId, videoId, versionId: confirmedVersionId }: VideoDraftInput): Promise<DraftResult> {
       const log = activityLog();
       const [row] = await db
-        .select({ video, product })
+        .select({ video, product, tone: channel.tone, series: channel.series })
         .from(video)
         .innerJoin(product, eq(product.id, video.productId))
+        .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, video.workspaceId)))
         .where(eq(video.id, videoId));
       if (!row) return { kind: 'skipped', reason: 'video không còn tồn tại' };
 
@@ -524,8 +527,9 @@ export function createActivities(deps: WorkerDeps) {
           videoId,
           product: row.product,
           template: row.video.templateId ? { id: row.video.templateId, version: row.video.templateVersion ?? 1 } : undefined,
-          content,
+          content: row.tone ? { ...content, tone: row.tone } : content,
           images,
+          series: row.series,
         });
         if (generated.kind === 'deferred') return generated;
         spec = generated.spec;
@@ -570,9 +574,10 @@ export function createActivities(deps: WorkerDeps) {
       const ctx = Context.current();
       const log = activityLog();
       const [row] = await db
-        .select({ video, product })
+        .select({ video, product, tone: channel.tone })
         .from(video)
         .innerJoin(product, eq(product.id, video.productId))
+        .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, video.workspaceId)))
         .where(eq(video.id, videoId));
       if (!row) return { kind: 'skipped', reason: 'video không còn tồn tại' };
 
@@ -606,7 +611,7 @@ export function createActivities(deps: WorkerDeps) {
         system: REVISE_SYSTEM_PROMPT,
         prompt: buildRevisePrompt({
           productName: row.product.name,
-          tone: content.tone,
+          tone: row.tone ?? content.tone,
           totalScenes: version.spec.scenes.length,
           sceneIndex: sceneIndex + 1,
           role: scene.role,

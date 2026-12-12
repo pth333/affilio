@@ -379,6 +379,7 @@ export interface CreateVideoFromScriptInput {
   userId: string | null;
   scriptId: string;
   versionId: string;
+  channelId?: string | undefined;
 }
 
 /**
@@ -408,6 +409,7 @@ export async function createVideoFromScript(
         id: videoId,
         workspaceId: input.workspaceId,
         productId: s.productId,
+        channelId: input.channelId ?? null,
         status: 'auto_check',
         createdBy: input.userId,
         templateId: s.templateId,

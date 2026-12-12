@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { ScriptListItemView } from '~/api/script';
-import { CHANNELS } from '~/data/mock';
-import type { Channel } from '~/types';
+import { PLATFORM_LABEL } from '~/types';
 
-const props = defineProps<{ open: boolean }>();
+const props = defineProps<{ open: boolean; preset: { channelId?: string; productId?: string } }>();
 const emit = defineEmits<{ close: []; created: [count: number, showVideos?: boolean] }>();
 
 type Tab = 'existing' | 'ai';
@@ -11,9 +10,13 @@ type Tab = 'existing' | 'ai';
 /** Giới hạn số video tạo một lần để không dồn quá nhiều workflow cùng lúc. */
 const MAX_SCRIPTS = 20;
 
-const channels = CHANNELS.filter((channel) => channel.status === 'active');
-const channelOptions = channels.map((channel) => ({ value: channel.id, label: `${channel.name} · ${channel.handle}` }));
-const channelId = ref(channels[0]?.id ?? '');
+const { activeChannels, status: channelStatus, refresh: refreshChannels } = useChannels();
+const filterChannel = useChannelFilter();
+const channelOptions = computed(() => [
+  { value: '', label: 'Không gán kênh' },
+  ...activeChannels.value.map((channel) => ({ value: channel.id, label: channel.name, description: PLATFORM_LABEL[channel.platform] })),
+]);
+const channelId = ref('');
 const tab = ref<Tab>('existing');
 const scripts = ref<ScriptListItemView[]>([]);
 const loadingScripts = ref(false);
@@ -24,7 +27,8 @@ const submitting = ref(false);
 const aiBusy = ref(false);
 
 const busy = computed(() => submitting.value || aiBusy.value);
-const selectedChannel = computed<Channel | null>(() => channels.find((channel) => channel.id === channelId.value) ?? null);
+const selectedChannel = computed(() => activeChannels.value.find((channel) => channel.id === channelId.value));
+const channelUnavailable = computed(() => Boolean(channelId.value && !selectedChannel.value));
 const reachedLimit = computed(() => selectedIds.value.length >= MAX_SCRIPTS);
 const scriptGroups = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -63,7 +67,9 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    tab.value = 'existing';
+    tab.value = props.preset.productId ? 'ai' : 'existing';
+    const currentFilter = activeChannels.value.find((channel) => channel.id === filterChannel.value);
+    channelId.value = props.preset.channelId ?? currentFilter?.id ?? '';
     keyword.value = '';
     selectedIds.value = [];
     expandedProductId.value = null;
@@ -74,14 +80,14 @@ watch(
 
 async function submit(): Promise<void> {
   const chosen = scripts.value.filter((item) => selectedIds.value.includes(item.id));
-  if (chosen.length === 0 || submitting.value) return;
+  if (chosen.length === 0 || submitting.value || channelUnavailable.value) return;
   submitting.value = true;
   try {
     // Tự báo lỗi gộp (silent) thay vì để interceptor bắn từng toast một.
     const results = await Promise.allSettled(
       chosen.map((item) => {
         if (!item.currentVersionId) return Promise.reject(new Error('Kịch bản chưa có phiên bản'));
-        return scriptApi.createVideo(item.id, { versionId: item.currentVersionId }, { silent: true });
+        return scriptApi.createVideo(item.id, { versionId: item.currentVersionId, channelId: selectedChannel.value?.id }, { silent: true });
       }),
     );
     const failures = results.flatMap((result, index) => {
@@ -141,12 +147,14 @@ function handleAiSubmitted(count: number): void {
         </div>
         <p v-if="selectedChannel" class="form-hint flex flex-wrap items-center gap-x-2 gap-y-1">
           <AppIcon name="layers" :size="14" class="text-primary" />
-          <span>{{ selectedChannel.series }}</span>
-          <span class="text-line">•</span>
-          <span>{{ formatCompact(selectedChannel.followers) }} người theo dõi</span>
-          <span class="text-line">•</span>
-          <span>{{ selectedChannel.tag }}</span>
+          <span>{{ [selectedChannel.account, selectedChannel.category, selectedChannel.series, selectedChannel.tone].filter(Boolean).join(' · ') || PLATFORM_LABEL[selectedChannel.platform] }}</span>
+          <span v-if="selectedChannel.followers !== null">· {{ formatNumber(selectedChannel.followers) }} người theo dõi</span>
         </p>
+        <p v-else-if="channelStatus === 'error'" class="form-hint" role="alert">
+          Không tải được danh sách kênh. <button type="button" class="text-primary underline" @click="refreshChannels()">Thử lại</button>
+        </p>
+        <p v-else-if="channelStatus !== 'success'" class="form-hint" role="status">Đang tải kênh…</p>
+        <p v-else-if="channelUnavailable" class="form-hint">Kênh đã chọn không còn hoạt động. Hãy chọn kênh khác.</p>
       </section>
 
       <div class="flex gap-1 rounded-xl bg-hover p-1" role="tablist">
@@ -273,7 +281,7 @@ function handleAiSubmitted(count: number): void {
           </p>
           <div class="flex gap-2">
             <button type="button" class="btn" :disabled="submitting" @click="emit('close')">Huỷ</button>
-            <button type="button" class="btn btn-primary" :disabled="submitting || selectedIds.length === 0" @click="submit">
+            <button type="button" class="btn btn-primary" :disabled="submitting || selectedIds.length === 0 || channelUnavailable" @click="submit">
               <AppIcon
                 :name="submitting ? 'rotate-ccw' : 'film'"
                 :size="16"
@@ -286,7 +294,8 @@ function handleAiSubmitted(count: number): void {
       </section>
 
       <!-- AI viết kịch bản mới -->
-      <AiScriptForm v-else v-model:busy="aiBusy" for-video @cancel="emit('close')" @submitted="handleAiSubmitted" />
+      <AiScriptForm v-else-if="open" v-model:busy="aiBusy" for-video :channel-id="selectedChannel?.id" :product-id="preset.productId"
+        :submit-disabled="channelUnavailable" @cancel="emit('close')" @submitted="handleAiSubmitted" />
     </div>
   </AppModal>
 </template>

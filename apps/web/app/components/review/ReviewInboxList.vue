@@ -133,6 +133,7 @@ async function askApproveSelected(): Promise<void> {
             />
             <span class="min-w-0 flex-1">
               <span class="block truncate font-medium">{{ video.productName }}</span>
+              <span v-if="video.channelName" class="block truncate text-[0.78rem] text-muted">{{ video.channelName }}</span>
               <span class="block truncate text-[0.82rem] text-muted">{{ formatDateTime(video.updatedAt) }}</span>
             </span>
           </button>
@@ -163,6 +164,7 @@ async function askApproveSelected(): Promise<void> {
             />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
+                <span v-if="video.channelName" class="block truncate text-[0.78rem] text-muted">{{ video.channelName }}</span>
                 <span class="block truncate text-[0.8rem] text-primary-strong">Đang render bản cuối…</span>
               </span>
             </button>
@@ -210,6 +212,7 @@ async function askApproveSelected(): Promise<void> {
             />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
+                <span v-if="video.channelName" class="block truncate text-[0.78rem] text-muted">{{ video.channelName }}</span>
                 <span class="block truncate text-[0.8rem] text-bad">
                   {{ videoErrorMessage(video.failedReason) }}
                 </span>
@@ -252,6 +255,7 @@ async function askApproveSelected(): Promise<void> {
             />
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{{ video.productName }}</span>
+                <span v-if="video.channelName" class="block truncate text-[0.78rem] text-muted">{{ video.channelName }}</span>
                 <span class="mt-1 flex flex-wrap items-center gap-1.5">
                   <StatusBadge :status="video.status" />
                   <span class="text-[0.78rem] text-muted">{{ formatDateTime(video.updatedAt) }}</span>

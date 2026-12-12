@@ -137,6 +137,7 @@ export const videoController = {
       userId: session.userId,
       productId: body.productId,
       templateId: body.templateId,
+      channelId: body.channelId,
     });
     req.log.info({ videoId: created.video.id, workflowId: created.workflowId }, 'đã start workflow cho video');
     return reply.status(202).send(created);

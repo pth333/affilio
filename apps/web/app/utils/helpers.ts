@@ -1,7 +1,7 @@
 // Các hàm dùng lại nhiều nơi — gom vào một file (quy ước repo). Nuxt tự import, không cần `import`.
 import axios from 'axios';
 import { VIDEO_STATUSES } from '~/types';
-import type { Channel, LibraryProduct, ProductSuggestion, Scene, SceneTiming, ScriptListItem, ScriptTemplate, SuggestionReason, VideoStatus } from '~/types';
+import type { ChannelProfile, LibraryProduct, ProductSuggestion, Scene, SceneTiming, ScriptListItem, ScriptTemplate, SuggestionReason, VideoStatus } from '~/types';
 
 const LOCALE = 'vi-VN';
 
@@ -93,10 +93,12 @@ export function parseMaxPrice(text: string): number | null {
  * Chấm điểm sản phẩm theo định hướng kênh: cùng ngành hàng (bắt buộc), giá nằm trong mức của series, đã có clip.
  * Trả về danh sách giảm dần theo điểm; sản phẩm khác ngành bị loại.
  */
-export function suggestProductsForChannel(channel: Channel, products: readonly LibraryProduct[]): ProductSuggestion[] {
-  const maxPrice = parseMaxPrice(channel.series);
+export function suggestProductsForChannel(channel: ChannelProfile, products: readonly LibraryProduct[]): ProductSuggestion[] {
+  if (!channel.category) return [];
+  const category = channel.category.toLocaleLowerCase('vi');
+  const maxPrice = parseMaxPrice(channel.series ?? '');
   return products
-    .filter((product) => product.category.toLowerCase() === channel.tag.toLowerCase())
+    .filter((product) => product.category.toLocaleLowerCase('vi') === category)
     .map((product) => {
       let score = 60;
       const reasons: SuggestionReason[] = [{ label: 'Đúng ngành hàng', matched: true }];

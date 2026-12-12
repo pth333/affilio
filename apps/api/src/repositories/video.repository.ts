@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, newId, product, review, reviewNote, video, videoCheck, videoVersion } from '@affilio/core';
+import { and, channel, desc, eq, lt, newId, product, review, reviewNote, video, videoCheck, videoVersion } from '@affilio/core';
 import type { Executor, VideoStatus, VideoSpec } from '@affilio/core';
 import type { Product } from '#src/repositories/product.repository.ts';
 
@@ -18,6 +18,8 @@ export interface VideoListItem {
   status: VideoStatus;
   productId: string;
   productName: string;
+  channelId: string | null;
+  channelName: string | null;
   currentVersionId: string | null;
   approvedVersionId: string | null;
   failedReason: string | null;
@@ -32,6 +34,7 @@ export interface VideoListItem {
 
 export interface ListVideosInput {
   workspaceId: string;
+  channelId?: string | undefined;
   status?: VideoStatus | undefined;
   limit: number;
   /** Id của dòng cuối trang trước. */
@@ -41,7 +44,7 @@ export interface ListVideosInput {
 /** Lấy `limit + 1` dòng để tầng service biết còn trang sau. */
 export async function listVideos(
   db: Executor,
-  { workspaceId, status, limit, cursor }: ListVideosInput,
+  { workspaceId, channelId, status, limit, cursor }: ListVideosInput,
 ): Promise<VideoListItem[]> {
   return db
     .select({
@@ -49,6 +52,8 @@ export async function listVideos(
       status: video.status,
       productId: video.productId,
       productName: product.name,
+      channelId: video.channelId,
+      channelName: channel.name,
       currentVersionId: video.currentVersionId,
       approvedVersionId: video.approvedVersionId,
       failedReason: video.failedReason,
@@ -60,8 +65,10 @@ export async function listVideos(
     })
     .from(video)
     .innerJoin(product, eq(product.id, video.productId))
+    .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, workspaceId)))
     .where(
-      and(eq(video.workspaceId, workspaceId), status ? eq(video.status, status) : undefined, cursor ? lt(video.id, cursor) : undefined),
+      and(eq(video.workspaceId, workspaceId), channelId ? eq(video.channelId, channelId) : undefined,
+        status ? eq(video.status, status) : undefined, cursor ? lt(video.id, cursor) : undefined),
     )
     .orderBy(desc(video.id))
     .limit(limit + 1);

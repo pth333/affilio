@@ -50,6 +50,13 @@
       "when": 1796445890745,
       "tag": "0006_cheerful_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797073994329,
+      "tag": "0007_nebulous_susan_delgado",
+      "breakpoints": true
     }
   ]
 }

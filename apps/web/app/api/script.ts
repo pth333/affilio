@@ -49,6 +49,6 @@ export const scriptApi = {
     http.post<{ script: ScriptRecord; workflowId: string }>(`${buildScriptPath(id)}/regenerate`, {}, config),
   archive: (id: string, config?: AxiosRequestConfig) => http.post<ScriptRecord>(`${buildScriptPath(id)}/archive`, {}, config),
   /** Tạo video từ đúng phiên bản đang xem → worker dựng preview (không gọi AI viết kịch bản). */
-  createVideo: (id: string, body: { versionId: string }, config?: AxiosRequestConfig) =>
+  createVideo: (id: string, body: { versionId: string; channelId?: string }, config?: AxiosRequestConfig) =>
     http.post<{ video: { id: string }; workflowId: string }>(`${buildScriptPath(id)}/videos`, body, config),
 };

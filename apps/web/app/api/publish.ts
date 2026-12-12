@@ -1,7 +1,7 @@
 // Endpoint đăng tải — kênh đã nối + hàng đợi video đã render xong + bản ghi đăng.
 // Nuxt tự import `channelApi` / `publicationApi`.
 import type { AxiosRequestConfig } from 'axios';
-import type { FacebookPageVideo, MetricsOverview, MetricSnapshot, Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
+import type { ChannelOverview, ChannelProfile, FacebookPageVideo, MetricsOverview, MetricSnapshot, Platform, PublicationItem, PublishChannel, PublishQueueItem } from '~/types';
 import { http } from '~/utils/http';
 
 const CHANNELS = '/channels';
@@ -9,8 +9,15 @@ const PUBLICATIONS = '/publications';
 
 export const channelApi = {
   list: (config?: AxiosRequestConfig) => http.get<{ items: PublishChannel[] }>(CHANNELS, config),
+  overview: (days?: number, config?: AxiosRequestConfig) =>
+    http.get<{ items: ChannelOverview[]; summary: { ready: number; published: number } }>(`${CHANNELS}/overview`, { ...config, params: { days } }),
+  update: (id: string, body: Partial<ChannelProfile> & { archived?: boolean }, config?: AxiosRequestConfig) =>
+    http.patch<PublishChannel>(`${CHANNELS}/${encodeURIComponent(id)}`, body, config),
+  duplicate: (id: string, config?: AxiosRequestConfig) =>
+    http.post<PublishChannel>(`${CHANNELS}/${encodeURIComponent(id)}/duplicate`, undefined, config),
   /** URL đăng nhập Facebook (OAuth) — user không phải dán token tay. */
-  facebookStart: (config?: AxiosRequestConfig) => http.get<{ url: string }>(`${CHANNELS}/facebook/oauth/start`, config),
+  facebookStart: (returnTo: '/channels' | '/publishing', config?: AxiosRequestConfig) =>
+    http.get<{ url: string }>(`${CHANNELS}/facebook/oauth/start`, { ...config, params: { returnTo } }),
   /** Video đã đăng trên Page Facebook (đọc bằng Graph API + Page token của kênh). */
   facebookVideos: (channelId: string, params: { limit?: number } = {}, config?: AxiosRequestConfig) =>
     http.get<{ items: FacebookPageVideo[] }>(`${CHANNELS}/${encodeURIComponent(channelId)}/facebook-videos`, { ...config, params }),
@@ -60,6 +67,6 @@ export const metricsApi = {
   add: (publicationId: string, body: AddMetricsBody, config?: AxiosRequestConfig) =>
     http.post<MetricSnapshot>(`${PUBLICATIONS}/${encodeURIComponent(publicationId)}/metrics`, body, config),
   /** Tổng hợp + bảng hiệu quả (lần đo mới nhất của mỗi lần đăng). */
-  overview: (params: { limit?: number } = {}, config?: AxiosRequestConfig) =>
+  overview: (params: { limit?: number; channelId?: string } = {}, config?: AxiosRequestConfig) =>
     http.get<MetricsOverview>(`${PUBLICATIONS}/metrics/overview`, { ...config, params }),
 };

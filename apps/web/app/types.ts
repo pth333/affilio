@@ -18,6 +18,8 @@ export interface VideoListItem {
   status: VideoStatus;
   productId: string;
   productName: string;
+  channelId: string | null;
+  channelName: string | null;
   currentVersionId: string | null;
   failedReason: string | null;
   /** Bước bị lỗi (vd. `scripting` = AI viết kịch bản lỗi) để chọn nút xử lý phù hợp. */
@@ -246,24 +248,6 @@ export interface NavItem {
   count?: number;
 }
 
-export interface Channel {
-  id: string;
-  name: string;
-  handle: string;
-  tag: string;
-  color: string;
-  status: 'active' | 'archived';
-  followers: number;
-  growth: number;
-  views: number;
-  videos: number;
-  series: string;
-  pending: number;
-  published: number;
-  /** Lượt xem theo ngày, dùng vẽ biểu đồ đường. */
-  trend: number[];
-}
-
 /** Clip người dùng kéo thả vào thư viện (URL tạm, chỉ sống trong phiên hiện tại). */
 export interface ProductClip {
   id: string;
@@ -432,15 +416,36 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
 };
 
 /** Kênh đã nối để đăng video: `stub` = chưa có API thật (chạy thử), `oauth` = đã có token nền tảng. */
-export interface PublishChannel {
+export interface ChannelProfile {
+  category: string | null;
+  series: string | null;
+  tone: string | null;
+  followers: number | null;
+}
+
+export interface PublishChannel extends ChannelProfile {
   id: string;
   platform: Platform;
   name: string;
   account: string | null;
   mode: 'stub' | 'oauth';
-  status: string;
+  status: 'connected' | 'expired' | 'disabled';
+  archivedAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
+}
+
+export interface ChannelOverview extends PublishChannel {
+  pending: number;
+  ready: number;
+  published: number;
+  measured: number;
+  views: number;
+  clicks: number;
+  orders: number;
+  revenue: number;
+  lastPostedAt: string | null;
+  topHook: { publicationId: string; text: string; views: number; clicks: number; completionRate: number | null } | null;
 }
 
 export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
@@ -456,6 +461,8 @@ export const PUBLISH_STATUS_LABEL: Record<PublishStatus, string> = {
 /** Một video đã render xong (status ready) trong hàng đợi đăng. */
 export interface PublishQueueItem {
   videoId: string;
+  channelId: string | null;
+  channelName: string | null;
   versionId: string;
   productId: string;
   productName: string;
@@ -473,6 +480,7 @@ export interface PublicationItem {
   id: string;
   videoId: string;
   platform: Platform;
+  channelId: string | null;
   channelName: string | null;
   account: string | null;
   status: PublishStatus;
@@ -512,6 +520,8 @@ export interface PublicationMetricItem {
   publicationId: string;
   videoId: string;
   platform: Platform;
+  channelId: string | null;
+  channelName: string | null;
   caption: string | null;
   url: string | null;
   postedAt: string | null;

@@ -1,5 +1,5 @@
 // Dữ liệu mẫu cho các màn hình chưa có API. Khi API sẵn sàng, thêm file vào api/ (mỗi tài nguyên một file) rồi gọi ở từng trang.
-import type { Channel, ContentTemplate, Draft, NavItem, PublishItem, VideoFormat } from '~/types';
+import type { ContentTemplate, Draft, NavItem, PublishItem, VideoFormat } from '~/types';
 
 export const MAIN_NAV: NavItem[] = [
   { to: '/', label: 'Tổng quan', icon: 'layout-grid' },
@@ -16,81 +16,6 @@ export const MAIN_NAV: NavItem[] = [
 export const CURRENT_USER = { name: 'Phan Hiếu', role: 'Chủ sở hữu', workspace: 'Phan Hiếu Studio' };
 
 export const AI_QUOTA = { used: 32, limit: 100 };
-
-export const DASHBOARD_STATS = {
-  pending: 12,
-  ready: 8,
-  publishedThisWeek: 24,
-  weeklyGrowth: 20,
-  weeklyBars: [8, 12, 9, 15, 11, 18, 24],
-};
-
-export const CHANNELS: Channel[] = [
-  {
-    id: 'ch1',
-    name: 'Góc Công Nghệ',
-    handle: '@goccongnghe.daily',
-    tag: 'Công nghệ',
-    color: '#c9382a',
-    status: 'active',
-    followers: 128_500,
-    growth: 24.6,
-    views: 3842,
-    videos: 86,
-    series: 'Đồ công nghệ dưới 300K',
-    pending: 6,
-    published: 86,
-    trend: [12, 18, 15, 24, 22, 31, 38],
-  },
-  {
-    id: 'ch2',
-    name: 'Nhà Xinh Mỗi Ngày',
-    handle: '@nhaxinhmoingay',
-    tag: 'Nhà cửa',
-    color: '#4f8a58',
-    status: 'active',
-    followers: 86_200,
-    growth: 18.2,
-    views: 2156,
-    videos: 54,
-    series: 'Góc phòng ngủ chill',
-    pending: 4,
-    published: 54,
-    trend: [10, 14, 12, 16, 19, 18, 24],
-  },
-  {
-    id: 'ch3',
-    name: 'Đẹp Có Gu',
-    handle: '@depcogu',
-    tag: 'Làm đẹp',
-    color: '#cf7c2e',
-    status: 'active',
-    followers: 64_800,
-    growth: 32.1,
-    views: 1924,
-    videos: 42,
-    series: 'Skincare tối giản',
-    pending: 2,
-    published: 42,
-    trend: [6, 9, 8, 13, 15, 20, 26],
-  },
-  {
-    id: 'ch4',
-    name: 'Bếp Nhà Lười',
-    handle: '@bepnhaluoi',
-    tag: 'Gia dụng',
-    color: '#3f6f9e',
-    status: 'archived',
-    followers: 12_400,
-    growth: -3.2,
-    views: 412,
-    videos: 18,
-    series: 'Đồ bếp tiện lợi',
-    pending: 0,
-    published: 18,
-    trend: [8, 7, 7, 6, 6, 5, 5],
-  },
-];
 
 const DEFAULT_CHECKS = [
   { label: 'Không cam kết sai sự thật', passed: true },
@@ -176,14 +101,6 @@ export const DRAFTS: Draft[] = [
     ],
   },
 ];
-
-export const BEST_HOOK = {
-  text: 'Đừng mua tai nghe mới nếu bạn chưa biết 3 điều này.',
-  channel: 'Góc Công Nghệ',
-  views: 82_400,
-  completion: 76.8,
-  multiplier: 2.4,
-};
 
 export const TEMPLATES: ContentTemplate[] = [
   { id: 't1', name: 'Cảnh báo trước khi mua', description: 'Mở bằng một lời cảnh báo để giữ chân người xem.', glyph: '!', cover: '#f9e4dd', structure: ['Cảnh báo', 'Lý do', 'Giải pháp', 'Kêu gọi'], completionRate: 74, clickRate: 18, system: true },

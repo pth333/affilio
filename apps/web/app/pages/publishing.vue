@@ -10,7 +10,9 @@ const tab = ref<'ready' | 'history'>('ready');
 const queue = ref<PublishQueueItem[]>([]);
 const history = ref<PublicationItem[]>([]);
 const channels = ref<PublishChannel[]>([]);
+const publishableChannels = computed(() => channels.value.filter((channel) => !channel.archivedAt && channel.status === 'connected'));
 const loading = ref(true);
+const loadFailed = ref(false);
 const busy = ref(false);
 
 const selectedId = ref('');
@@ -29,7 +31,8 @@ watch(
   () => {
     captionDraft.value = current.value?.caption ?? '';
     hashtagDraft.value = (current.value?.hashtags ?? []).join(' ');
-    selectedChannelIds.value = [];
+    const preferred = publishableChannels.value.find((channel) => channel.id === current.value?.channelId);
+    selectedChannelIds.value = preferred ? [preferred.id] : [];
   },
   { immediate: true },
 );
@@ -50,17 +53,21 @@ useRealtimeEvents((event) => {
 });
 
 async function loadAll(): Promise<void> {
-  const [channelResult, queueResult, historyResult] = await Promise.all([
-    channelApi.list({ silent: true }),
-    publicationApi.queue({ silent: true }),
-    publicationApi.list({ silent: true }),
-  ]);
-  channels.value = channelResult.items;
-  queue.value = queueResult.items;
-  history.value = historyResult.items;
-  // Bỏ lựa chọn trỏ tới kênh vừa bị xoá.
-  const available = new Set(channels.value.map((channel) => channel.id));
-  selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
+  try {
+    const [channelResult, queueResult, historyResult] = await Promise.all([
+      channelApi.list({ silent: true }),
+      publicationApi.queue({ silent: true }),
+      publicationApi.list({ silent: true }),
+    ]);
+    channels.value = channelResult.items;
+    queue.value = queueResult.items;
+    history.value = historyResult.items;
+    const available = new Set(publishableChannels.value.map((channel) => channel.id));
+    selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
+    loadFailed.value = false;
+  } catch {
+    loadFailed.value = true;
+  }
 }
 
 onMounted(async () => {
@@ -131,52 +138,13 @@ async function recordManual(): Promise<void> {
   }
 }
 
-// ── Kết nối Facebook (OAuth) ──
 const route = useRoute();
 const router = useRouter();
-const facebookBusy = ref(false);
-
-/** Chuyển hẳn sang trang đăng nhập Facebook; callback sẽ redirect về /publishing?facebook=… */
-async function connectFacebook(): Promise<void> {
-  if (facebookBusy.value) return;
-  facebookBusy.value = true;
-  try {
-    const { url } = await channelApi.facebookStart();
-    window.location.href = url;
-  } catch {
-    // interceptor đã hiện lỗi (vd. chưa cấu hình FB_APP_ID)
-  } finally {
-    facebookBusy.value = false;
-  }
-}
-
-/** Facebook redirect về kèm ?facebook=connected|no_pages|error — báo 1 lần rồi xoá query. */
-function handleFacebookReturn(): void {
-  const flag = typeof route.query.facebook === 'string' ? route.query.facebook : '';
-  if (!flag) return;
-  if (flag === 'connected') {
-    const pages = typeof route.query.pages === 'string' ? route.query.pages : '';
-    message.success(`Đã kết nối Facebook${pages ? ` (${pages} Page)` : ''} — chọn kênh để đăng ngay.`);
-  } else if (flag === 'no_pages') {
-    message.error('Tài khoản Facebook chưa có Page nào để đăng video.');
-  } else {
-    const reason = typeof route.query.reason === 'string' ? route.query.reason : 'không rõ lý do';
-    message.error(`Kết nối Facebook lỗi: ${reason}`);
-  }
-  const query = { ...route.query };
-  delete query.facebook;
-  delete query.pages;
-  delete query.reason;
-  void router.replace({ query });
-}
-
-onMounted(() => {
-  handleFacebookReturn();
-});
+useFacebookConnectionResult();
 
 // ── Video trên Page Facebook (tab Đã đăng)
-const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth'));
-const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name })));
+const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth' && c.status === 'connected'));
+const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name, description: c.archivedAt ? 'Đã lưu trữ' : undefined })));
 const pageChannelId = ref<string>(typeof route.query.page === 'string' ? route.query.page : '');
 const pageVideos = ref<FacebookPageVideo[]>([]);
 const pageVideosLoading = ref(false);
@@ -185,6 +153,7 @@ const pageVideosLoading = ref(false);
 watch(
   facebookChannels,
   (list) => {
+    if (loading.value && list.length === 0) return;
     if (!list.some((channel) => channel.id === pageChannelId.value)) pageChannelId.value = list[0]?.id ?? '';
   },
   { immediate: true },
@@ -199,9 +168,11 @@ watch(pageChannelId, (id) => {
 
 async function loadPageVideos(): Promise<void> {
   if (!pageChannelId.value || pageVideosLoading.value) return;
+  const channelId = pageChannelId.value;
   pageVideosLoading.value = true;
   try {
-    pageVideos.value = (await channelApi.facebookVideos(pageChannelId.value, { limit: 25 })).items;
+    const { items } = await channelApi.facebookVideos(channelId, { limit: 25 });
+    if (channelId === pageChannelId.value) pageVideos.value = items;
   } catch {
     // interceptor đã hiện lỗi (thiếu quyền/chưa kết nối OAuth…)
   } finally {
@@ -214,34 +185,8 @@ watch(pageChannelId, () => {
   pageVideos.value = [];
 });
 
-// ── Kênh
-const connecting = ref(false);
-const newChannel = ref<{ platform: Platform; name: string; account: string; accessToken: string }>({
-  platform: 'tiktok',
-  name: '',
-  account: '',
-  accessToken: '',
-});
-
-async function connectChannel(): Promise<void> {
-  const name = newChannel.value.name.trim();
-  if (!name || connecting.value) return;
-  connecting.value = true;
-  try {
-    await channelApi.connect({
-      platform: newChannel.value.platform,
-      name,
-      ...(newChannel.value.account.trim() ? { account: newChannel.value.account.trim() } : {}),
-      ...(newChannel.value.accessToken.trim() ? { accessToken: newChannel.value.accessToken.trim() } : {}),
-    });
-    message.success(`Đã nối kênh ${name}.`);
-    newChannel.value = { platform: newChannel.value.platform, name: '', account: '', accessToken: '' };
-    await loadAll();
-  } catch {
-    // interceptor đã hiện lỗi
-  } finally {
-    connecting.value = false;
-  }
+async function onChannelConnected(): Promise<void> {
+  await Promise.all([loadAll(), refreshNuxtData('publish-channels')]);
 }
 
 async function removeChannel(channel: PublishChannel): Promise<void> {
@@ -256,6 +201,7 @@ async function removeChannel(channel: PublishChannel): Promise<void> {
     await channelApi.remove(channel.id);
     message.success('Đã bỏ kết nối kênh.');
     await loadAll();
+    void refreshNuxtData('publish-channels');
   } catch {
     // interceptor đã hiện lỗi
   }
@@ -290,6 +236,8 @@ function statusClass(status: PublishStatus): string {
     </template>
   </PageHeader>
 
+  <p v-if="loadFailed" class="card mb-5 p-4" role="alert">Không tải được dữ liệu đăng tải. <button type="button" class="text-primary underline" @click="loadAll">Thử lại</button></p>
+
   <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
     <div class="tabs w-full sm:w-auto" role="tablist">
       <button
@@ -320,7 +268,7 @@ function statusClass(status: PublishStatus): string {
     </label>
   </div>
 
-  <template v-if="tab === 'ready'">
+  <div v-if="tab === 'ready'" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
     <p v-if="loading" class="text-muted">Đang tải…</p>
 
     <div v-else-if="!current" class="card grid place-items-center gap-2 p-14 text-center">
@@ -337,8 +285,7 @@ function statusClass(status: PublishStatus): string {
       <button v-else class="btn mt-2" @click="onlyUnposted = false">Xem tất cả video</button>
     </div>
 
-    <div v-else class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
-      <section class="card min-w-0 p-4 sm:p-5">
+      <section v-else class="card min-w-0 p-4 sm:p-5">
         <div class="mb-4 flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
           <button
             v-for="item in visibleQueue"
@@ -386,9 +333,10 @@ function statusClass(status: PublishStatus): string {
 
         <div class="mb-4">
           <p class="eyebrow mb-1.5">Đăng lên kênh</p>
-          <div v-if="channels.length > 0" class="flex flex-wrap gap-2">
+          <p v-if="current.channelName" class="mb-2 text-[0.85rem] text-muted">Kênh sáng tạo · {{ current.channelName }}</p>
+          <div v-if="publishableChannels.length > 0" class="flex flex-wrap gap-2">
             <label
-              v-for="channel in channels"
+              v-for="channel in publishableChannels"
               :key="channel.id"
               class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[0.85rem]"
               :class="selectedChannelIds.includes(channel.id) ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
@@ -398,7 +346,7 @@ function statusClass(status: PublishStatus): string {
               <span v-if="channel.mode === 'stub'" class="badge bg-hover text-muted">stub</span>
             </label>
           </div>
-          <p v-else class="text-[0.85rem] text-muted">Chưa nối kênh nào — nối ở cột bên phải để đăng trực tiếp.</p>
+          <p v-else class="text-[0.85rem] text-muted">Chưa có kênh hoạt động để đăng trực tiếp.</p>
         </div>
 
         <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -424,53 +372,31 @@ function statusClass(status: PublishStatus): string {
         </div>
       </section>
 
-      <aside class="flex min-w-0 flex-col gap-5">
+      <aside id="connect-channels" class="flex min-w-0 scroll-mt-24 flex-col gap-5">
         <div class="card p-4 sm:p-5">
           <p class="mb-1 font-semibold">Kênh đăng bài</p>
-          <p class="mb-3 text-[0.82rem] text-muted">Kết nối Facebook bằng OAuth — không cần dán token tay.</p>
-          <button class="btn btn-primary w-full" :disabled="facebookBusy" @click="connectFacebook">
-            <AppIcon :name="facebookBusy ? 'rotate-ccw' : 'link'" :size="16" :class="facebookBusy ? 'animate-spin' : ''" />
-            Kết nối Facebook
-          </button>
-          <p v-if="channels.length === 0" class="mt-3 text-[0.85rem] text-muted">
+          <ChannelConnectForm class="mt-3" return-to="/publishing" @connected="onChannelConnected" />
+          <p v-if="loading" class="mt-3 text-[0.85rem] text-muted" role="status">Đang tải kênh…</p>
+          <p v-else-if="!loadFailed && channels.length === 0" class="mt-3 text-[0.85rem] text-muted">
             Chưa có kênh nào. Bấm “Kết nối Facebook” để thêm Page của bạn.
           </p>
           <ul v-else class="mt-3 space-y-2">
             <li v-for="channel in channels" :key="channel.id" class="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
               <span class="flex-1 truncate text-[0.9rem]">
-                <span class="font-medium">{{ channel.name }}</span>
+                <NuxtLink :to="{ path: '/channels', query: { channel: channel.id, tab: channel.archivedAt ? 'archived' : undefined } }" class="font-medium hover:underline">{{ channel.name }}</NuxtLink>
                 <span class="text-muted"> · {{ PLATFORM_LABEL[channel.platform] }}</span>
                 <span v-if="channel.account" class="text-muted"> · {{ channel.account }}</span>
               </span>
               <span class="badge" :class="channel.mode === 'stub' ? 'bg-hover text-muted' : 'bg-ok/12 text-ok'">
-                {{ channel.mode === 'stub' ? 'stub' : 'OAuth' }}
+                {{ channel.archivedAt ? 'Đã lưu trữ' : channel.status === 'expired' ? 'Hết hạn' : channel.status === 'disabled' ? 'Đã tắt' : channel.mode === 'stub' ? 'Chạy thử' : 'OAuth' }}
               </span>
               <button class="icon-btn size-7" aria-label="Bỏ kết nối" @click="removeChannel(channel)"><AppIcon name="x" :size="14" /></button>
             </li>
           </ul>
 
-          <details class="mt-4">
-            <summary class="cursor-pointer text-[0.85rem] font-semibold">Nối kênh thủ công (stub / nền tảng khác)</summary>
-            <div class="mt-2 grid gap-2">
-              <div class="grid gap-2 sm:flex">
-                <AppSelect v-model="newChannel.platform" :options="platformOptions" class="w-full sm:w-36" aria-label="Nền tảng kênh mới" />
-                <input v-model="newChannel.name" class="field w-full sm:min-w-0 sm:flex-1" placeholder="Tên kênh (vd. TikTok chính)" maxlength="80" />
-              </div>
-              <input v-model="newChannel.account" class="field w-full" placeholder="@handle (tuỳ chọn)" maxlength="80" />
-              <input v-model="newChannel.accessToken" class="field w-full" placeholder="Access token (bỏ trống = kênh stub để chạy thử)" />
-              <button class="btn" :disabled="connecting || !newChannel.name.trim()" @click="connectChannel">
-                <AppIcon name="plus" :size="16" /> Nối kênh
-              </button>
-              <p class="text-[0.78rem] text-muted">
-                Kênh <strong>stub</strong> chỉ giả lập upload để chạy hết luồng. Token dán tay được mã hoá nếu bật
-                <code>CREDENTIALS_KEY</code>; TikTok/YouTube/Shopee chưa có adapter thật.
-              </p>
-            </div>
-          </details>
         </div>
       </aside>
-    </div>
-  </template>
+  </div>
 
   <template v-else>
     <section class="card mb-5 p-4 sm:p-5">
@@ -516,7 +442,10 @@ function statusClass(status: PublishStatus): string {
           <span class="min-w-0 flex-1">
             <span class="block truncate font-medium">{{ item.productName }}</span>
             <span class="text-[0.82rem] text-muted">
-              {{ PLATFORM_LABEL[item.platform] }}{{ item.channelName ? ` · ${item.channelName}` : '' }}
+              {{ PLATFORM_LABEL[item.platform] }}
+              <template v-if="item.channelId && item.channelName">
+                · <NuxtLink :to="{ path: '/metrics', query: { channel: item.channelId } }" class="text-primary hover:underline">{{ item.channelName }}</NuxtLink>
+              </template>
               · {{ formatDateTime(item.postedAt ?? item.createdAt) }}
             </span>
             <span v-if="item.error" class="block truncate text-[0.82rem] text-bad">{{ item.error }}</span>

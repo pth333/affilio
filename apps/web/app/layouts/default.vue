@@ -24,7 +24,7 @@ async function handleVideoCreated(count: number, showVideos = false): Promise<vo
       </main>
     </div>
 
-    <CreateVideoDialog :open="videoCreate.open" @close="videoCreate.hide" @created="handleVideoCreated" />
+    <CreateVideoDialog :open="videoCreate.open" :preset="videoCreate.preset" @close="videoCreate.hide" @created="handleVideoCreated" />
     <ConfirmDialog />
   </div>
 </template>

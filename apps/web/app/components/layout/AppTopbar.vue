@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { AI_QUOTA, CHANNELS } from '~/data/mock';
+import { AI_QUOTA } from '~/data/mock';
 
 const emit = defineEmits<{ menu: [] }>();
 const route = useRoute();
 
 // Tiêu đề lấy từ definePageMeta({ title }) của từng trang.
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : ''));
-const channelOptions = CHANNELS.filter((c) => c.status === 'active');
-const channelSelectOptions = [
-  { value: 'all', label: 'Tất cả kênh' },
-  ...channelOptions.map((channel) => ({ value: channel.id, label: channel.name })),
-];
-const selectedChannel = ref('all');
+const { channels, activeChannels } = useChannels();
+const selectedChannel = useChannelFilter();
+const showChannelFilter = computed(() => ['/', '/channels', '/videos', '/metrics'].includes(route.path));
+const channelSelectOptions = computed(() => {
+  const items = route.path === '/' ? activeChannels.value
+    : route.path === '/channels' ? channels.value.filter((channel) => Boolean(channel.archivedAt) === (route.query.tab === 'archived'))
+      : channels.value;
+  return [
+    { value: '', label: 'Tất cả kênh' },
+    ...items.map((channel) => ({ value: channel.id, label: channel.name })),
+  ];
+});
 </script>
 
 <template>
@@ -27,7 +33,7 @@ const selectedChannel = ref('all');
     </nav>
 
     <div class="ml-auto flex items-center gap-2">
-      <div class="relative hidden w-44 md:block">
+      <div v-if="showChannelFilter && (channelSelectOptions.length > 1 || selectedChannel)" class="relative w-36 md:w-44">
         <AppSelect v-model="selectedChannel" :options="channelSelectOptions" class="w-full" aria-label="Lọc theo kênh" />
       </div>
 

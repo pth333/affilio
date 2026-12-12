@@ -105,6 +105,7 @@ export const scriptController = {
       userId: session.userId,
       scriptId: id,
       versionId: body.versionId,
+      channelId: body.channelId,
     });
     req.log.info({ scriptId: id, videoId: result.video.id, workflowId: result.workflowId }, 'đã tạo video từ kịch bản');
     return reply.status(202).send(result);

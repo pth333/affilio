@@ -17,6 +17,7 @@ import { dataUrlBytes, dataUrlMime, tryPresignUpload, type PresignResponse } fro
 
 export interface VideoListParams {
   status?: VideoStatus;
+  channelId?: string;
   cursor?: string;
   limit?: number;
 }
@@ -32,6 +33,7 @@ const buildVideoPath = (id: string): string => `${VIDEOS}/${encodeURIComponent(i
 
 export interface CreateVideoBody {
   productId: string;
+  channelId?: string;
   /** Định dạng kịch bản; bỏ trống = template mặc định. */
   templateId?: string;
 }

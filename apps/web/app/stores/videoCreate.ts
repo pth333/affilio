@@ -7,10 +7,12 @@ import { ref } from 'vue';
  */
 export const useVideoCreateStore = defineStore('videoCreate', () => {
   const open = ref(false);
+  const preset = ref<{ channelId?: string; productId?: string }>({});
   /** Tăng sau mỗi lần tạo thành công để trang đang mở tự tải lại danh sách. */
   const createdCount = ref(0);
 
-  function show(): void {
+  function show(options: typeof preset.value = {}): void {
+    preset.value = options;
     open.value = true;
   }
 
@@ -23,5 +25,5 @@ export const useVideoCreateStore = defineStore('videoCreate', () => {
     open.value = false;
   }
 
-  return { open, createdCount, show, hide, markCreated };
+  return { open, preset, createdCount, show, hide, markCreated };
 });

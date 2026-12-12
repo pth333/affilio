@@ -7,29 +7,41 @@ definePageMeta({ title: 'Hiệu quả' });
 
 const route = useRoute();
 const router = useRouter();
+const channelFilter = useChannelFilter();
 
 /** Bộ lọc lấy từ route query (CLAUDE.md) — F5/back-forward vẫn giữ đúng bộ lọc. */
 const limit = computed(() => {
   const raw = Number(route.query.limit ?? 50);
-  return Number.isFinite(raw) ? Math.min(200, Math.max(5, Math.trunc(raw))) : 50;
+  return [10, 25, 50, 100, 200].includes(raw) ? raw : 50;
 });
 
 const overview = ref<MetricsOverview | null>(null);
 const loading = ref(false);
+const loadFailed = ref(false);
 const savingId = ref<string | null>(null);
+let latestRequest = 0;
 
 const draft = reactive({ checkpoint: 'manual' as NonNullable<MetricSnapshot['checkpoint']>, views: '', clicks: '', orders: '', revenue: '', publicationId: '' });
 
 async function load(): Promise<void> {
+  const request = ++latestRequest;
   loading.value = true;
+  loadFailed.value = false;
   try {
-    overview.value = await metricsApi.overview({ limit: limit.value });
+    const result = await metricsApi.overview({ limit: limit.value, channelId: channelFilter.value || undefined }, { silent: true });
+    if (request === latestRequest) overview.value = result;
+  } catch {
+    if (request === latestRequest) loadFailed.value = true;
   } finally {
-    loading.value = false;
+    if (request === latestRequest) loading.value = false;
   }
 }
 
-watch(limit, () => void load(), { immediate: true });
+watch([limit, channelFilter], () => {
+  overview.value = null;
+  draft.publicationId = '';
+  void load();
+}, { immediate: true });
 
 function setLimit(value: number): void {
   void router.replace({ query: { ...route.query, limit: String(value) } });
@@ -41,7 +53,7 @@ function pick(item: PublicationMetricItem): void {
   draft.views = String(item.latest?.views ?? '');
   draft.clicks = String(item.latest?.clicks ?? '');
   draft.orders = String(item.latest?.orders ?? '');
-  draft.revenue = item.latest?.revenue ? String(item.latest.revenue) : '';
+  draft.revenue = String(item.latest?.revenue ?? '');
 }
 
 async function save(item: PublicationMetricItem): Promise<void> {
@@ -98,14 +110,17 @@ const summary = computed(() => overview.value?.summary);
     </div>
   </div>
 
-  <p v-if="rows.length === 0 && !loading" class="card p-5 text-muted">
-    Chưa có bài đăng nào. Vào mục <NuxtLink to="/publishing" class="underline">Đăng tải</NuxtLink> để đăng video đã render xong.
+  <p v-if="loadFailed" class="card p-5" role="alert">Không tải được số liệu. <button type="button" class="text-primary underline" @click="load">Thử lại</button></p>
+  <p v-else-if="!overview && loading" class="card p-5 text-muted" role="status">Đang tải số liệu…</p>
+  <p v-else-if="rows.length === 0" class="card p-5 text-muted">
+    {{ channelFilter ? 'Kênh này chưa có bài đăng.' : 'Chưa có bài đăng nào.' }} Vào mục <NuxtLink to="/publishing" class="underline">Đăng tải</NuxtLink> để đăng video đã render xong.
   </p>
 
   <div v-else class="space-y-3">
     <article v-for="item in rows" :key="item.publicationId" class="card p-4">
       <div class="flex flex-wrap items-center gap-2">
         <span class="badge bg-primary-soft text-primary-strong">{{ PLATFORM_LABEL[item.platform] }}</span>
+        <NuxtLink v-if="item.channelId && item.channelName" :to="{ path: '/metrics', query: { ...route.query, channel: item.channelId } }" class="text-[0.85rem] font-medium text-primary hover:underline">{{ item.channelName }}</NuxtLink>
         <span class="text-[0.85rem] text-muted">{{ item.postedAt ? new Date(item.postedAt).toLocaleString('vi-VN') : 'chưa đăng' }}</span>
         <NuxtLink v-if="item.url" :to="item.url" target="_blank" class="ml-auto text-[0.82rem] underline">Mở bài đăng</NuxtLink>
       </div>
@@ -119,7 +134,10 @@ const summary = computed(() => overview.value?.summary);
         <div><p class="text-muted">Đo lúc</p><p class="font-semibold">{{ item.latest ? new Date(item.latest.takenAt).toLocaleString('vi-VN') : '—' }}</p></div>
       </div>
 
-      <div class="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3">
+      <button v-if="draft.publicationId !== item.publicationId" type="button" class="btn btn-sm mt-3" :disabled="savingId !== null" @click="pick(item)">
+        {{ item.latest ? 'Cập nhật số liệu' : 'Nhập số liệu' }}
+      </button>
+      <form v-else class="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3" @submit.prevent="save(item)">
         <label class="text-[0.8rem]">
           <span class="mb-1 block text-muted">Mốc</span>
           <select v-model="draft.checkpoint" class="field h-9 py-0">
@@ -130,11 +148,12 @@ const summary = computed(() => overview.value?.summary);
         <label class="text-[0.8rem]"><span class="mb-1 block text-muted">Clicks</span><input v-model="draft.clicks" class="field h-9 w-24 py-0 tabular-nums" inputmode="numeric" /></label>
         <label class="text-[0.8rem]"><span class="mb-1 block text-muted">Orders</span><input v-model="draft.orders" class="field h-9 w-24 py-0 tabular-nums" inputmode="numeric" /></label>
         <label class="text-[0.8rem]"><span class="mb-1 block text-muted">Doanh thu</span><input v-model="draft.revenue" class="field h-9 w-28 py-0 tabular-nums" inputmode="numeric" /></label>
-        <button class="btn btn-primary h-9" :disabled="savingId === item.publicationId" @click="save(item)">
+        <button type="button" class="btn h-9" :disabled="savingId !== null" @click="draft.publicationId = ''">Hủy</button>
+        <button type="submit" class="btn btn-primary h-9" :disabled="savingId !== null || !draft.views.trim()">
           <AppIcon :name="savingId === item.publicationId ? 'rotate-ccw' : 'check'" :size="15" :class="savingId === item.publicationId ? 'animate-spin' : ''" />
           Lưu số liệu
         </button>
-      </div>
+      </form>
     </article>
   </div>
 </template>
