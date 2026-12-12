@@ -173,7 +173,7 @@ async function save(): Promise<void> {
   if (!ok) return;
   message.success(
     creating
-      ? 'Đã tạo kịch bản. Kịch bản vẫn ở màn Kịch bản — chuyển sang màn Video khi muốn tạo video.'
+      ? 'Đã tạo kịch bản. Kịch bản vẫn ở màn Kịch bản - chuyển sang màn Video khi muốn tạo video.'
       : 'Đã lưu kịch bản.',
   );
   emit('changed');
@@ -237,7 +237,7 @@ async function archive(): Promise<void> {
             :disabled="busy"
           />
           <p v-if="products.length === 0" class="form-hint">
-            Chưa có sản phẩm — <NuxtLink to="/products" class="font-semibold text-primary hover:underline">thêm sản phẩm</NuxtLink>.
+            Chưa có sản phẩm - <NuxtLink to="/products" class="font-semibold text-primary hover:underline">thêm sản phẩm</NuxtLink>.
           </p>
         </div>
         <div>
@@ -278,7 +278,7 @@ async function archive(): Promise<void> {
 
       <p v-if="status === 'writing'" class="flex items-center gap-2 rounded-xl bg-primary-soft px-4 py-4 text-[0.92rem] text-primary-strong">
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        AI đang viết kịch bản này ở nền. Bạn cứ đóng popup — xong sẽ hiện ở danh sách với nhãn “Mới”.
+        AI đang viết kịch bản này ở nền. Bạn cứ đóng popup - xong sẽ hiện ở danh sách với nhãn “Mới”.
       </p>
 
       <div v-if="status === 'failed'" class="rounded-xl border border-bad/40 bg-bad-soft/50 px-4 py-3 text-[0.88rem] text-bad">
@@ -287,10 +287,10 @@ async function archive(): Promise<void> {
 
       <div v-if="failedRules.length" class="space-y-1 rounded-xl border border-warn/40 bg-warn-soft/50 px-3 py-2">
         <p v-for="rule in failedRules" :key="rule.rule" class="text-[0.82rem] text-warn">
-          • {{ CHECK_RULE_LABEL[rule.rule] ?? rule.rule }}<span v-if="rule.message"> — {{ rule.message }}</span>
+          • {{ CHECK_RULE_LABEL[rule.rule] ?? rule.rule }}<span v-if="rule.message"> - {{ rule.message }}</span>
         </p>
         <p v-if="needsProductFix" class="text-[0.82rem] text-muted">
-          Lỗi này nằm ở dữ liệu sản phẩm —
+          Lỗi này nằm ở dữ liệu sản phẩm -
           <NuxtLink to="/products" class="font-semibold text-primary hover:underline">bổ sung ở trang Sản phẩm</NuxtLink>
           rồi quay lại tạo video.
         </p>
@@ -326,7 +326,7 @@ async function archive(): Promise<void> {
     <template #footer>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-[0.88rem] text-muted">
-          <template v-if="(isCreate || isReady) && hasEmptyScene">Còn cảnh chưa có lời thoại — điền hết rồi mới lưu được.</template>
+          <template v-if="(isCreate || isReady) && hasEmptyScene">Còn cảnh chưa có lời thoại - điền hết rồi mới lưu được.</template>
           <template v-else-if="isDirty">Có thay đổi chưa lưu.</template>
         </p>
         <div class="flex flex-wrap gap-2">

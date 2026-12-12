@@ -1,3 +1,12 @@
+const FACEBOOK_ERRORS = new Map([
+  ['cancelled', 'Bạn đã huỷ kết nối hoặc Facebook chưa cấp quyền truy cập.'],
+  ['not_configured', 'Ứng dụng chưa được cấu hình kết nối Facebook.'],
+  ['invalid_state', 'Phiên kết nối Facebook đã hết hạn. Hãy thử lại.'],
+  ['exchange_failed', 'Facebook chưa xác nhận được quyền truy cập. Hãy thử kết nối lại.'],
+  ['pages_failed', 'Không lấy được danh sách Page từ Facebook. Hãy kiểm tra quyền truy cập Page.'],
+  ['save_failed', 'Đã truy cập được Page Facebook nhưng chưa lưu được kênh. Hãy thử lại sau.'],
+]);
+
 export function useFacebookConnectionResult(onResult?: (connected: boolean) => void): void {
   const route = useRoute();
   const router = useRouter();
@@ -11,7 +20,7 @@ export function useFacebookConnectionResult(onResult?: (connected: boolean) => v
     } else if (facebook === 'no_pages') {
       message.error('Tài khoản Facebook chưa có Page nào để đăng video.');
     } else {
-      message.error(typeof reason === 'string' && reason ? `Kết nối Facebook lỗi: ${reason}` : 'Kết nối Facebook chưa hoàn tất.');
+      message.error((typeof reason === 'string' ? FACEBOOK_ERRORS.get(reason) : undefined) ?? 'Kết nối Facebook chưa hoàn tất.');
     }
 
     await router.replace({ query });

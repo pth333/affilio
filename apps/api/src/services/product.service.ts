@@ -1,4 +1,4 @@
-import type { Db } from '@affilio/core';
+import type { Db, ScriptStatus } from '@affilio/core';
 import {
   archiveProduct as archiveProductRow,
   insertProduct,
@@ -6,6 +6,7 @@ import {
   updateProduct as updateProductRow,
   type Product,
 } from '#src/repositories/product.repository.ts';
+import { productAiScriptStatusMap } from '#src/repositories/script.repository.ts';
 import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import type { CreateProductInput, UpdateProductInput } from '#src/schemas.ts';
 import { notFound, toPage, type Page } from '#src/shared.ts';
@@ -18,6 +19,7 @@ import { notFound, toPage, type Page } from '#src/shared.ts';
 /** Sản phẩm trong danh sách kèm URL ảnh chính để bảng có thumbnail. */
 export interface ProductListItem extends Product {
   imageUrl: string | null;
+  aiScriptStatus: ScriptStatus | null;
 }
 
 export interface ListProductsParams {
@@ -29,11 +31,16 @@ export interface ListProductsParams {
 export async function listProductPage(db: Db, params: ListProductsParams): Promise<Page<ProductListItem>> {
   const rows = await listProducts(db, params);
   const page = toPage(rows, params.limit);
-  const imageUrls = await primaryImageUrlMap(
-    db,
-    page.items.map((item) => item.id),
-  );
-  const items = page.items.map((item) => ({ ...item, imageUrl: imageUrls.get(item.id) ?? null }));
+  const productIds = page.items.map((item) => item.id);
+  const [imageUrls, scriptStatuses] = await Promise.all([
+    primaryImageUrlMap(db, productIds),
+    productAiScriptStatusMap(db, params.workspaceId, productIds),
+  ]);
+  const items = page.items.map((item) => ({
+    ...item,
+    imageUrl: imageUrls.get(item.id) ?? null,
+    aiScriptStatus: scriptStatuses.get(item.id) ?? null,
+  }));
   return { items, nextCursor: page.nextCursor };
 }
 

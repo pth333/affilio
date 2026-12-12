@@ -9,6 +9,7 @@ const loaded = ref(false);
 const localClips = new Map<string, ProductClip[]>();
 /** Lần tải đầu tiên dùng chung, tránh mỗi popup gọi API một lần. */
 let initialLoad: Promise<void> | null = null;
+let refreshId = 0;
 
 function fallbackBrand(name: string): string {
   return name.split(/\s+/).at(-1) ?? name;
@@ -27,29 +28,33 @@ function toLibraryProduct(product: Product): LibraryProduct {
     color: pickAccentColor(product.name),
     description: product.description,
     imageUrl: product.imageUrl ?? null,
+    aiScriptStatus: product.aiScriptStatus ?? null,
     clips,
   };
 }
 
 /** Tải toàn bộ sản phẩm (phân trang con trỏ) để màn Sản phẩm tìm/lọc ở client như trước. */
-async function refresh(): Promise<void> {
+async function refresh({ silent = false }: { silent?: boolean } = {}): Promise<void> {
+  const requestId = ++refreshId;
   loading.value = true;
   try {
     const items: Product[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 5; page += 1) {
-      const result = await productApi.getProducts({ limit: 100, cursor });
+      const result = await productApi.getProducts({ limit: 100, cursor }, { silent });
       items.push(...result.items);
       const next = result.nextCursor ?? undefined;
       if (!next) break;
       cursor = next;
     }
-    products.value = items.map(toLibraryProduct);
-    loaded.value = true;
+    if (requestId === refreshId) {
+      products.value = items.map(toLibraryProduct);
+      loaded.value = true;
+    }
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
-    loading.value = false;
+    if (requestId === refreshId) loading.value = false;
   }
 }
 
@@ -99,6 +104,7 @@ export function useProductLibrary() {
     }
     const product = toLibraryProduct({ ...created, imageUrl });
     products.value = [product, ...products.value];
+    if (loading.value) void refresh({ silent: true });
     return product;
   }
 

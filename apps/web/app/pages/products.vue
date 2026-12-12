@@ -23,6 +23,7 @@ const columns: TableColumn<LibraryProduct>[] = [
   { accessorKey: 'price', header: 'Giá', meta: { class: { td: 'font-medium tabular-nums' } } },
   { id: 'affiliateUrl', header: 'Link affiliate' },
   { id: 'clips', header: 'Clip của tôi', meta: { class: { th: 'w-36', td: 'w-36' } } },
+  { accessorKey: 'aiScriptStatus', header: 'Trạng thái kịch bản', meta: { class: { th: 'w-44', td: 'w-44' } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-24', td: 'w-24' } } },
 ];
 
@@ -108,8 +109,24 @@ function handleProductCreated(): void {
   if (route.query.q || route.query.category) syncFilters();
 }
 
-onMounted(() => void refresh());
-onBeforeUnmount(() => clearTimeout(searchTimer));
+function handleScriptsCreated(): void {
+  showScriptDialog.value = false;
+  void refresh();
+}
+
+let scriptStatusTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  if (!loading.value) void refresh();
+  scriptStatusTimer = setInterval(() => {
+    if (!loading.value && products.value.some((product) => product.aiScriptStatus === 'writing')) {
+      void refresh({ silent: true });
+    }
+  }, 5000);
+});
+onBeforeUnmount(() => {
+  clearInterval(scriptStatusTimer);
+  clearTimeout(searchTimer);
+});
 </script>
 
 <template>
@@ -139,8 +156,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
     <UTable
       :data="filtered"
       :columns="columns"
-      :ui="{ ...TABLE_UI, base: 'w-full min-w-[820px] border-collapse' }"
-      :loading="loading"
+      :ui="{ ...TABLE_UI, base: 'w-full min-w-[980px] border-collapse' }"
+      :loading="loading && products.length === 0"
       :meta="{ class: { tr: 'hover:bg-hover' } }"
     >
       <template #name-cell="{ row }">
@@ -171,6 +188,15 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
           <AppIcon name="check" :size="13" /> Đã có clip
         </span>
         <span v-else class="badge bg-hover text-muted">Chưa có</span>
+      </template>
+
+      <template #aiScriptStatus-cell="{ row }">
+        <span v-if="row.original.aiScriptStatus === 'writing'" class="badge bg-primary-soft text-primary" role="status">
+          <AppIcon name="rotate-ccw" :size="13" class="motion-safe:animate-spin" /> Đang tạo kịch bản
+        </span>
+        <span v-else-if="row.original.aiScriptStatus === 'ready'" class="badge bg-ok-soft text-ok">Sẵn sàng</span>
+        <span v-else-if="row.original.aiScriptStatus === 'failed'" class="badge bg-bad-soft text-bad">Tạo thất bại</span>
+        <span v-else class="text-muted">Chưa tạo bằng AI</span>
       </template>
 
       <template #actions-header><span class="sr-only">Thao tác</span></template>
@@ -222,7 +248,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
     </span>
   </p>
 
-  <AiScriptDialog :open="showScriptDialog" @close="showScriptDialog = false" @created="showScriptDialog = false" />
+  <AiScriptDialog :open="showScriptDialog" @close="showScriptDialog = false" @created="handleScriptsCreated" />
   <CreateProductDialog :open="showCreateDialog" @close="showCreateDialog = false" @created="handleProductCreated" />
   <EditProductDialog
     :open="Boolean(editing)"

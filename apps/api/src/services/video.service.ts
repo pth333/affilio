@@ -700,7 +700,7 @@ export async function confirmSceneVideoUpload(
   try {
     durationSec = await probeDuration(path);
   } catch {
-    throw badRequest('Không đọc được clip — kiểm tra ffprobe trong môi trường API');
+    throw badRequest('Không đọc được clip - kiểm tra ffprobe trong môi trường API');
   }
   if (!Number.isFinite(durationSec) || durationSec < 0.5) throw badRequest('Clip quá ngắn (tối thiểu 0.5 giây)');
   if (durationSec > SCENE_VIDEO_MAX_SECONDS) throw badRequest(`Clip tối đa ${SCENE_VIDEO_MAX_SECONDS} giây`);
@@ -809,7 +809,7 @@ export async function uploadSceneVideo(
     try {
       durationSec = await probeDuration(storage.path(stored.key));
     } catch {
-      throw badRequest('Không đọc được clip — kiểm tra ffprobe trong môi trường API');
+      throw badRequest('Không đọc được clip - kiểm tra ffprobe trong môi trường API');
     }
     if (!Number.isFinite(durationSec) || durationSec < 0.5) throw badRequest('Clip quá ngắn (tối thiểu 0.5 giây)');
     if (durationSec > SCENE_VIDEO_MAX_SECONDS) throw badRequest(`Clip tối đa ${SCENE_VIDEO_MAX_SECONDS} giây`);

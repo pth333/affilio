@@ -63,7 +63,7 @@ function onUpload(event: Event, sceneId: string): void {
           type="button"
           class="absolute inset-0"
           :aria-label="`Xem cảnh ${item.index + 1}`"
-          :title="`${SCENE_ROLE_LABEL[item.scene.role] ?? item.scene.role} · ${formatTimecode(item.start)}–${formatTimecode(item.start + item.seconds)}`"
+          :title="`${SCENE_ROLE_LABEL[item.scene.role] ?? item.scene.role} · ${formatTimecode(item.start)}-${formatTimecode(item.start + item.seconds)}`"
           @click="emit('select', item.scene.id)"
         >
           <video

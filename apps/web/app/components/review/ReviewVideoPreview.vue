@@ -211,7 +211,7 @@ watch(
     </div>
 
     <p v-if="activeScene" class="mx-auto mt-3 line-clamp-2 max-w-[620px] text-center text-[0.8rem] leading-snug text-white/60">
-      Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }} — {{ activeScene.narration }}
+      Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }} - {{ activeScene.narration }}
     </p>
 
     <div v-if="$slots.timeline" class="mt-3 border-t border-white/10 pt-3">

@@ -53,7 +53,7 @@ onMounted(() => {
     <span class="grid size-11 place-items-center rounded-xl bg-primary text-white"><AppIcon name="sparkles" :size="22" /></span>
     <div class="min-w-0 flex-1">
       <p class="font-semibold">AI đã làm việc trong lúc bạn nghỉ ngơi.</p>
-      <p class="text-muted">{{ pendingCount }} video mới đang chờ bạn duyệt — mất khoảng 5 phút để xem hết.</p>
+      <p class="text-muted">{{ pendingCount }} video mới đang chờ bạn duyệt - mất khoảng 5 phút để xem hết.</p>
     </div>
     <NuxtLink to="/review" class="btn">Vào hộp thư duyệt <AppIcon name="arrow-right" :size="16" /></NuxtLink>
   </section>
@@ -61,8 +61,8 @@ onMounted(() => {
   <!-- Chỉ số -->
   <section class="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <StatCard label="Chờ duyệt" :value="pendingCount" hint="Cần bạn xem" icon="inbox" />
-    <StatCard label="Sẵn sàng đăng" :value="stats?.ready ?? '—'" hint="Đã duyệt" icon="circle-check" />
-    <StatCard :label="`Video đã đăng · ${period} ngày`" :value="stats?.published ?? '—'" icon="film" />
+    <StatCard label="Sẵn sàng đăng" :value="stats?.ready ?? '-'" hint="Đã duyệt" icon="circle-check" />
+    <StatCard :label="`Video đã đăng · ${period} ngày`" :value="stats?.published ?? '-'" icon="film" />
     <StatCard label="Hạn mức AI hôm nay" :value="`${AI_QUOTA.used}/${AI_QUOTA.limit}`" icon="zap">
       <ProgressBar :value="AI_QUOTA.used" :max="AI_QUOTA.limit" label="Hạn mức AI đã dùng" />
       <div class="mt-2 flex justify-between text-[0.85rem] text-muted">
@@ -97,14 +97,14 @@ onMounted(() => {
           </div>
         </div>
         <div class="mt-4 flex items-baseline gap-2">
-          <span class="text-[1.6rem] font-bold">{{ c.measured ? formatCompact(c.views) : '—' }}</span>
+          <span class="text-[1.6rem] font-bold">{{ c.measured ? formatCompact(c.views) : '-' }}</span>
           <span class="text-muted">lượt xem</span>
         </div>
         <p class="mb-3 text-[0.8rem] text-muted">{{ c.measured ? `${c.measured}/${c.published} bài có số liệu` : 'Chưa có số liệu trong khoảng này' }}</p>
         <div class="grid grid-cols-2 gap-3 border-t border-line pt-3 text-[0.9rem]">
           <div>
             <p class="text-muted">Lượt nhấp link</p>
-            <p class="font-semibold">{{ c.measured ? formatNumber(c.clicks) : '—' }}</p>
+            <p class="font-semibold">{{ c.measured ? formatNumber(c.clicks) : '-' }}</p>
           </div>
           <div>
             <p class="text-muted">Video đã đăng</p>
@@ -112,11 +112,11 @@ onMounted(() => {
           </div>
           <div>
             <p class="text-muted">Đơn hàng</p>
-            <p class="font-semibold">{{ c.measured ? formatNumber(c.orders) : '—' }}</p>
+            <p class="font-semibold">{{ c.measured ? formatNumber(c.orders) : '-' }}</p>
           </div>
           <div>
             <p class="text-muted">Doanh thu</p>
-            <p class="font-semibold">{{ c.measured ? formatCurrency(c.revenue) : '—' }}</p>
+            <p class="font-semibold">{{ c.measured ? formatCurrency(c.revenue) : '-' }}</p>
           </div>
         </div>
       </article>
@@ -164,7 +164,7 @@ onMounted(() => {
         </div>
         <div>
           <dt class="text-[0.8rem] text-[#cbb0a4]">Xem hết</dt>
-          <dd class="text-[1.15rem] font-bold">{{ bestHook.topHook.completionRate === null ? '—' : formatPercent(bestHook.topHook.completionRate * 100) }}</dd>
+          <dd class="text-[1.15rem] font-bold">{{ bestHook.topHook.completionRate === null ? '-' : formatPercent(bestHook.topHook.completionRate * 100) }}</dd>
         </div>
         <div>
           <dt class="text-[0.8rem] text-[#cbb0a4]">Lượt nhấp link</dt>

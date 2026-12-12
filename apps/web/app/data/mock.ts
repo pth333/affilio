@@ -21,7 +21,7 @@ const DEFAULT_CHECKS = [
   { label: 'Không cam kết sai sự thật', passed: true },
   { label: 'Giá khớp với link affiliate', passed: true },
   { label: 'Có kêu gọi hành động rõ ràng', passed: true },
-  { label: 'Độ dài 15–45 giây', passed: true },
+  { label: 'Độ dài 15-45 giây', passed: true },
 ];
 
 export const DRAFTS: Draft[] = [
@@ -71,7 +71,7 @@ export const DRAFTS: Draft[] = [
     createdAt: '07:30',
     duration: 24,
     color: '#4f8a58',
-    checks: [...DEFAULT_CHECKS.slice(0, 3), { label: 'Độ dài 15–45 giây', passed: true }],
+    checks: [...DEFAULT_CHECKS.slice(0, 3), { label: 'Độ dài 15-45 giây', passed: true }],
     scenes: [
       { role: 'Mở đầu', start: 0, end: 3, text: 'Góc phòng ngủ đáng yêu hơn chỉ với 199K.' },
       { role: 'Thông tin', start: 3, end: 10, text: 'Đèn cảm ứng chạm, 3 mức sáng, sạc USB-C.' },

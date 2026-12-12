@@ -60,7 +60,7 @@ function resolvedMotion(scene: Scene): string {
 function motionOptionsFor(scene: Scene): { value: string; label: string }[] {
   const fallback = defaultMotion(scene);
   return [
-    { value: TEMPLATE_MOTION, label: `Theo mẫu — ${MOTION_LABEL[fallback] ?? fallback}` },
+    { value: TEMPLATE_MOTION, label: `Theo mẫu - ${MOTION_LABEL[fallback] ?? fallback}` },
     ...MOTION_OPTIONS.map((option) => ({ value: option, label: MOTION_LABEL[option] ?? option })),
   ];
 }
@@ -146,7 +146,7 @@ function canRegenerateImage(scene: Scene): boolean {
         </span>
         <span v-if="item.scene.lock" class="badge bg-hover text-muted"><AppIcon name="lock" :size="12" /> Đã sửa tay</span>
         <span class="ml-auto text-[0.8rem] text-muted tabular-nums">
-          {{ formatTimecode(item.start) }} – {{ formatTimecode(item.start + item.seconds) }}
+          {{ formatTimecode(item.start) }} - {{ formatTimecode(item.start + item.seconds) }}
         </span>
       </div>
 
@@ -260,7 +260,7 @@ function canRegenerateImage(scene: Scene): boolean {
         </div>
 
         <span v-if="item.scene.lock" class="block text-[0.8rem] text-muted">
-          Cảnh đã sửa tay — AI chỉ ghi đè lời thoại khi bạn bấm “AI sửa lời thoại”.
+          Cảnh đã sửa tay - AI chỉ ghi đè lời thoại khi bạn bấm “AI sửa lời thoại”.
         </span>
       </div>
     </li>

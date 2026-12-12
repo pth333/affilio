@@ -76,7 +76,7 @@ export function assertUploadKey(key: string, prefix: string, allowedExts: readon
 /** Đọc bytes object đã upload (dùng cho confirm ảnh ≤5MB). */
 export async function readUploadedBytes(storage: Storage, key: string): Promise<Buffer> {
   const bytes = await storage.get(key);
-  if (!bytes || bytes.byteLength === 0) throw badRequest('Chưa thấy tệp tải lên — thử lại');
+  if (!bytes || bytes.byteLength === 0) throw badRequest('Chưa thấy tệp tải lên - thử lại');
   return bytes;
 }
 
@@ -88,7 +88,7 @@ export function toDataUrl(bytes: Buffer, mime: string): string {
 /** Kích thước object đã upload; báo lỗi nếu chưa có hoặc vượt hạn mức. */
 export async function uploadedSize(storage: Storage, key: string, maxBytes: number): Promise<number> {
   const head = await storage.head(key);
-  if (!head) throw badRequest('Chưa thấy tệp tải lên — thử lại');
+  if (!head) throw badRequest('Chưa thấy tệp tải lên - thử lại');
   if (head.size <= 0) throw badRequest('Tệp rỗng');
   if (head.size > maxBytes) throw badRequest(`Tệp tối đa ${Math.round(maxBytes / (1024 * 1024))} MB`);
   return head.size;

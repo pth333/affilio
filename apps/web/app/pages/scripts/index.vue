@@ -51,8 +51,8 @@ const templateNames = computed(() => new Map(templates.value.map((item) => [item
 function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[]): void {
   const before = new Map(previous.map((item) => [item.id, item.status]));
   const ready = next.filter((item) => item.status === 'ready' && before.get(item.id) === 'writing');
-  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong — mở “Sửa kịch bản” để xem lại, rồi sang màn Video để tạo video.`);
-  else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong — sang màn Video để tạo video.`);
+  if (ready.length === 1 && ready[0]) message.success(`Kịch bản cho “${ready[0].productName}” đã xong - mở “Sửa kịch bản” để xem lại, rồi sang màn Video để tạo video.`);
+  else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong - sang màn Video để tạo video.`);
 }
 
 async function loadScripts(reset = true, silent = false): Promise<void> {
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader
     title="Kịch bản"
-    description="Kho kịch bản cho từng sản phẩm — AI viết hoặc bạn tự viết. Một kịch bản dùng tạo được nhiều video."
+    description="Kho kịch bản cho từng sản phẩm - AI viết hoặc bạn tự viết. Một kịch bản dùng tạo được nhiều video."
   >
     <template #actions>
       <button class="btn" @click="openEditor(null)"><AppIcon name="file-text" :size="17" /> Tự viết</button>
@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template #templateId-cell="{ row }">
-        {{ row.original.templateId ? (templateNames.get(row.original.templateId) ?? '—') : '—' }}
+        {{ row.original.templateId ? (templateNames.get(row.original.templateId) ?? '-') : '-' }}
       </template>
 
       <template #origin-cell="{ row }">

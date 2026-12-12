@@ -226,7 +226,7 @@ export const useReviewStore = defineStore('review', () => {
       if (approvedNew > 0) done.push(`duyệt ${approvedNew} video`);
       if (approvedRetry > 0) done.push(`duyệt lại ${approvedRetry} video lỗi`);
       if (done.length > 0) {
-        message.success(`Đã ${done.join(' và ')} — đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video.`);
+        message.success(`Đã ${done.join(' và ')} - đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video.`);
       }
       if (failed > 0) message.error(`${failed} video chưa duyệt được, thử lại hoặc kiểm tra trạng thái.`);
 
@@ -345,7 +345,7 @@ export const useReviewStore = defineStore('review', () => {
         ...(motion ? { motion } : {}),
         spec: nextSpec,
       });
-      message.success('Đã lưu cảnh — preview đã cập nhật. Video vẫn nằm trong hộp thư duyệt.');
+      message.success('Đã lưu cảnh - preview đã cập nhật. Video vẫn nằm trong hộp thư duyệt.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
@@ -381,7 +381,7 @@ export const useReviewStore = defineStore('review', () => {
       message.success(
         previousStatus === 'pending_review'
           ? 'Đã cập nhật ảnh cho cảnh.'
-          : 'Đã cập nhật ảnh — video quay về chờ duyệt.',
+          : 'Đã cập nhật ảnh - video quay về chờ duyệt.',
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
@@ -459,10 +459,10 @@ export const useReviewStore = defineStore('review', () => {
       });
       if (!result.changed) {
         // Cùng giọng/ngôn ngữ → backend không tạo version, không cần dựng lại.
-        message.info('Giọng đọc không thay đổi — không dựng lại video.');
+        message.info('Giọng đọc không thay đổi - không dựng lại video.');
         return false;
       }
-      message.success('Đã đổi giọng đọc — đang dựng lại preview.');
+      message.success('Đã đổi giọng đọc - đang dựng lại preview.');
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
     } catch {
@@ -505,7 +505,7 @@ export const useReviewStore = defineStore('review', () => {
       message.success(
         previousStatus === 'pending_review'
           ? `Đã đổi kích thước xuất sang ${size}.`
-          : `Đã đổi kích thước sang ${size} — video quay về chờ duyệt.`,
+          : `Đã đổi kích thước sang ${size} - video quay về chờ duyệt.`,
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
@@ -553,7 +553,7 @@ export const useReviewStore = defineStore('review', () => {
     busy.value = true;
     try {
       await videoApi.generateSceneImage(selectedId.value, scene.id, { versionId: version.id, prompt: trimmed });
-      message.success('Đã tạo ảnh mới cho cảnh này — preview đã cập nhật; lời thoại giữ nguyên.');
+      message.success('Đã tạo ảnh mới cho cảnh này - preview đã cập nhật; lời thoại giữ nguyên.');
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
     } catch {
@@ -612,7 +612,7 @@ export const useReviewStore = defineStore('review', () => {
     busy.value = true;
     try {
       const result = await videoApi.restoreVersion(selectedId.value, { versionId });
-      message.success(`Đã khôi phục phiên bản v${result.versionNo} — video về chờ duyệt.`);
+      message.success(`Đã khôi phục phiên bản v${result.versionNo} - video về chờ duyệt.`);
       versionDetail.value = null;
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
@@ -638,8 +638,8 @@ export const useReviewStore = defineStore('review', () => {
       message.success(
         decision === 'approve'
           ? retrying
-            ? 'Đã gửi duyệt lại — đang render lại bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
-            : 'Đã duyệt video — đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
+            ? 'Đã gửi duyệt lại - đang render lại bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
+            : 'Đã duyệt video - đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
           : 'Đã từ chối và xoá bản nháp.',
       );
 

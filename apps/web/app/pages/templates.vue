@@ -101,7 +101,7 @@ onMounted(() => void loadTemplates());
   </p>
   <p v-else-if="visible.length === 0" class="card p-8 text-center text-muted">
     <template v-if="tab === 'mine'">
-      Bạn chưa tạo định dạng nào — bấm “Tạo mẫu” để bắt đầu từ khung cảnh có sẵn.
+      Bạn chưa tạo định dạng nào - bấm “Tạo mẫu” để bắt đầu từ khung cảnh có sẵn.
     </template>
     <template v-else>Chưa có định dạng nào để hiển thị.</template>
   </p>
@@ -155,7 +155,7 @@ onMounted(() => void loadTemplates());
         <div>
           <dt class="text-muted">Hiệu ứng</dt>
           <dd class="font-semibold">
-            {{ MOTION_LABEL[item.content.motion ?? ''] ?? item.content.motion ?? '—' }}
+            {{ MOTION_LABEL[item.content.motion ?? ''] ?? item.content.motion ?? '-' }}
           </dd>
         </div>
       </dl>

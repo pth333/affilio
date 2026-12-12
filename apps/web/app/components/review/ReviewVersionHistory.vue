@@ -198,7 +198,7 @@ async function askRestore(): Promise<void> {
                       />
                       <span :class="rule.passed ? '' : 'text-warn'">
                         {{ CHECK_RULE_LABEL[rule.rule] ?? rule.rule }}
-                        <span v-if="rule.message"> — {{ rule.message }}</span>
+                        <span v-if="rule.message"> - {{ rule.message }}</span>
                       </span>
                     </li>
                   </ul>

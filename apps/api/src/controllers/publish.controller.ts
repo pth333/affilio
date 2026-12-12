@@ -82,12 +82,12 @@ export const publishController = {
     // Người dùng bấm "Huỷ" trên Facebook → không có code, chỉ có error/error_description.
     const raw = req.query as Record<string, unknown>;
     if (typeof raw.error === 'string') {
-      const reason = typeof raw.error_description === 'string' ? raw.error_description : raw.error;
-      return reply.redirect(facebookOAuthCancel(config, typeof raw.state === 'string' ? raw.state : '', reason));
+      return reply.redirect(facebookOAuthCancel(config, typeof raw.state === 'string' ? raw.state : ''));
     }
     const query = validate(facebookCallbackQuerySchema, req.query);
     const result = await facebookOAuthCallback(db, config, query);
-    req.log.info({ pages: result.pages }, 'OAuth Facebook xong');
+    if (result.failure) req.log.warn(result.failure, 'OAuth Facebook thất bại');
+    else req.log.info({ pages: result.pages }, 'OAuth Facebook xong');
     return reply.redirect(result.redirectUrl);
   },
 

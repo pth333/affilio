@@ -216,7 +216,7 @@ async function createProduct(): Promise<void> {
         <label class="block">
           <span class="form-label">Link affiliate</span>
           <input v-model="form.affiliateUrl" type="url" class="field w-full" placeholder="https://s.shopee.vn/…" :disabled="saving" />
-          <span class="form-hint">Link sản phẩm trên sàn — dùng để gắn vào caption khi đăng.</span>
+          <span class="form-hint">Link sản phẩm trên sàn - dùng để gắn vào caption khi đăng.</span>
         </label>
 
         <label class="block sm:col-span-2">
@@ -228,7 +228,7 @@ async function createProduct(): Promise<void> {
             placeholder="Chất liệu, kích thước, điểm nổi bật… càng cụ thể AI càng viết sát sản phẩm."
             :disabled="saving"
           />
-          <span class="form-hint">Tuỳ chọn — nhưng nên có để AI viết kịch bản đúng lợi ích sản phẩm.</span>
+          <span class="form-hint">Tuỳ chọn - nhưng nên có để AI viết kịch bản đúng lợi ích sản phẩm.</span>
         </label>
       </div>
 
@@ -342,7 +342,7 @@ async function createProduct(): Promise<void> {
           {{
             clips.length > 0
               ? `${clips.length} clip sẽ được gắn vào sản phẩm`
-              : 'Clip là tuỳ chọn — có clip thật giúp video tự nhiên hơn.'
+              : 'Clip là tuỳ chọn - có clip thật giúp video tự nhiên hơn.'
           }}
         </p>
         <div class="flex gap-2">

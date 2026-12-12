@@ -97,7 +97,7 @@ async function submit(): Promise<void> {
     });
     const created = results.length - failures.length;
     if (failures.length === 0) {
-      message.success(`Đã tạo ${created} video — AI đang dựng preview, xong sẽ vào Hộp thư duyệt.`);
+      message.success(`Đã tạo ${created} video - AI đang dựng preview, xong sẽ vào Hộp thư duyệt.`);
     } else {
       console.warn('[create-video] một số kịch bản tạo video lỗi', failures);
       message.warning(`Tạo được ${created}/${results.length} video. Lỗi: ${failures.join(' · ')}`);

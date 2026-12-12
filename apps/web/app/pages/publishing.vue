@@ -102,7 +102,7 @@ async function publishNow(): Promise<void> {
     for (const channelId of selectedChannelIds.value) {
       await publicationApi.create({ videoId, channelId, caption: captionToSend() });
     }
-    message.success(`Đã giao worker đăng lên ${selectedChannelIds.value.length} kênh — theo dõi ở tab Đã đăng.`);
+    message.success(`Đã giao worker đăng lên ${selectedChannelIds.value.length} kênh - theo dõi ở tab Đã đăng.`);
     selectedChannelIds.value = [];
     tab.value = 'history';
     await loadAll();
@@ -310,7 +310,7 @@ function statusClass(status: PublishStatus): string {
             playsinline
           />
           <p v-else class="p-8 text-center text-[0.9rem] text-white/70">
-            Chưa có mp4 bản cuối cho video này — quay lại hộp duyệt để render lại.
+            Chưa có mp4 bản cuối cho video này - quay lại hộp duyệt để render lại.
           </p>
         </div>
 

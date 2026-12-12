@@ -127,11 +127,11 @@ const summary = computed(() => overview.value?.summary);
       <p class="mt-1 line-clamp-2 text-[0.9rem]">{{ item.caption ?? '(không có caption)' }}</p>
 
       <div class="mt-3 grid grid-cols-2 gap-3 text-[0.85rem] sm:grid-cols-5">
-        <div><p class="text-muted">Views</p><p class="font-semibold tabular-nums">{{ item.latest?.views ?? '—' }}</p></div>
-        <div><p class="text-muted">Clicks</p><p class="font-semibold tabular-nums">{{ item.latest?.clicks ?? '—' }}</p></div>
-        <div><p class="text-muted">Orders</p><p class="font-semibold tabular-nums">{{ item.latest?.orders ?? '—' }}</p></div>
-        <div><p class="text-muted">Doanh thu</p><p class="font-semibold tabular-nums">{{ item.latest?.revenue ?? '—' }}</p></div>
-        <div><p class="text-muted">Đo lúc</p><p class="font-semibold">{{ item.latest ? new Date(item.latest.takenAt).toLocaleString('vi-VN') : '—' }}</p></div>
+        <div><p class="text-muted">Views</p><p class="font-semibold tabular-nums">{{ item.latest?.views ?? '-' }}</p></div>
+        <div><p class="text-muted">Clicks</p><p class="font-semibold tabular-nums">{{ item.latest?.clicks ?? '-' }}</p></div>
+        <div><p class="text-muted">Orders</p><p class="font-semibold tabular-nums">{{ item.latest?.orders ?? '-' }}</p></div>
+        <div><p class="text-muted">Doanh thu</p><p class="font-semibold tabular-nums">{{ item.latest?.revenue ?? '-' }}</p></div>
+        <div><p class="text-muted">Đo lúc</p><p class="font-semibold">{{ item.latest ? new Date(item.latest.takenAt).toLocaleString('vi-VN') : '-' }}</p></div>
       </div>
 
       <button v-if="draft.publicationId !== item.publicationId" type="button" class="btn btn-sm mt-3" :disabled="savingId !== null" @click="pick(item)">

@@ -86,11 +86,11 @@ async function submit(): Promise<void> {
     const started = items.filter((item) => item.workflowId !== null).length;
     if (started < items.length) {
       message.warning(
-        `Đã giao ${started}/${items.length} kịch bản; số còn lại lỗi khi khởi chạy — bấm “AI viết lại” ở mục Kịch bản.`,
+        `Đã giao ${started}/${items.length} kịch bản; số còn lại lỗi khi khởi chạy - bấm “AI viết lại” ở mục Kịch bản.`,
       );
     } else {
       message.success(
-        `AI đang viết ${items.length} kịch bản ở nền. Xong sẽ hiện ở mục Kịch bản — sau đó chuyển sang màn Video nếu muốn tạo video.`,
+        `AI đang viết ${items.length} kịch bản ở nền. Xong sẽ hiện ở mục Kịch bản - sau đó chuyển sang màn Video nếu muốn tạo video.`,
       );
     }
     emit('submitted', items.length);
@@ -149,7 +149,7 @@ async function submit(): Promise<void> {
     <section v-if="!props.fixedTemplate">
       <p class="form-label">Định dạng kịch bản</p>
       <p v-if="loadingTemplates" class="text-[0.85rem] text-muted">Đang tải định dạng…</p>
-      <p v-else-if="templates.length === 0" class="text-[0.85rem] text-muted">Chưa có định dạng nào — kiểm tra API
+      <p v-else-if="templates.length === 0" class="text-[0.85rem] text-muted">Chưa có định dạng nào - kiểm tra API
         `/api/templates`.</p>
       <div v-else class="grid gap-2 sm:grid-cols-2">
         <button v-for="item in templates" :key="item.id" type="button"

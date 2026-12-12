@@ -305,7 +305,7 @@ watch(
       <div class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="text-[1.15rem] font-bold">{{ productName }}</h2>
         <StatusBadge v-if="status" :status="status" />
-        <span class="badge bg-hover text-muted">v{{ versionNo ?? '—' }}</span>
+        <span class="badge bg-hover text-muted">v{{ versionNo ?? '-' }}</span>
         <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
       </div>
 
@@ -314,7 +314,7 @@ watch(
         class="mb-4 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-[0.9rem] text-primary-strong"
       >
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Video đã duyệt - đang render bản cuối. Khi render xong, video sẽ sang mục Đăng tải để bạn đăng lên nền tảng —
+        Video đã duyệt - đang render bản cuối. Khi render xong, video sẽ sang mục Đăng tải để bạn đăng lên nền tảng -
         trang tự cập nhật.
       </p>
       <div
@@ -336,14 +336,14 @@ watch(
       </div>
       <p v-else-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Worker đang xử lý ({{ statusLabel }}). Video sẽ tự quay lại hộp thư khi xong — trang tự cập nhật.
+        Worker đang xử lý ({{ statusLabel }}). Video sẽ tự quay lại hộp thư khi xong - trang tự cập nhật.
       </p>
       <p v-else-if="status === 'failed'" class="mb-4 rounded-lg bg-bad-soft px-4 py-3 text-[0.9rem] text-bad">
         <AppIcon name="triangle-alert" :size="16" class="mr-1.5 inline" />
         Video chưa hoàn tất<span v-if="detail.video.failedStep"> ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”</span>:
         {{ videoErrorMessage(detail.video.failedReason) }}
-        <span v-if="canApprove"> — bấm “Duyệt lại” để render lại bản cuối.</span>
-        <span v-else> — video chưa có phiên bản để duyệt lại; dùng nút tạo lại ở màn Video để tạo bản mới.</span>
+        <span v-if="canApprove"> - bấm “Duyệt lại” để render lại bản cuối.</span>
+        <span v-else> - video chưa có phiên bản để duyệt lại; dùng nút tạo lại ở màn Video để tạo bản mới.</span>
       </p>
       <p v-else-if="!canReview" class="mb-4 rounded-lg bg-hover px-4 py-3 text-[0.9rem] text-muted">
         Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
@@ -392,7 +392,7 @@ watch(
         class="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[0.8rem] leading-snug text-amber-800"
       >
         Bản hiện tại chưa có bản dựng<span v-if="detail.video.failedStep"> (lỗi ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”)</span>
-        — đang phát bản gần nhất v{{ lastPreview.versionNo }}.
+        - đang phát bản gần nhất v{{ lastPreview.versionNo }}.
       </p>
       <p
         v-if="activeRender?.error"

@@ -109,11 +109,11 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
     if (item.currentVersionId) {
       await videoApi.submitReview(item.id, { versionId: item.currentVersionId, decision: 'approve' });
       watchApproval(item.id, item.productName);
-      message.success(`Đã gửi tạo lại video cho “${item.productName}” — đang render lại bản cuối.`);
+      message.success(`Đã gửi tạo lại video cho “${item.productName}” - đang render lại bản cuối.`);
     } else {
       const created = await videoApi.createVideo({ productId: item.productId, templateId: item.templateId ?? undefined, channelId: item.channelId ?? undefined });
       watchApproval(created.video.id, item.productName);
-      message.success(`Đã tạo video mới cho “${item.productName}” — AI đang viết kịch bản.`);
+      message.success(`Đã tạo video mới cho “${item.productName}” - AI đang viết kịch bản.`);
     }
     // Bỏ lọc để thấy video vừa tạo/đang render; nếu đang xem tất cả thì tải lại tại chỗ.
     if (statusVideo.value === '') await loadVideos(true, true);

@@ -116,7 +116,7 @@ async function submit(): Promise<void> {
       <div>
         <p class="form-label">Khung cảnh</p>
         <p class="mb-2 text-[0.82rem] text-muted">
-          Đúng thứ tự muốn có trong kịch bản — tối đa {{ MAX_SCENES }} cảnh. Cảnh demo/proof nên dùng ảnh sản phẩm thật.
+          Đúng thứ tự muốn có trong kịch bản - tối đa {{ MAX_SCENES }} cảnh. Cảnh demo/proof nên dùng ảnh sản phẩm thật.
         </p>
         <ul class="space-y-2">
           <li v-for="(scene, index) in scenes" :key="index" class="rounded-xl border border-line p-3">

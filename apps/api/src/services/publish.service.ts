@@ -178,7 +178,10 @@ export function facebookOAuthStart(
 export interface FacebookOAuthCallbackResult {
   redirectUrl: string;
   pages: number;
+  failure?: { reason: FacebookOAuthFailure; databaseCode?: string | undefined };
 }
+
+type FacebookOAuthFailure = 'not_configured' | 'invalid_state' | 'exchange_failed' | 'pages_failed' | 'save_failed';
 
 function facebookReturnUrl(config: Pick<AppConfig, 'WEB_APP_URL'>, returnTo: FacebookOAuthReturnPath, query: Record<string, string>): string {
   return `${config.WEB_APP_URL.replace(/\/+$/, '')}${returnTo}?${new URLSearchParams(query)}`;
@@ -187,10 +190,11 @@ function facebookReturnUrl(config: Pick<AppConfig, 'WEB_APP_URL'>, returnTo: Fac
 export function facebookOAuthCancel(
   config: Pick<AppConfig, 'FB_APP_SECRET' | 'WEB_APP_URL'>,
   state: string,
-  reason: string,
 ): string {
   const signedState = config.FB_APP_SECRET ? verifyOAuthState(state, config.FB_APP_SECRET) : null;
-  return facebookReturnUrl(config, signedState?.returnTo ?? (signedState ? '/publishing' : '/channels'), { facebook: 'error', reason });
+  return facebookReturnUrl(config, signedState?.returnTo ?? (signedState ? '/publishing' : '/channels'), {
+    facebook: 'error', reason: 'cancelled',
+  });
 }
 
 /**
@@ -207,13 +211,14 @@ export async function facebookOAuthCallback(
 ): Promise<FacebookOAuthCallbackResult> {
   const state = config.FB_APP_SECRET ? verifyOAuthState(params.state, config.FB_APP_SECRET) : null;
   const returnTo = state?.returnTo ?? (state ? '/publishing' : '/channels');
-  const failed = (reason: string): FacebookOAuthCallbackResult => ({
+  const failed = (reason: FacebookOAuthFailure, databaseCode?: string): FacebookOAuthCallbackResult => ({
     redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'error', reason }),
     pages: 0,
+    failure: { reason, databaseCode },
   });
-  if (!config.FB_APP_ID || !config.FB_APP_SECRET) return failed('chưa cấu hình Facebook App');
+  if (!config.FB_APP_ID || !config.FB_APP_SECRET) return failed('not_configured');
 
-  if (!state) return failed('state không hợp lệ hoặc đã hết hạn, thử kết nối lại');
+  if (!state) return failed('invalid_state');
 
   const oauth = {
     appId: config.FB_APP_ID,
@@ -221,12 +226,15 @@ export async function facebookOAuthCallback(
     redirectUri: config.FB_OAUTH_REDIRECT,
     graphVersion: config.FB_GRAPH_VERSION,
   };
+  let failure: FacebookOAuthFailure = 'exchange_failed';
   try {
     const token = await exchangeFacebookCode(oauth, params.code);
+    failure = 'pages_failed';
     const pages = await listFacebookPages(oauth, token.accessToken);
     if (pages.length === 0) {
       return { redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'no_pages' }), pages: 0 };
     }
+    failure = 'save_failed';
     const key = parseCredentialsKey(config.CREDENTIALS_KEY);
     for (const page of pages) {
       const credentials: Record<string, unknown> = { pageId: page.id, accessToken: page.accessToken };
@@ -244,7 +252,10 @@ export async function facebookOAuthCallback(
       pages: pages.length,
     };
   } catch (err) {
-    return failed(err instanceof Error ? err.message : 'không hoàn tất được OAuth Facebook');
+    const cause: unknown = err instanceof Error ? (err.cause ?? err) : err;
+    const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+    // Lỗi Drizzle có thể chứa cả tham số SQL, bao gồm token của Page.
+    return failed(failure, failure === 'save_failed' && typeof code === 'string' && /^[A-Z0-9]{5}$/.test(code) ? code : undefined);
   }
 }
 

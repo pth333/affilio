@@ -15,8 +15,8 @@ const edgeTts = require('msedge-tts') as unknown as EdgeTtsModule;
 
 /** Giọng Edge có sẵn cho tiếng Việt; `name` khớp đúng giá trị lưu trong template. */
 export const EDGE_VI_VOICES = {
-  'vi-VN-HoaiMyNeural': 'Nữ — HoaiMy',
-  'vi-VN-NamMinhNeural': 'Nam — NamMinh',
+  'vi-VN-HoaiMyNeural': 'Nữ - HoaiMy',
+  'vi-VN-NamMinhNeural': 'Nam - NamMinh',
 } as const;
 
 export type EdgeVoiceName = keyof typeof EDGE_VI_VOICES;

@@ -1,5 +1,5 @@
 <template>
-  <NuxtLink to="/" class="flex items-end gap-2 text-fg select-none" aria-label="Affilio — về trang tổng quan">
+  <NuxtLink to="/" class="flex items-end gap-2 text-fg select-none" aria-label="Affilio - về trang tổng quan">
     <span class="flex items-end gap-[3px] pb-1" aria-hidden="true">
       <span class="h-[25px] w-[7px] -skew-x-[14deg] rounded-[2px] bg-primary" />
       <span class="h-[18px] w-[7px] -skew-x-[14deg] rounded-[2px] bg-primary/75" />

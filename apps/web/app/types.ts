@@ -43,6 +43,8 @@ export interface Product {
   category: string | null;
   /** URL ảnh chính; có trong response danh sách sản phẩm. */
   imageUrl?: string | null;
+  /** Trạng thái kịch bản AI; có trong response danh sách sản phẩm. */
+  aiScriptStatus?: ScriptStatus | null;
 }
 
 /** Ảnh sản phẩm (bảng `product_image` + asset trong storage). */
@@ -269,6 +271,7 @@ export interface LibraryProduct {
   description?: string | null;
   /** Ảnh sản phẩm: URL `/api/media/...` sau khi tải lên API. */
   imageUrl?: string | null;
+  aiScriptStatus: ScriptStatus | null;
   clips?: ProductClip[];
 }
 

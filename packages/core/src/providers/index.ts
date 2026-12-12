@@ -390,7 +390,7 @@ async function groqRun(
   if (!content) {
     // Model reasoning (gpt-oss) có thể tiêu hết max_tokens cho phần suy luận → content rỗng.
     throw new Error(
-      `Groq không trả về nội dung (finish_reason: ${choice?.finish_reason ?? 'không rõ'}) — thử tăng max_tokens hoặc giảm độ dài yêu cầu`,
+      `Groq không trả về nội dung (finish_reason: ${choice?.finish_reason ?? 'không rõ'}) - thử tăng max_tokens hoặc giảm độ dài yêu cầu`,
     );
   }
   return { content, tokens: parsed.data.usage?.total_tokens ?? null };

@@ -175,7 +175,7 @@ async function askApproveSelected(): Promise<void> {
       <template v-if="failedVideos.length">
         <div class="flex items-center gap-2 border-y border-line bg-bad-soft/40 px-4 py-2">
           <AppIcon name="triangle-alert" :size="14" class="text-bad" />
-          <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-bad uppercase">Lỗi — duyệt lại</p>
+          <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-bad uppercase">Lỗi - duyệt lại</p>
           <span class="badge ml-auto bg-bad-soft text-bad">{{ failedVideos.length }}</span>
         </div>
         <ul>

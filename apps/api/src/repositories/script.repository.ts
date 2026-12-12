@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, isNull, lt, or, product, script, scriptVersion, sql, template, video } from '@affilio/core';
+import { and, desc, eq, ilike, inArray, isNull, lt, or, product, script, scriptVersion, sql, template, video } from '@affilio/core';
 import type { Executor, ScriptOrigin, ScriptStatus, ScriptVersionSource } from '@affilio/core';
 
 /**
@@ -88,6 +88,26 @@ export async function listScripts(
     )
     .orderBy(desc(script.id))
     .limit(limit + 1);
+}
+
+/** Ưu tiên kịch bản AI đang viết, sau đó lấy trạng thái gần nhất của mỗi sản phẩm. */
+export async function productAiScriptStatusMap(
+  db: Executor,
+  workspaceId: string,
+  productIds: string[],
+): Promise<Map<string, ScriptStatus>> {
+  if (productIds.length === 0) return new Map();
+  const rows = await db
+    .selectDistinctOn([script.productId], { productId: script.productId, status: script.status })
+    .from(script)
+    .where(and(
+      eq(script.workspaceId, workspaceId),
+      eq(script.origin, 'ai'),
+      inArray(script.productId, productIds),
+      inArray(script.status, ['writing', 'ready', 'failed']),
+    ))
+    .orderBy(script.productId, desc(sql`${script.status} = 'writing'`), desc(script.updatedAt), desc(script.id));
+  return new Map(rows.map((row) => [row.productId, row.status]));
 }
 
 /** Tên sản phẩm của kịch bản (trang chi tiết hiện kèm). */
