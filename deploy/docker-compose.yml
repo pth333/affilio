@@ -129,7 +129,7 @@ services:
     <<: *app
     environment:
       <<: *app-env
-    working_dir: /app/apps/worker
+    working_dir: /affilio/apps/worker
     command: ["node", "--import", "tsx", "src/main.ts"]
     # Worker chờ activity đang chạy tối đa ~50s khi nhận SIGTERM.
     stop_grace_period: 60s

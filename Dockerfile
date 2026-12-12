@@ -3,7 +3,7 @@
 
 FROM node:24-slim AS deps
 RUN npm install -g pnpm@12.5.1
-WORKDIR /app
+WORKDIR /affilio
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/api/package.json apps/api/
@@ -21,8 +21,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage
-WORKDIR /app
-COPY --from=deps /app ./
+WORKDIR /affilio
+COPY --from=deps /affilio ./
 COPY packages/core packages/core
 COPY apps/api apps/api
 COPY apps/worker apps/worker
@@ -30,5 +30,5 @@ COPY apps/cli apps/cli
 RUN mkdir -p /data/storage && chown -R node:node /data
 USER node
 ENTRYPOINT ["tini", "--"]
-WORKDIR /app/apps/api
+WORKDIR /affilio/apps/api
 CMD ["node", "--import", "tsx", "src/server.ts"]
