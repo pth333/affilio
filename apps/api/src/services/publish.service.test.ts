@@ -1,19 +1,42 @@
 import { signOAuthState, type Db } from '@affilio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { facebookOAuthCallback } from '#src/services/publish.service.ts';
+import { facebookOAuthCallback, facebookOAuthCancel, facebookOAuthStart } from '#src/services/publish.service.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Facebook OAuth callback', () => {
-  it('trả mã lỗi an toàn khi không lưu được Page, kể cả khi lỗi SQL có token', async () => {
-    const config = {
-      FB_APP_ID: 'test-app',
-      FB_APP_SECRET: 'test-secret',
-      FB_OAUTH_REDIRECT: 'https://affilio.example/api/channels/facebook/oauth/callback',
-      FB_GRAPH_VERSION: 'v23.0',
-      CREDENTIALS_KEY: undefined,
-      WEB_APP_URL: 'https://affilio.example',
+  const config = {
+    FB_APP_ID: 'test-app',
+    FB_APP_SECRET: 'test-secret',
+    FB_OAUTH_REDIRECT: 'https://affilio.example/api/channels/facebook/oauth/callback',
+    FB_OAUTH_SCOPES: '',
+    FB_GRAPH_VERSION: 'v23.0',
+    CREDENTIALS_KEY: undefined,
+    WEB_APP_URL: 'https://affilio.example',
+  };
+
+  it.each(['/channels', '/publishing', undefined] as const)('quay về đúng trang khi returnTo là %s', async (returnTo) => {
+    const settings = { ...config, WEB_APP_URL: 'https://affilio.example/publishing' };
+    const session = { workspaceId: 'workspace-1', userId: 'user-1' };
+    const { url } = facebookOAuthStart(settings, session, returnTo);
+    const state = new URL(url).searchParams.get('state')!;
+    const expected = config.WEB_APP_URL + (returnTo ?? '/channels');
+    expect(facebookOAuthCancel(settings, state)).toBe(expected + '?facebook=error&reason=cancelled');
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-user-token' }))
+      .mockResolvedValueOnce(Response.json({ data: [{ id: 'page-1', name: 'Page mẫu', access_token: 'test-page-token' }] })));
+    const db = {
+      insert: vi.fn().mockReturnThis(),
+      values: vi.fn().mockReturnThis(),
+      onConflictDoUpdate: vi.fn().mockReturnThis(),
+      returning: vi.fn().mockResolvedValue([{ id: 'channel-1' }]),
     };
+    const result = await facebookOAuthCallback(db as unknown as Db, settings, { code: 'test-code', state });
+    expect(result.redirectUrl).toBe(expected + '?facebook=connected&pages=1');
+  });
+
+  it('trả mã lỗi an toàn khi không lưu được Page, kể cả khi lỗi SQL có token', async () => {
     const state = signOAuthState({
       workspaceId: 'workspace-1', userId: 'user-1', issuedAt: Date.now(), returnTo: '/channels',
     }, config.FB_APP_SECRET);

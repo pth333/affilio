@@ -64,21 +64,6 @@ async function toggleArchive(channel: PublishChannel): Promise<void> {
   }
 }
 
-async function duplicate(channel: PublishChannel): Promise<void> {
-  if (busyId.value) return;
-  busyId.value = channel.id;
-  try {
-    const copy = await channelApi.duplicate(channel.id);
-    setTab('active');
-    await refreshChannels();
-    message.success(`Đã tạo kênh “${copy.name}”`);
-  } catch {
-    // Interceptor hiển thị lỗi từ API.
-  } finally {
-    busyId.value = null;
-  }
-}
-
 function onProfileSaved(): void {
   editingChannel.value = null;
   void refreshChannels();
@@ -157,9 +142,6 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
         </button>
         <button type="button" class="icon-btn" title="Chỉnh định hướng" aria-label="Chỉnh định hướng" :disabled="busyId !== null" @click="editingChannel = channel">
           <AppIcon name="sliders-horizontal" :size="17" />
-        </button>
-        <button type="button" class="icon-btn" title="Nhân bản" aria-label="Nhân bản" :disabled="busyId !== null" @click="duplicate(channel)">
-          <AppIcon name="copy" :size="17" />
         </button>
         <button type="button" class="icon-btn" :title="channel.archivedAt ? 'Khôi phục' : 'Lưu trữ'" :aria-label="channel.archivedAt ? 'Khôi phục' : 'Lưu trữ'" :disabled="busyId !== null" @click="toggleArchive(channel)">
           <AppIcon :name="channel.archivedAt ? 'rotate-ccw' : 'download'" :size="17" />

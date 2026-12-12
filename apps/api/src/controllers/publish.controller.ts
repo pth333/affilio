@@ -17,7 +17,6 @@ import {
   addMetrics as addMetricsService,
   confirmPublished,
   connectChannel,
-  copyChannel,
   disconnectChannel,
   editChannel,
   facebookOAuthCallback,
@@ -52,12 +51,6 @@ export const publishController = {
     const { id } = validate(channelParamsSchema, req.params);
     const body = validate(updateChannelSchema, req.body);
     return reply.send(await editChannel(db, session.workspaceId, id, body));
-  },
-
-  async copyChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
-    const { db, session } = req.server.deps;
-    const { id } = validate(channelParamsSchema, req.params);
-    return reply.status(201).send(await copyChannel(db, session.workspaceId, id));
   },
 
   /** Nối kênh mới; dán accessToken khi đã có app OAuth, bỏ trống thì tạo kênh stub để chạy thử. */

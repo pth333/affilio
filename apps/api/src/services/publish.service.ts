@@ -5,7 +5,6 @@ import {
   createChannel,
   createPublication as createPublicationRecord,
   deleteChannel,
-  duplicateChannel,
   encryptCredentials,
   exchangeFacebookCode,
   FB_DEFAULT_SCOPES,
@@ -109,12 +108,6 @@ export async function editChannel(db: Db, workspaceId: string, id: string, input
   return toChannelView(row);
 }
 
-export async function copyChannel(db: Db, workspaceId: string, id: string): Promise<ChannelView> {
-  const row = await duplicateChannel(db, workspaceId, id);
-  if (!row) throw notFound('Không tìm thấy kênh');
-  return toChannelView(row);
-}
-
 export async function requireActiveChannel(db: Db, workspaceId: string, id?: string): Promise<void> {
   if (!id) return;
   const row = await findChannel(db, workspaceId, id);
@@ -155,7 +148,7 @@ export interface FacebookOAuthStartView {
 export function facebookOAuthStart(
   config: Pick<AppConfig, 'FB_APP_ID' | 'FB_APP_SECRET' | 'FB_OAUTH_REDIRECT' | 'FB_OAUTH_SCOPES' | 'FB_GRAPH_VERSION'>,
   session: { workspaceId: string; userId: string },
-  returnTo: FacebookOAuthReturnPath = '/publishing',
+  returnTo: FacebookOAuthReturnPath = '/channels',
 ): FacebookOAuthStartView {
   if (!config.FB_APP_ID || !config.FB_APP_SECRET) {
     throw conflict('Chưa cấu hình Facebook App: thiếu FB_APP_ID / FB_APP_SECRET');
@@ -184,7 +177,9 @@ export interface FacebookOAuthCallbackResult {
 type FacebookOAuthFailure = 'not_configured' | 'invalid_state' | 'exchange_failed' | 'pages_failed' | 'save_failed';
 
 function facebookReturnUrl(config: Pick<AppConfig, 'WEB_APP_URL'>, returnTo: FacebookOAuthReturnPath, query: Record<string, string>): string {
-  return `${config.WEB_APP_URL.replace(/\/+$/, '')}${returnTo}?${new URLSearchParams(query)}`;
+  const url = new URL(returnTo, config.WEB_APP_URL);
+  url.search = new URLSearchParams(query).toString();
+  return url.href;
 }
 
 export function facebookOAuthCancel(
@@ -192,7 +187,7 @@ export function facebookOAuthCancel(
   state: string,
 ): string {
   const signedState = config.FB_APP_SECRET ? verifyOAuthState(state, config.FB_APP_SECRET) : null;
-  return facebookReturnUrl(config, signedState?.returnTo ?? (signedState ? '/publishing' : '/channels'), {
+  return facebookReturnUrl(config, signedState?.returnTo ?? '/channels', {
     facebook: 'error', reason: 'cancelled',
   });
 }
@@ -210,7 +205,7 @@ export async function facebookOAuthCallback(
   params: { code: string; state: string },
 ): Promise<FacebookOAuthCallbackResult> {
   const state = config.FB_APP_SECRET ? verifyOAuthState(params.state, config.FB_APP_SECRET) : null;
-  const returnTo = state?.returnTo ?? (state ? '/publishing' : '/channels');
+  const returnTo = state?.returnTo ?? '/channels';
   const failed = (reason: FacebookOAuthFailure, databaseCode?: string): FacebookOAuthCallbackResult => ({
     redirectUrl: facebookReturnUrl(config, returnTo, { facebook: 'error', reason }),
     pages: 0,

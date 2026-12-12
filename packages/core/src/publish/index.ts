@@ -110,30 +110,6 @@ export async function updateChannel(
   return row ?? null;
 }
 
-export async function duplicateChannel(db: Db, workspaceId: string, id: string): Promise<ChannelRow | null> {
-  const source = await findChannel(db, workspaceId, id);
-  if (!source) return null;
-
-  const copyId = newId('channel');
-  const name = `${source.name.slice(0, 69)} (bản sao)`;
-  const values = {
-    id: copyId,
-    workspaceId,
-    platform: source.platform,
-    name,
-    category: source.category,
-    series: source.series,
-    tone: source.tone,
-  };
-  const [copy] = await db.insert(channel).values(values).onConflictDoNothing().returning();
-  if (copy) return copy;
-  const [numberedCopy] = await db.insert(channel)
-    .values({ ...values, name: `${name.slice(0, 71)} ${copyId.slice(-8)}` })
-    .returning();
-  if (!numberedCopy) throw new Error('không nhân bản được kênh');
-  return numberedCopy;
-}
-
 /** Tạo kênh; trùng `(platform, name)` thì cập nhật tài khoản/credential (nối lại token). */
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRow> {
   const [row] = await db

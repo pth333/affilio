@@ -13,8 +13,6 @@ export const channelApi = {
     http.get<{ items: ChannelOverview[]; summary: { ready: number; published: number } }>(`${CHANNELS}/overview`, { ...config, params: { days } }),
   update: (id: string, body: Partial<ChannelProfile> & { archived?: boolean }, config?: AxiosRequestConfig) =>
     http.patch<PublishChannel>(`${CHANNELS}/${encodeURIComponent(id)}`, body, config),
-  duplicate: (id: string, config?: AxiosRequestConfig) =>
-    http.post<PublishChannel>(`${CHANNELS}/${encodeURIComponent(id)}/duplicate`, undefined, config),
   /** URL đăng nhập Facebook (OAuth) — user không phải dán token tay. */
   facebookStart: (returnTo: '/channels' | '/publishing', config?: AxiosRequestConfig) =>
     http.get<{ url: string }>(`${CHANNELS}/facebook/oauth/start`, { ...config, params: { returnTo } }),
