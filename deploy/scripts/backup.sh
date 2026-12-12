@@ -13,8 +13,9 @@ echo "[$(date -u +%FT%TZ)] backup $STAMP"
 docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "backups/db-$STAMP.dump.partial"
 mv "backups/db-$STAMP.dump.partial" "backups/db-$STAMP.dump"
 
-docker compose run --rm --no-deps -T -v "$PWD/backups:/backups" --entrypoint tar worker \
-  -czf "/backups/storage-$STAMP.tar.gz" -C /data storage
+docker compose run --rm --no-deps -T --entrypoint tar worker \
+  -czf - -C /data storage > "backups/storage-$STAMP.tar.gz.partial"
+mv "backups/storage-$STAMP.tar.gz.partial" "backups/storage-$STAMP.tar.gz"
 
 # Xoá bản cũ trong thư mục backups, giữ KEEP bản mới nhất mỗi loại.
 prune() {
