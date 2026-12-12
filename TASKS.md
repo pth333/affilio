@@ -251,6 +251,10 @@ File quan trọng nhất:
 
 Prod: `deploy/docker-compose.yml` gồm `postgres`, `temporal-schema` (job tạo schema), `temporal`, `temporal-init` (tạo namespace), `temporal-ui`, `api`, `worker`, `web`, `caddy`.
 
+Workflow Deploy chép `deploy/temporal/dynamicconfig.yaml` lên `/opt/affilio/temporal/dynamicconfig.yaml` để Compose mount cấu hình cho Temporal Server.
+
+Script backup truyền file nén `storage` từ container worker tới tiến trình chạy trên VPS. Tiến trình trên VPS ghi file vào `backups/` và đổi tên sau khi nén thành công.
+
 ## 4. Mô hình dữ liệu (27 bảng)
 
 Quy ước:

@@ -8,10 +8,9 @@ Mở đường dẫn HTTPS do quản trị viên Affilio cung cấp. Khi trình 
 
 | Trường | Giá trị |
 |---|---|
-| Tên người dùng | `admin` theo cấu hình mẫu. Nếu máy chủ dùng tên khác, quản trị viên sẽ cung cấp tên đã đặt trong `BASIC_AUTH_USER`. |
-| Mật khẩu | Xin quản trị viên Affilio chia sẻ mật khẩu của máy chủ qua kênh riêng. |
+| Tên người dùng | `admin` |
+| Mật khẩu | `affilio` |
 
-Nếu trình duyệt hỏi lại mật khẩu, hãy kiểm tra đúng địa chỉ máy chủ và tài khoản với quản trị viên. Caddy dùng `BASIC_AUTH_HASH` để xác minh mật khẩu. Giá trị băm này không dùng được để đăng nhập.
 
 ## Cấu trúc
 
