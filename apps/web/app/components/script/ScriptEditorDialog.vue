@@ -4,6 +4,7 @@
 //   - AI viết lại: AI viết lại toàn bộ ở nền, popup đóng ngay
 //   - Tạo video: lưu nếu đang sửa dở rồi dựng video từ đúng phiên bản đó (server kiểm luật lại)
 //   - Lưu trữ: ẩn khỏi danh sách, video đã tạo không bị ảnh hưởng
+import { canTransitionScript, canUseScript } from '#affilio-state';
 import type { ScriptDetailView } from '~/api/script';
 import { SCRIPT_STATUS_LABEL, type ScriptTemplate } from '~/types';
 
@@ -37,8 +38,9 @@ const productId = ref('');
 const isCreate = computed(() => currentId.value === null);
 const busy = computed(() => loading.value || action.value !== null);
 const status = computed(() => detail.value?.script.status ?? null);
-const isReady = computed(() => status.value === 'ready' && detail.value?.version !== null);
-const canRegenerate = computed(() => status.value === 'ready' || status.value === 'failed');
+const isReady = computed(() => !!status.value && canUseScript(status.value, detail.value?.version?.id ?? null));
+const canRegenerate = computed(() => !!status.value && canTransitionScript(status.value, 'writing'));
+const canArchive = computed(() => !!status.value && canTransitionScript(status.value, 'archived'));
 const hasEmptyScene = computed(() => scenes.value.length === 0 || scenes.value.some((scene) => scene.narration.trim().length === 0));
 const isDirty = computed(() => {
   const saved = detail.value?.version?.spec.scenes;
@@ -75,30 +77,36 @@ function scenesFromDetail(data: ScriptDetailView): EditorScene[] {
   }));
 }
 
+const editorRequest = createLatestRequest();
+
 async function loadDetail(id: string): Promise<void> {
+  const current = editorRequest.begin();
   loading.value = true;
   try {
     const data = await scriptApi.getScriptDetail(id);
+    if (!current()) return;
     detail.value = data;
     scenes.value = scenesFromDetail(data);
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 
 async function loadTemplates(): Promise<void> {
+  const current = editorRequest.begin();
   loading.value = true;
   try {
     const { items } = await templateApi.getTemplates();
+    if (!current()) return;
     templates.value = items;
     templateId.value = items[0]?.id ?? '';
     scenes.value = scenesFromTemplate(items[0] ?? null);
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 
@@ -115,7 +123,11 @@ function changeTemplate(id: string): void {
 watch(
   () => [props.open, props.scriptId] as const,
   ([open, id]) => {
-    if (!open) return;
+    if (!open) {
+      editorRequest.invalidate();
+      loading.value = false;
+      return;
+    }
     currentId.value = id;
     detail.value = null;
     scenes.value = [];
@@ -330,7 +342,7 @@ async function archive(): Promise<void> {
           <template v-else-if="isDirty">Có thay đổi chưa lưu.</template>
         </p>
         <div class="flex flex-wrap gap-2">
-          <button v-if="!isCreate && canRegenerate" type="button" class="btn" :disabled="busy" @click="archive">
+          <button v-if="!isCreate && canArchive" type="button" class="btn" :disabled="busy" @click="archive">
             {{ action === 'archive' ? 'Đang lưu trữ…' : 'Lưu trữ' }}
           </button>
           <button v-if="!isCreate && canRegenerate" type="button" class="btn" :disabled="busy" @click="regenerate">

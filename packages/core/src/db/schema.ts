@@ -12,7 +12,11 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { CHANNEL_STATUSES, PUBLISH_STATUSES, REVIEW_DECISIONS, SCRIPT_STATUSES, VIDEO_STATUSES } from '#src/state.ts';
 import type { VideoSpec } from '#src/spec/schema.ts';
+
+export { CHANNEL_STATUSES, PUBLISH_STATUSES, REVIEW_DECISIONS, SCRIPT_STATUSES, VIDEO_STATUSES };
+export type { PublishStatus, ReviewDecision, ScriptStatus, VideoStatus } from '#src/state.ts';
 
 /** Quy ước: ID ULID dạng text, thời gian timestamptz (UTC), JSON là jsonb. */
 const createdAt = () => timestamp('created_at', { withTimezone: true }).defaultNow().notNull();
@@ -210,32 +214,10 @@ export const batch = pgTable(
 
 // ───────────────────────── Video, duyệt và render ─────────────────────────
 
-export const VIDEO_STATUSES = [
-  'queued',
-  'drafting',
-  'auto_check',
-  'previewing',
-  'pending_review',
-  'approved',
-  'rendering',
-  'ready',
-  'published',
-  'rejected_auto',
-  'rejected',
-  'needs_changes',
-  'revising',
-  'failed',
-] as const;
-export type VideoStatus = (typeof VIDEO_STATUSES)[number];
-
 // ───────────────────────── Kịch bản (quản lý riêng, tạo được nhiều video) ─────────────────────────
 
 export const SCRIPT_ORIGINS = ['ai', 'manual'] as const;
 export type ScriptOrigin = (typeof SCRIPT_ORIGINS)[number];
-
-/** writing: AI đang viết · ready: dùng được · failed: AI viết lỗi · archived: đã lưu trữ (ẩn, không xoá). */
-export const SCRIPT_STATUSES = ['writing', 'ready', 'failed', 'archived'] as const;
-export type ScriptStatus = (typeof SCRIPT_STATUSES)[number];
 
 export const script = pgTable(
   'script',
@@ -369,9 +351,6 @@ export const videoCheck = pgTable(
   },
   (t) => [index('video_check_version_idx').on(t.videoVersionId)],
 );
-
-export const REVIEW_DECISIONS = ['approve', 'reject', 'needs_changes'] as const;
-export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
 
 export const review = pgTable(
   'review',
@@ -582,7 +561,6 @@ export const PLATFORMS = ['tiktok', 'facebook', 'youtube', 'shopee'] as const;
 
 /** Kênh đã nối với nền tảng: mỗi kênh giữ thông tin tài khoản + credential để worker đăng video. */
 export const CHANNEL_MODES = ['stub', 'oauth'] as const;
-export const CHANNEL_STATUSES = ['connected', 'expired', 'disabled'] as const;
 
 export const channel = pgTable(
   'channel',
@@ -614,9 +592,6 @@ export const channel = pgTable(
     index('channel_ws_platform_idx').on(t.workspaceId, t.platform),
   ],
 );
-
-export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
-export type PublishStatus = (typeof PUBLISH_STATUSES)[number];
 
 export const publication = pgTable(
   'publication',

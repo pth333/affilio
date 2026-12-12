@@ -18,7 +18,9 @@ import {
   buildTextBurnArgs,
   buildTextFilters,
   callProvider,
-  canFinalRender,
+  canRunFinalRender,
+  draftOutcome,
+  PREVIEW_STATUSES,
   checkHardRules,
   channel,
   claimPublication,
@@ -500,6 +502,9 @@ export function createActivities(deps: WorkerDeps) {
 
       // Lần thử trước đã commit xong nhưng chết trước khi báo về Temporal → trả lại đúng kết quả cũ.
       const done = row.video.currentVersionId;
+      if (confirmedVersionId && done !== confirmedVersionId) {
+        return { kind: 'skipped', reason: 'phiên bản đã xác nhận không còn là bản hiện tại' };
+      }
       if (done && (row.video.status === 'previewing' || row.video.status === 'rejected_auto')) {
         return { kind: 'drafted', versionId: done, passed: row.video.status === 'previewing' };
       }
@@ -539,7 +544,7 @@ export function createActivities(deps: WorkerDeps) {
       const passed = rules.every((rule) => rule.passed);
       // Kịch bản người dùng đã duyệt: chỉ ghi nhận luật cứng để họ thấy, không tự loại khỏi hộp duyệt.
       const approved = Boolean(confirmedVersionId);
-      const nextStatus = approved || passed ? 'previewing' : 'rejected_auto';
+      const outcome = draftOutcome(approved, passed);
 
       const versionId = await db.transaction(async (tx) => {
         // Phiên bản đã xác nhận thì giữ nguyên, không sinh thêm phiên bản trùng nội dung.
@@ -555,7 +560,8 @@ export function createActivities(deps: WorkerDeps) {
         }
         if (!confirmedVersionId) await transitionVideo(tx, { videoId, from: ['drafting'], to: 'auto_check' });
         await tx.insert(videoCheck).values({ id: newId('videoCheck'), videoVersionId: id, rules, passed });
-        await transitionVideo(tx, { videoId, from: ['auto_check'], to: nextStatus });
+        const moved = await transitionVideo(tx, { videoId, expectedVersionId: id, from: ['auto_check'], to: outcome.status });
+        if (!moved) throw new Error('trạng thái hoặc phiên bản video vừa đổi trong lúc lưu nháp');
         return id;
       });
 
@@ -563,7 +569,7 @@ export function createActivities(deps: WorkerDeps) {
         { versionId, passed, approved, failedRules: rules.filter((r) => !r.passed).map((r) => r.rule) },
         'đã lưu kịch bản',
       );
-      return { kind: 'drafted', versionId, passed };
+      return { kind: 'drafted', versionId, passed: outcome.preview };
     },
 
     /**
@@ -695,8 +701,7 @@ export function createActivities(deps: WorkerDeps) {
       const log = activityLog();
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
       // Cho phép render lại từ `pending_review` (version chưa có mp4 hoặc vừa sửa cảnh).
-      const renderable = v?.status === 'previewing' || v?.status === 'pending_review';
-      if (!v || !renderable || v.currentVersionId !== versionId) {
+      if (!v || !PREVIEW_STATUSES.includes(v.status) || v.currentVersionId !== versionId) {
         return { kind: 'skipped', reason: `preview không còn cần (trạng thái ${v?.status ?? 'không còn video'})` };
       }
 
@@ -732,7 +737,8 @@ export function createActivities(deps: WorkerDeps) {
         signal: ctx.cancellationSignal,
       });
 
-      await transitionVideo(db, { videoId, from: [v.status], to: 'pending_review' });
+      const moved = await transitionVideo(db, { videoId, expectedVersionId: versionId, from: [v.status], to: 'pending_review' });
+      if (!moved) return { kind: 'skipped', reason: 'video đã đổi trong khi dựng preview' };
       log.info({ versionId, assetId: rendered.assetId, storageKey: rendered.storageKey, durationSec: rendered.durationSec }, 'preview xong, chờ duyệt');
       return { kind: 'done' };
     },
@@ -745,13 +751,13 @@ export function createActivities(deps: WorkerDeps) {
       const [v] = await db.select().from(video).where(eq(video.id, videoId));
       if (!v) return { kind: 'skipped', reason: 'video không còn tồn tại' };
       // Cổng duyệt: chỉ render đúng bản đã duyệt và đang là bản hiện tại.
-      if (v.status === 'approved' && !canFinalRender(v)) {
-        return { kind: 'skipped', reason: 'bản hiện tại chưa được duyệt' };
+      if (!canRunFinalRender(v, versionId)) {
+        return { kind: 'skipped', reason: 'phiên bản không còn chờ render bản cuối' };
       }
-      if (v.status !== 'approved' && v.status !== 'rendering') {
-        return { kind: 'skipped', reason: `video đang ở trạng thái ${v.status}` };
+      if (v.status === 'approved') {
+        const claimed = await transitionVideo(db, { videoId, expectedVersionId: versionId, from: ['approved'], to: 'rendering' });
+        if (!claimed) return { kind: 'skipped', reason: 'video vừa đổi trạng thái' };
       }
-      if (v.status === 'approved') await transitionVideo(db, { videoId, from: ['approved'], to: 'rendering' });
 
       const [version] = await db.select().from(videoVersion).where(eq(videoVersion.id, versionId));
       if (!version) return { kind: 'skipped', reason: 'không tìm thấy phiên bản video' };
@@ -785,7 +791,8 @@ export function createActivities(deps: WorkerDeps) {
         signal: ctx.cancellationSignal,
       });
 
-      await transitionVideo(db, { videoId, from: ['rendering'], to: 'ready' });
+      const moved = await transitionVideo(db, { videoId, expectedVersionId: versionId, from: ['rendering'], to: 'ready' });
+      if (!moved) return { kind: 'skipped', reason: 'video đã đổi trong khi render' };
       log.info({ versionId, assetId: rendered.assetId, storageKey: rendered.storageKey, durationSec: rendered.durationSec }, 'render cuối xong');
       return { kind: 'done' };
     },
@@ -808,7 +815,11 @@ export function createActivities(deps: WorkerDeps) {
       if (loaded.publication.workspaceId !== workspaceId) return { kind: 'skipped', reason: 'bản ghi đăng thuộc workspace khác' };
       if (loaded.publication.status === 'published') return { kind: 'skipped', reason: 'video này đã đăng rồi' };
       if (!loaded.channel) return { kind: 'skipped', reason: 'bản ghi đăng không gắn kênh (đăng tay)' };
-      if (!loaded.videoStorageKey) return { kind: 'skipped', reason: 'không tìm thấy mp4 bản final' };
+      if (!loaded.videoStorageKey) {
+        const reason = 'không tìm thấy mp4 bản final';
+        await failPublication(db, { publicationId, error: reason });
+        return { kind: 'skipped', reason };
+      }
 
       const claimed = await claimPublication(db, publicationId);
       if (!claimed) return { kind: 'skipped', reason: 'bản ghi đăng đang được xử lý ở nơi khác' };
@@ -825,7 +836,8 @@ export function createActivities(deps: WorkerDeps) {
           caption: loaded.publication.caption ?? '',
           signal: ctx.cancellationSignal,
         });
-        await completePublication(db, { publicationId, externalId: result.externalId, url: result.url });
+        const completed = await completePublication(db, { publicationId, externalId: result.externalId, url: result.url });
+        if (!completed) return { kind: 'skipped', reason: 'lượt đăng đã được xác nhận' };
         log.info({ publicationId, platform: loaded.publication.platform, url: result.url }, 'đã đăng video lên kênh');
         return { kind: 'published' };
       } catch (err) {
@@ -836,8 +848,8 @@ export function createActivities(deps: WorkerDeps) {
       }
     },
 
-    async markVideoFailed({ videoId, step, reason }: MarkFailedInput): Promise<void> {
-      await markVideoFailed(db, videoId, step, reason);
+    async markVideoFailed({ videoId, step, reason, versionId }: MarkFailedInput): Promise<void> {
+      await markVideoFailed(db, videoId, step, reason, versionId);
       activityLog().error({ videoId, step, reason }, 'video thất bại');
     },
   };

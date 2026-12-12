@@ -4,26 +4,26 @@ import { videoApi } from '~/api/video';
 import { message } from '~/composables/useMessage';
 import type { RealtimeEvent, VideoStatus } from '~/types';
 import { videoErrorMessage } from '~/utils/helpers';
+import { PUBLISHABLE_VIDEO_STATUSES } from '#affilio-state';
 
 interface WatchedApproval {
   videoId: string;
   productName: string;
-  startedAt: number;
+  timeout: ReturnType<typeof setTimeout>;
+  revision: number;
 }
 
-/** Render cuối có thể chạy tới 30 phút; giữ theo dõi dư ra rồi bỏ cho khỏi treo vô hạn. */
 const WATCH_TIMEOUT_MS = 45 * 60_000;
-
-/** Trạng thái coi như có kết quả (không cần theo dõi nữa): riêng failed/ready có toast. */
 const TERMINAL_STATUSES: readonly VideoStatus[] = ['pending_review', 'rejected', 'rejected_auto'];
-
-const watched = ref<WatchedApproval[]>([]);
+const watched = new Map<string, WatchedApproval>();
 let source: EventSource | null = null;
 
-function unwatch(videoId: string): void {
-  watched.value = watched.value.filter((item) => item.videoId !== videoId);
-  if (watched.value.length === 0 && source) {
-    source.close();
+function unwatch(item: WatchedApproval): void {
+  if (watched.get(item.videoId) !== item) return;
+  clearTimeout(item.timeout);
+  watched.delete(item.videoId);
+  if (!watched.size) {
+    source?.close();
     source = null;
   }
 }
@@ -36,73 +36,54 @@ async function detailOf(videoId: string) {
   }
 }
 
-/** Xử lý một trạng thái mới của video đang theo dõi (toast + bỏ theo dõi khi xong). */
-async function settle(item: WatchedApproval, status: string, failedReason?: string | null): Promise<void> {
-  if (status === 'failed') {
-    const detail = failedReason ? null : await detailOf(item.videoId);
-    message.error(`Video “${item.productName}” chưa hoàn tất: ${videoErrorMessage(failedReason ?? detail?.video.failedReason ?? null)}`);
-    unwatch(item.videoId);
-    return;
-  }
-  if (status === 'ready' || status === 'published') {
+/** Một event mới hơn luôn thắng lần đồng bộ đang chờ API, kể cả khi theo dõi lại cùng ID. */
+async function sync(item: WatchedApproval, status?: VideoStatus): Promise<void> {
+  const revision = ++item.revision;
+  const detail = !status || status === 'failed' ? await detailOf(item.videoId) : null;
+  if (watched.get(item.videoId) !== item || item.revision !== revision) return;
+  const current = detail?.video.status ?? status;
+  if (!current) return; // Lỗi mạng tạm thời, tiếp tục nghe SSE.
+  if (current === 'failed') {
+    message.error(`Video “${item.productName}” chưa hoàn tất: ${videoErrorMessage(detail?.video.failedReason ?? null)}`);
+  } else if (PUBLISHABLE_VIDEO_STATUSES.includes(current)) {
     message.success(`Video “${item.productName}” đã render xong. Vào mục Đăng tải để đăng lên nền tảng.`);
-    unwatch(item.videoId);
+  } else if (!TERMINAL_STATUSES.includes(current)) {
     return;
   }
-  if (TERMINAL_STATUSES.includes(status as VideoStatus)) {
-    unwatch(item.videoId);
-    return;
-  }
-  if (Date.now() - item.startedAt > WATCH_TIMEOUT_MS) unwatch(item.videoId);
-}
-
-async function handleVideoEvent(event: Extract<RealtimeEvent, { type: 'video' }>): Promise<void> {
-  const item = watched.value.find((entry) => entry.videoId === event.videoId);
-  if (!item) return;
-  await settle(item, event.status);
-}
-
-/** Kết nối lại (hoặc mở lần đầu) thì đồng bộ trạng thái đang theo dõi — không bỏ lỡ event khi mất mạng. */
-async function resyncWatched(): Promise<void> {
-  await Promise.all(
-    [...watched.value].map(async (item) => {
-      const detail = await detailOf(item.videoId);
-      if (!detail) {
-        unwatch(item.videoId);
-        return;
-      }
-      await settle(item, detail.video.status, detail.video.failedReason);
-    }),
-  );
+  unwatch(item);
 }
 
 function ensureSource(): void {
   if (source) return;
-  source = new EventSource('/api/events');
-  source.addEventListener('video', ((messageEvent: MessageEvent<string>) => {
+  const connection = new EventSource('/api/events');
+  source = connection;
+  connection.addEventListener('video', ((messageEvent: MessageEvent<string>) => {
+    if (source !== connection) return;
     try {
       const event = JSON.parse(messageEvent.data) as RealtimeEvent;
-      if (event.type === 'video') void handleVideoEvent(event);
+      if (event.type !== 'video') return;
+      const item = watched.get(event.videoId);
+      if (item) void sync(item, event.status);
     } catch {
-      // Payload lạ thì bỏ qua.
+      // Bỏ qua dữ liệu không hợp lệ.
     }
   }) as EventListener);
-  source.addEventListener('open', () => {
-    if (watched.value.length > 0) void resyncWatched();
+  connection.addEventListener('open', () => {
+    if (source === connection) for (const item of watched.values()) void sync(item);
   });
 }
 
 export function useApprovalWatch() {
-  /** Bắt đầu theo dõi một video vừa tạo/duyệt; gọi sau khi API trả thành công. */
   function watchApproval(videoId: string, productName: string): void {
-    if (!videoId || watched.value.some((item) => item.videoId === videoId)) return;
-    // Dọn mục quá hạn trước khi thêm mới (không cần timer riêng).
-    const now = Date.now();
-    watched.value = [
-      ...watched.value.filter((item) => now - item.startedAt <= WATCH_TIMEOUT_MS),
-      { videoId, productName, startedAt: now },
-    ];
+    if (!videoId || watched.has(videoId)) return;
+    const item: WatchedApproval = {
+      videoId, productName, revision: 0,
+      timeout: setTimeout(() => unwatch(item), WATCH_TIMEOUT_MS),
+    };
+    watched.set(videoId, item);
     ensureSource();
+    // Nếu dùng lại kết nối đang mở thì sẽ không có sự kiện open cho video mới.
+    if (source?.readyState === EventSource.OPEN) void sync(item);
   }
 
   return { watchApproval };

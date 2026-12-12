@@ -50,8 +50,8 @@ function failureMessage(err: unknown): string {
 }
 
 /** Hết lượt thử (hoặc bị huỷ) → đưa video về failed, kể cả khi workflow đang bị cancel. */
-async function failVideo(videoId: string, step: string, err: unknown): Promise<void> {
-  await CancellationScope.nonCancellable(() => local.markVideoFailed({ videoId, step, reason: failureMessage(err) }));
+async function failVideo(videoId: string, step: string, err: unknown, versionId?: string): Promise<void> {
+  await CancellationScope.nonCancellable(() => local.markVideoFailed({ videoId, step, reason: failureMessage(err), ...(versionId ? { versionId } : {}) }));
 }
 
 /**
@@ -79,6 +79,7 @@ export async function scriptWriteWorkflow(input: ScriptWriteInput): Promise<Scri
 /** Viết nháp → kiểm tra luật cứng → (đạt) dựng preview → chờ duyệt. */
 export async function videoDraftWorkflow(input: VideoDraftInput): Promise<DraftWorkflowResult> {
   let step = 'drafting';
+  let previewVersion: string | undefined;
   try {
     for (;;) {
       const draft = await llm.draftVideo(input);
@@ -91,13 +92,14 @@ export async function videoDraftWorkflow(input: VideoDraftInput): Promise<DraftW
       if (!draft.passed) return { outcome: 'rejected_auto', versionId: draft.versionId };
 
       step = 'previewing';
-      const preview = await render.renderPreview({ ...input, versionId: draft.versionId });
+      previewVersion = draft.versionId;
+      const preview = await render.renderPreview({ ...input, versionId: previewVersion });
       return preview.kind === 'done'
         ? { outcome: 'pending_review', versionId: draft.versionId }
         : { outcome: 'preview_skipped', versionId: draft.versionId, reason: preview.reason };
     }
   } catch (err) {
-    await failVideo(input.videoId, step, err);
+    await failVideo(input.videoId, step, err, previewVersion);
     throw err;
   }
 }
@@ -108,7 +110,7 @@ export async function videoRenderFinalWorkflow(input: VideoRenderFinalInput): Pr
     const result = await render.renderFinal(input);
     return result.kind === 'done' ? { outcome: 'ready' } : { outcome: 'skipped', reason: result.reason };
   } catch (err) {
-    await failVideo(input.videoId, 'rendering', err);
+    await failVideo(input.videoId, 'rendering', err, input.versionId);
     throw err;
   }
 }
@@ -119,7 +121,7 @@ export async function videoPreviewWorkflow(input: VideoRenderFinalInput): Promis
     const result = await render.renderPreview(input);
     return result.kind === 'done' ? { outcome: 'pending_review' } : { outcome: 'skipped', reason: result.reason };
   } catch (err) {
-    await failVideo(input.videoId, 'previewing', err);
+    await failVideo(input.videoId, 'previewing', err, input.versionId);
     throw err;
   }
 }
@@ -127,6 +129,7 @@ export async function videoPreviewWorkflow(input: VideoRenderFinalInput): Promis
 /** AI sửa một cảnh → dựng preview cho phiên bản mới → quay lại hộp duyệt. */
 export async function videoReviseWorkflow(input: VideoReviseInput): Promise<ReviseWorkflowResult> {
   let step = 'revising';
+  let previewVersion: string | undefined;
   try {
     for (;;) {
       const revised = await llm.reviseScene(input);
@@ -138,13 +141,14 @@ export async function videoReviseWorkflow(input: VideoReviseInput): Promise<Revi
       if (revised.kind === 'skipped') return { outcome: 'skipped', reason: revised.reason };
 
       step = 'previewing';
-      const preview = await render.renderPreview({ workspaceId: input.workspaceId, videoId: input.videoId, versionId: revised.versionId });
+      previewVersion = revised.versionId;
+      const preview = await render.renderPreview({ workspaceId: input.workspaceId, videoId: input.videoId, versionId: previewVersion });
       return preview.kind === 'done'
         ? { outcome: 'pending_review', versionId: revised.versionId }
         : { outcome: 'preview_skipped', versionId: revised.versionId, reason: preview.reason };
     }
   } catch (err) {
-    await failVideo(input.videoId, step, err);
+    await failVideo(input.videoId, step, err, previewVersion);
     throw err;
   }
 }

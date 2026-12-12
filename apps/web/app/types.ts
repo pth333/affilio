@@ -1,12 +1,9 @@
 // Kiểu dữ liệu API trả về (giữ tối thiểu, khớp apps/api/src/routes/*).
 import type { IconName } from '~/utils/icons';
 
-export const VIDEO_STATUSES = [
-  'queued', 'drafting', 'auto_check', 'previewing', 'pending_review', 'approved', 'rendering',
-  'ready', 'published', 'rejected_auto', 'rejected', 'needs_changes', 'revising', 'failed',
-] as const;
-export type VideoStatus = (typeof VIDEO_STATUSES)[number];
-export type ReviewDecision = 'approve' | 'reject' | 'needs_changes';
+import type { ChannelStatus, PublishStatus, ReviewDecision, ScriptStatus, VideoStatus } from '#affilio-state';
+export { VIDEO_STATUSES, SCRIPT_STATUSES, PUBLISH_STATUSES } from '#affilio-state';
+export type { PublishStatus, ReviewDecision, ScriptStatus, VideoStatus };
 
 export interface Page<T> {
   items: T[];
@@ -308,8 +305,6 @@ export interface RuleCheck {
 // ───────────── Thư viện kịch bản (/api/scripts) ─────────────
 
 /** writing: AI đang viết · ready: dùng được · failed: AI viết lỗi · archived: đã lưu trữ. */
-export const SCRIPT_STATUSES = ['writing', 'ready', 'failed', 'archived'] as const;
-export type ScriptStatus = (typeof SCRIPT_STATUSES)[number];
 export type ScriptOrigin = 'ai' | 'manual';
 export type ScriptVersionSource = 'ai_draft' | 'user_edit';
 
@@ -432,7 +427,7 @@ export interface PublishChannel extends ChannelProfile {
   name: string;
   account: string | null;
   mode: 'stub' | 'oauth';
-  status: 'connected' | 'expired' | 'disabled';
+  status: ChannelStatus;
   archivedAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
@@ -450,9 +445,6 @@ export interface ChannelOverview extends PublishChannel {
   lastPostedAt: string | null;
   topHook: { publicationId: string; text: string; views: number; clicks: number; completionRate: number | null } | null;
 }
-
-export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
-export type PublishStatus = (typeof PUBLISH_STATUSES)[number];
 
 export const PUBLISH_STATUS_LABEL: Record<PublishStatus, string> = {
   queued: 'Chờ đăng',

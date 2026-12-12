@@ -355,6 +355,7 @@ POST /api/videos/:id/scenes/:sceneId/image {versionId,dataUrl}  upload ảnh c�
 
 ## 6. Bất biến nghiệp vụ (đừng phá)
 
+- Quy tắc dùng chung của video, kịch bản, lượt đăng và kênh nằm trong `packages/core/src/state.ts`. Xem [bản đồ trạng thái](docs/state-machines.md) hoặc chạy `node scripts/states.mjs` để xuất JSON. Worker chỉ render bản cuối khi phiên bản tác vụ khớp cả bản hiện tại và bản đã duyệt.
 - **Máy trạng thái video**: 14 trạng thái trong `VIDEO_TRANSITIONS`; mọi chuyển trạng thái phải qua `transitionVideo` (có điều kiện `from`). Không `update video set status` trực tiếp. `failed` được chuyển sang `approved` (duyệt lại) và `pending_review` (khôi phục/đổi size/ảnh).
 - **Máy trạng thái kịch bản**: `writing → ready|failed`, `ready|failed → writing|archived`; qua `transitionScript`.
 - **Append-only**: `script_version`, `video_version`, `review` chỉ INSERT. `version_no` unique theo cha; `spec_hash` để so sánh/không tạo bản trùng.

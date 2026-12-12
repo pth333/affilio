@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Thư viện kịch bản (/api/scripts): AI viết ở nền hoặc tự viết; một kịch bản dùng tạo được nhiều video.
 // Cột Hành động chỉ dùng icon (hover để xem chức năng): sửa kịch bản và tạo video. Lỗi request đã được http interceptor báo.
+import { canUseScript } from '#affilio-state';
 import type { TableColumn } from '@nuxt/ui';
 import type { ScriptListItemView } from '~/api/script';
 import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptStatus, type ScriptTemplate } from '~/types';
@@ -55,7 +56,10 @@ function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[])
   else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong - sang màn Video để tạo video.`);
 }
 
+const listRequest = createLatestRequest();
+
 async function loadScripts(reset = true, silent = false): Promise<void> {
+  const current = listRequest.begin();
   loading.value = true;
   try {
     const page = await scriptApi.getScripts(
@@ -67,6 +71,7 @@ async function loadScripts(reset = true, silent = false): Promise<void> {
       },
       { silent },
     );
+    if (!current()) return;
     if (silent) notifyReady(items.value, page.items);
     items.value = reset ? page.items : [...items.value, ...page.items];
     cursor.value = page.nextCursor;
@@ -74,7 +79,7 @@ async function loadScripts(reset = true, silent = false): Promise<void> {
     // Đã báo lỗi qua interceptor; giữ nguyên danh sách hiện tại.
     if (silent) console.warn('[scripts] làm mới ngầm thất bại', err);
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 
@@ -94,7 +99,7 @@ function openEditor(id: string | null): void {
 
 /** Tạo ngay một video từ phiên bản kịch bản đang sẵn sàng; mỗi kịch bản tạo được nhiều video. */
 async function createVideo(item: ScriptListItemView): Promise<void> {
-  if (!item.currentVersionId || item.status !== 'ready' || creatingVideoId.value) return;
+  if (!item.currentVersionId || !canUseScript(item.status, item.currentVersionId) || creatingVideoId.value) return;
   const confirmed = await askConfirm({
     title: 'Tạo video từ kịch bản?',
     message: `Video cho “${item.productName}” sẽ được dựng ở nền. Bạn có thể tạo thêm video khác từ cùng kịch bản này.`,
@@ -139,6 +144,7 @@ onMounted(() => {
   }, 5000);
 });
 onBeforeUnmount(() => {
+  listRequest.invalidate();
   clearInterval(timer);
   clearTimeout(searchTimer);
 });
@@ -216,8 +222,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="icon-btn size-8"
-            :disabled="row.original.status !== 'ready' || !row.original.currentVersionId || creatingVideoId === row.original.id"
-            :title="row.original.status === 'ready' ? 'Tạo video từ kịch bản' : 'Kịch bản chưa sẵn sàng để tạo video'"
+            :disabled="!canUseScript(row.original.status, row.original.currentVersionId) || !!creatingVideoId"
+            :title="canUseScript(row.original.status, row.original.currentVersionId) ? 'Tạo video từ kịch bản' : 'Kịch bản chưa sẵn sàng để tạo video'"
             :aria-label="`Tạo video từ kịch bản ${row.original.productName}`"
             @click="createVideo(row.original)"
           >

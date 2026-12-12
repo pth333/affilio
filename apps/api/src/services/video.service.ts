@@ -14,6 +14,7 @@ import {
   requestSceneRevision,
   reviewVideo,
   restoreVideoVersion as restoreVersion,
+  PREVIEW_STATUSES,
   SCENE_IMAGE_STATUSES,
   sceneImageKey,
   sceneVideoKey,
@@ -880,7 +881,7 @@ export async function requestVideoPreview(
   if (found.video.currentVersionId !== params.versionId) {
     throw conflict('Video đã có phiên bản mới hơn, tải lại để xem');
   }
-  if (found.video.status !== 'pending_review' && found.video.status !== 'previewing') {
+  if (!PREVIEW_STATUSES.includes(found.video.status)) {
     throw conflict(`Chỉ dựng preview khi video đang chờ duyệt (hiện ${found.video.status})`);
   }
   return startPreviewWorkflow(temporal, {

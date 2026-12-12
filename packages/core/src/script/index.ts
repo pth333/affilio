@@ -1,3 +1,4 @@
+import { canTransitionScript, canUseScript } from '#src/state.ts';
 import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import type { Db, Executor, Tx } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
@@ -104,10 +105,12 @@ export async function transitionScript(
   db: Executor,
   input: { scriptId: string; from: readonly ScriptStatus[]; to: ScriptStatus; failedReason?: string | null },
 ): Promise<Script | null> {
+  const allowed = input.from.filter((status) => canTransitionScript(status, input.to));
+  if (!allowed.length) return null;
   const [row] = await db
     .update(script)
     .set({ status: input.to, failedReason: input.failedReason ?? null, updatedAt: sql`now()` })
-    .where(and(eq(script.id, input.scriptId), inArray(script.status, [...input.from])))
+    .where(and(eq(script.id, input.scriptId), inArray(script.status, allowed)))
     .returning();
   return row ?? null;
 }
@@ -394,7 +397,7 @@ export async function createVideoFromScript(
   const found = await loadScript(db, input.workspaceId, input.scriptId);
   if (!found) return fail('not_found', 'không tìm thấy kịch bản');
   const { script: s, version } = found;
-  if (s.status !== 'ready' || !version) return fail('wrong_status', `kịch bản đang ở trạng thái ${s.status}, chưa tạo video được`);
+  if (!version || !canUseScript(s.status, version.id)) return fail('wrong_status', `kịch bản đang ở trạng thái ${s.status}, chưa tạo video được`);
   if (version.id !== input.versionId) return fail('stale_version', 'kịch bản đã có phiên bản mới hơn, tải lại để xem');
 
   const rules = await checkScriptRules(db, { workspaceId: input.workspaceId, productId: s.productId, spec: version.spec });

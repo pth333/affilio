@@ -13,6 +13,7 @@ export type DraftResult =
   | { kind: 'skipped'; reason: string }
   /** Hết hạn mức AI: workflow ngủ tới retryAt rồi thử lại, không tính lần thử. */
   | { kind: 'deferred'; retryAt: string }
+  /** passed điều khiển bước dựng preview. Kết quả kiểm luật riêng được lưu trong videoCheck. */
   | { kind: 'drafted'; versionId: string; passed: boolean };
 
 /** Kết quả activity AI viết kịch bản (thư viện kịch bản) — xong thì kịch bản sang `ready`. */
@@ -41,6 +42,7 @@ export interface MarkScriptFailedInput {
 }
 
 export interface MarkFailedInput {
+  versionId?: string;
   videoId: string;
   step: string;
   reason: string;

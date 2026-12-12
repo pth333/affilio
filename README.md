@@ -8,6 +8,10 @@ Mở đường dẫn HTTPS do quản trị viên Affilio cung cấp. Khi trình 
 | Mật khẩu | `affilio` |
 
 
+## Trạng thái ứng dụng
+
+Xem [bản đồ trạng thái](docs/state-machines.md) để tra cứu các luồng, điều kiện chuyển và kiểm thử. Chạy `node scripts/states.mjs` để xuất quy tắc video, kịch bản, lượt đăng và kênh dưới dạng JSON mà không cần kết nối DB.
+
 ## Cấu trúc
 
 | Thư mục | Vai trò |

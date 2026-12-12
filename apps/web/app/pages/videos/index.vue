@@ -2,6 +2,7 @@
 // Danh sách video từ API (/api/videos), gồm cả video đang chờ AI viết kịch bản.
 // Bảng dùng UTable (Nuxt UI) với giao diện chung ở utils/helpers.ts (TABLE_UI).
 // Lỗi request đã được http interceptor báo bằng message.error.
+import { FINAL_RENDER_STATUSES } from '#affilio-state';
 import type { TableColumn } from '@nuxt/ui';
 import type { VideoListItemView } from '~/api/video';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
@@ -13,7 +14,6 @@ import { videoErrorMessage } from '~/utils/helpers';
 definePageMeta({ title: 'Video' });
 
 /** Approved/rendering chỉ nằm trong Hộp thư duyệt; video vào mục Video khi đã render xong. */
-const HIDDEN_IN_VIDEO: readonly VideoStatus[] = ['approved', 'rendering'];
 const FILTERABLE_STATUSES: readonly VideoStatus[] = [
   'pending_review', 'ready', 'published', 'rejected_auto', 'rejected', 'needs_changes', 'failed',
 ];
@@ -45,7 +45,7 @@ const reviewStore = useReviewStore();
 const videoCreate = useVideoCreateStore();
 
 /** Ẩn video đang duyệt/render khỏi mục Video; chúng vẫn hiện trong Hộp thư duyệt tới khi ready. */
-const visibleItems = computed(() => items.value.filter((video) => !HIDDEN_IN_VIDEO.includes(video.status)));
+const visibleItems = computed(() => items.value.filter((video) => !FINAL_RENDER_STATUSES.includes(video.status)));
 
 const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
@@ -102,9 +102,6 @@ function handleVideoCreated(): void {
 async function retryVideo(item: VideoListItemView): Promise<void> {
   if (retryingId.value) return;
   retryingId.value = item.id;
-  // Phản hồi ngay ở cột trạng thái: đổi sang "Đang tạo lại…" thay vì chờ API/SSE.
-  const previousStatus = item.status;
-  item.status = 'queued';
   try {
     if (item.currentVersionId) {
       await videoApi.submitReview(item.id, { versionId: item.currentVersionId, decision: 'approve' });
@@ -119,13 +116,9 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
     if (statusVideo.value === '') await loadVideos(true, true);
     else applyStatus('');
     await reviewStore.refreshInbox();
-    // Giữ spinner tới khi SSE/list cập nhật trạng thái thật (hoặc tối đa 20 giây).
-    setTimeout(() => {
-      if (retryingId.value === item.id) retryingId.value = null;
-    }, 20_000);
   } catch {
-    // Lỗi: trả trạng thái cũ để người dùng thấy vẫn là video lỗi và thử lại được.
-    item.status = previousStatus;
+    // Interceptor đã báo lỗi. Không ghi đè trạng thái lấy từ API.
+  } finally {
     retryingId.value = null;
   }
 }

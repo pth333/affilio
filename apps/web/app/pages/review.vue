@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Hộp thư duyệt: video do worker xử lý xong (pending_review) xuất hiện ở đây.
 // Trang chỉ điều phối; state dùng chung nằm ở stores/review.ts, giao diện tách thành các component review/*.
+import { FINAL_RENDER_STATUSES, PUBLISHABLE_VIDEO_STATUSES } from '#affilio-state';
 import { storeToRefs } from 'pinia';
 import { useReviewStore } from '~/stores/review';
 import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
@@ -28,6 +29,7 @@ const {
   bulkApproving,
   selectedForApprovalCount,
   allSelectableSelected,
+  inboxState,
   loadingInbox,
   loadingDetail,
   busy,
@@ -91,7 +93,13 @@ const pendingDecision = ref<ReviewDecision | null>(null);
 
 const statusLabel = computed(() => (status.value ? STATUS_LABEL[status.value] : ''));
 const retrying = computed(() => status.value === 'failed');
-const rendering = computed(() => status.value === 'approved' || status.value === 'rendering');
+const rendering = computed(() => !!status.value && FINAL_RENDER_STATUSES.includes(status.value));
+const publishable = computed(() => !!status.value && PUBLISHABLE_VIDEO_STATUSES.includes(status.value));
+
+// Không áp dụng quyết định đã mở cho một phiên bản khác do SSE hoặc điều hướng.
+watch([selectedId, () => detail.value?.version?.id, status], () => {
+  pendingDecision.value = null;
+});
 const productName = computed(() => detail.value?.product.name ?? '');
 const versionNo = computed(() => detail.value?.version?.versionNo ?? null);
 /** Bản render đang phát (ưu tiên preview) để lấy đúng mốc thời gian cảnh. */
@@ -278,7 +286,13 @@ watch(
     </template>
   </PageHeader>
 
-  <ReviewEmptyState v-if="!selectedId && !detail && totalCount === 0" />
+  <p v-if="inboxState === 'error'" class="card mb-4 p-4 text-bad" role="alert">
+    Không tải được hộp thư. <button class="btn btn-sm ml-2" @click="store.refreshInbox()">Thử lại</button>
+  </p>
+  <template v-if="!selectedId && !detail && totalCount === 0">
+    <ReviewEmptyState v-if="inboxState === 'loaded'" />
+    <p v-else-if="inboxState !== 'error'" class="card p-5 text-muted" role="status">Đang tải hộp thư…</p>
+  </template>
 
   <div v-else class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)_460px]">
     <ReviewInboxList
@@ -294,6 +308,7 @@ watch(
       :all-selected="allSelectableSelected"
       :selected-count="selectedForApprovalCount"
       :bulk-busy="bulkApproving"
+      :busy="busy"
       @select="selectVideo"
       @toggle="store.toggleForApproval"
       @toggle-all="store.toggleAllForApproval"
@@ -310,7 +325,7 @@ watch(
       </div>
 
       <p
-        v-if="status === 'approved' || status === 'rendering'"
+        v-if="rendering"
         class="mb-4 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-[0.9rem] text-primary-strong"
       >
         <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
@@ -318,7 +333,7 @@ watch(
         trang tự cập nhật.
       </p>
       <div
-        v-else-if="status === 'ready' || status === 'published'"
+        v-else-if="publishable"
         class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-ok/20 bg-ok-soft/60 px-4 py-3 text-[0.9rem] text-ok"
       >
         <AppIcon name="circle-check" :size="16" class="shrink-0" />
@@ -483,9 +498,10 @@ watch(
       <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
     </aside>
 
-    <p v-if="!detail && selectedId" class="card p-5 text-muted">
+    <p v-if="!detail && selectedId" class="card p-5 text-muted" role="status">
       <AppIcon v-if="loadingDetail" name="rotate-ccw" :size="16" class="mr-2 inline animate-spin" />
-      {{ loadingDetail ? 'Đang tải video…' : 'Không tải được video này. Thử làm mới hoặc chọn video khác.' }}
+      {{ loadingDetail ? 'Đang tải video…' : 'Không tải được video này.' }}
+      <button v-if="!loadingDetail" class="btn btn-sm ml-2" @click="store.selectVideo(selectedId)">Thử lại</button>
     </p>
   </div>
 

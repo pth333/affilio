@@ -17,6 +17,7 @@ const props = defineProps<{
   allSelected: boolean;
   selectedCount: number;
   bulkBusy: boolean;
+  busy: boolean;
 }>();
 const emit = defineEmits<{
   select: [id: string];
@@ -55,7 +56,7 @@ function onOtherStatusChange(value: string | number): void {
 
 /** Duyệt hàng loạt là thao tác nặng: xác nhận trước khi gửi. */
 async function askApproveSelected(): Promise<void> {
-  if (props.selectedCount === 0 || props.bulkBusy) return;
+  if (props.selectedCount === 0 || props.busy) return;
   const label = props.allSelected ? `tất cả ${props.selectedCount}` : `${props.selectedCount}`;
   const confirmed = await askConfirm({
     title: `Duyệt ${label} video?`,
@@ -81,7 +82,7 @@ async function askApproveSelected(): Promise<void> {
             class="size-4 accent-primary"
             :checked="allSelected"
             :indeterminate="selectedCount > 0 && !allSelected"
-            :disabled="bulkBusy || bulkSelectableCount === 0"
+            :disabled="busy || bulkSelectableCount === 0"
             @change="emit('toggle-all')"
           />
           Chọn tất cả cần duyệt
@@ -91,7 +92,7 @@ async function askApproveSelected(): Promise<void> {
       <button
         v-if="selectedCount > 0"
         class="btn btn-sm btn-primary w-full"
-        :disabled="bulkBusy"
+        :disabled="busy"
         @click="askApproveSelected"
       >
         <AppIcon :name="bulkBusy ? 'rotate-ccw' : 'check'" :size="15" :class="bulkBusy ? 'animate-spin' : ''" />
@@ -117,7 +118,7 @@ async function askApproveSelected(): Promise<void> {
             type="checkbox"
             class="mt-4 ml-4 size-4 shrink-0 accent-primary"
             :checked="selectedIds.includes(video.id)"
-            :disabled="!video.currentVersionId || bulkBusy"
+            :disabled="!video.currentVersionId || busy"
             :aria-label="`Chọn ${video.productName} để duyệt`"
             @change="emit('toggle', video.id)"
           />
@@ -195,7 +196,7 @@ async function askApproveSelected(): Promise<void> {
               type="checkbox"
               class="mt-4 ml-4 size-4 shrink-0 accent-primary"
               :checked="selectedIds.includes(video.id)"
-              :disabled="!video.currentVersionId || bulkBusy"
+              :disabled="!video.currentVersionId || busy"
               :title="video.currentVersionId ? 'Chọn để duyệt lại' : 'Video lỗi chưa có phiên bản để duyệt lại'"
               :aria-label="`Chọn ${video.productName} để duyệt lại`"
               @change="emit('toggle', video.id)"

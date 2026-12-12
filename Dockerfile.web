@@ -5,6 +5,7 @@ FROM node:24-slim AS build
 RUN npm install -g pnpm@12.5.1
 WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY packages/core/src/state.ts packages/core/src/state.ts
 COPY apps/web apps/web
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter "@affilio/web..."

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BUSY_STATUSES } from '#affilio-state';
 import { STATUS_LABEL, type VideoStatus } from '~/types';
 
 const props = defineProps<{ status: VideoStatus }>();
@@ -15,9 +16,8 @@ const TONE: Partial<Record<VideoStatus, string>> = {
   rejected: 'bg-bad-soft text-bad',
   rejected_auto: 'bg-bad-soft text-bad',
 };
-const PROCESSING: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previewing', 'revising', 'rendering'];
 const tone = computed(() => TONE[props.status] ?? 'bg-hover text-muted');
-const processing = computed(() => PROCESSING.includes(props.status));
+const processing = computed(() => BUSY_STATUSES.includes(props.status));
 </script>
 
 <template>

@@ -160,7 +160,7 @@ describe('videoDraftWorkflow', () => {
     await expect(runWorkflow(WORKFLOW_TYPES.draft, [INPUT], m.activities)).rejects.toThrow();
     // Chính sách retry thật: 3 lần thử.
     expect(m.renderPreview).toHaveBeenCalledTimes(3);
-    expect(m.markVideoFailed).toHaveBeenCalledWith({ videoId: 'vid_1', step: 'previewing', reason: 'ffmpeg hỏng' });
+    expect(m.markVideoFailed).toHaveBeenCalledWith({ videoId: 'vid_1', versionId: 'ver_1', step: 'previewing', reason: 'ffmpeg hỏng' });
   }, 60_000);
 });
 
@@ -179,7 +179,7 @@ describe('videoRenderFinalWorkflow', () => {
       },
     });
     await expect(runWorkflow(WORKFLOW_TYPES.renderFinal, [input], m.activities)).rejects.toThrow();
-    expect(m.markVideoFailed).toHaveBeenCalledWith({ videoId: 'vid_1', step: 'rendering', reason: 'hết dung lượng' });
+    expect(m.markVideoFailed).toHaveBeenCalledWith({ videoId: 'vid_1', versionId: 'ver_1', step: 'rendering', reason: 'hết dung lượng' });
   }, 60_000);
 });
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
 // Số liệu hiệu quả chưa có nguồn thật nên tab thứ hai là lịch sử đăng, không phải mock cũ.
+import { canPublishToChannel } from '#affilio-state';
 import type { FacebookPageVideo, Platform, PublicationItem, PublishChannel, PublishQueueItem, PublishStatus } from '~/types';
 import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
@@ -10,10 +11,12 @@ const tab = ref<'ready' | 'history'>('ready');
 const queue = ref<PublishQueueItem[]>([]);
 const history = ref<PublicationItem[]>([]);
 const channels = ref<PublishChannel[]>([]);
-const publishableChannels = computed(() => channels.value.filter((channel) => !channel.archivedAt && channel.status === 'connected'));
+const publishableChannels = computed(() => channels.value.filter(canPublishToChannel));
 const loading = ref(true);
 const loadFailed = ref(false);
-const busy = ref(false);
+const submitting = ref<'channels' | 'manual' | null>(null);
+const busy = computed(() => submitting.value !== null);
+const listRequest = createLatestRequest();
 
 const selectedId = ref('');
 /** Mặc định chỉ hiện video chưa đăng kênh nào; tắt để thấy cả video đã đăng (đăng tiếp kênh khác). */
@@ -53,12 +56,14 @@ useRealtimeEvents((event) => {
 });
 
 async function loadAll(): Promise<void> {
+  const currentRequest = listRequest.begin();
   try {
     const [channelResult, queueResult, historyResult] = await Promise.all([
       channelApi.list({ silent: true }),
       publicationApi.queue({ silent: true }),
       publicationApi.list({ silent: true }),
     ]);
+    if (!currentRequest()) return;
     channels.value = channelResult.items;
     queue.value = queueResult.items;
     history.value = historyResult.items;
@@ -66,7 +71,7 @@ async function loadAll(): Promise<void> {
     selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
     loadFailed.value = false;
   } catch {
-    loadFailed.value = true;
+    if (currentRequest()) loadFailed.value = true;
   }
 }
 
@@ -78,6 +83,7 @@ onMounted(async () => {
   }
 });
 onBeforeUnmount(() => {
+  listRequest.invalidate();
   if (refreshTimer) clearTimeout(refreshTimer);
 });
 
@@ -96,20 +102,26 @@ function captionToSend(): string | undefined {
 /** Giao worker đăng lên các kênh đã chọn (mỗi kênh một bản ghi `publication`). */
 async function publishNow(): Promise<void> {
   if (!current.value || selectedChannelIds.value.length === 0 || busy.value) return;
-  busy.value = true;
+  submitting.value = 'channels';
+  const videoId = current.value.videoId;
+  const channelIds = [...selectedChannelIds.value];
+  const caption = captionToSend();
+  let sent = 0;
   try {
-    const videoId = current.value.videoId;
-    for (const channelId of selectedChannelIds.value) {
-      await publicationApi.create({ videoId, channelId, caption: captionToSend() });
+    for (const channelId of channelIds) {
+      await publicationApi.create({ videoId, channelId, caption });
+      sent++;
+      if (current.value?.videoId === videoId) {
+        selectedChannelIds.value = selectedChannelIds.value.filter((id) => id !== channelId);
+      }
     }
-    message.success(`Đã giao worker đăng lên ${selectedChannelIds.value.length} kênh - theo dõi ở tab Đã đăng.`);
-    selectedChannelIds.value = [];
+    message.success(`Đã gửi yêu cầu đăng lên ${sent} kênh. Theo dõi trong Lịch sử đăng.`);
     tab.value = 'history';
-    await loadAll();
   } catch {
-    // interceptor đã hiện lỗi
+    if (sent) message.warning(`Đã gửi ${sent}/${channelIds.length} yêu cầu. Kiểm tra Lịch sử đăng trước khi thử lại.`);
   } finally {
-    busy.value = false;
+    await loadAll();
+    submitting.value = null;
   }
 }
 
@@ -118,14 +130,19 @@ const manualOpen = ref(false);
 const manualPlatform = ref<Platform>('tiktok');
 const platformOptions = PLATFORMS.map((platform) => ({ value: platform, label: PLATFORM_LABEL[platform] }));
 const manualUrl = ref('');
+watch(() => current.value?.videoId, () => {
+  manualOpen.value = false;
+  manualUrl.value = '';
+});
 const canManual = computed(() => /^https?:\/\/\S+$/.test(manualUrl.value.trim()));
 
 async function recordManual(): Promise<void> {
   if (!current.value || !canManual.value || busy.value) return;
-  busy.value = true;
+  submitting.value = 'manual';
+  const url = manualUrl.value.trim();
   try {
     const created = await publicationApi.create({ videoId: current.value.videoId, platform: manualPlatform.value, caption: captionToSend() });
-    await publicationApi.confirm(created.publicationId, manualUrl.value.trim());
+    await publicationApi.confirm(created.publicationId, url);
     manualUrl.value = '';
     manualOpen.value = false;
     message.success('Đã ghi nhận video đã đăng.');
@@ -134,7 +151,7 @@ async function recordManual(): Promise<void> {
   } catch {
     // interceptor đã hiện lỗi
   } finally {
-    busy.value = false;
+    submitting.value = null;
   }
 }
 
@@ -142,7 +159,7 @@ const route = useRoute();
 const router = useRouter();
 useFacebookConnectionResult();
 
-// ── Video trên Page Facebook (tab Đã đăng)
+// ── Video trên Page Facebook (tab Lịch sử đăng)
 const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth' && c.status === 'connected'));
 const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name, description: c.archivedAt ? 'Đã lưu trữ' : undefined })));
 const pageChannelId = ref<string>(typeof route.query.page === 'string' ? route.query.page : '');
@@ -256,14 +273,14 @@ function statusClass(status: PublishStatus): string {
         :aria-selected="tab === 'history'"
         @click="tab = 'history'"
       >
-        Đã đăng <span class="ml-1 text-muted">{{ history.length }}</span>
+        Lịch sử đăng <span class="ml-1 text-muted">{{ history.length }}</span>
       </button>
     </div>
     <label
       v-if="tab === 'ready' && queue.length > 0"
       class="flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted sm:ml-auto"
     >
-      <input v-model="onlyUnposted" type="checkbox" class="size-4 accent-(--primary)" />
+      <input v-model="onlyUnposted" :disabled="busy" type="checkbox" class="size-4 accent-(--primary)" />
       Chỉ video chưa đăng kênh nào
     </label>
   </div>
@@ -290,6 +307,7 @@ function statusClass(status: PublishStatus): string {
           <button
             v-for="item in visibleQueue"
             :key="item.videoId"
+            :disabled="busy"
             class="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
             :class="item.videoId === current.videoId ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
             @click="selectedId = item.videoId"
@@ -341,7 +359,7 @@ function statusClass(status: PublishStatus): string {
               class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[0.85rem]"
               :class="selectedChannelIds.includes(channel.id) ? 'border-primary bg-primary-soft' : 'border-line hover:bg-hover'"
             >
-              <input v-model="selectedChannelIds" type="checkbox" :value="channel.id" class="size-4 accent-(--primary)" />
+              <input v-model="selectedChannelIds" :disabled="busy" type="checkbox" :value="channel.id" class="size-4 accent-(--primary)" />
               <span>{{ PLATFORM_LABEL[channel.platform] }} · {{ channel.name }}</span>
               <span v-if="channel.mode === 'stub'" class="badge bg-hover text-muted">stub</span>
             </label>
@@ -354,7 +372,7 @@ function statusClass(status: PublishStatus): string {
             <AppIcon name="download" :size="16" /> Tải mp4
           </a>
           <button class="btn btn-primary w-full sm:w-auto" :disabled="busy || selectedChannelIds.length === 0" @click="publishNow">
-            <AppIcon :name="busy ? 'rotate-ccw' : 'upload'" :size="16" :class="busy ? 'animate-spin' : ''" />
+            <AppIcon :name="submitting === 'channels' ? 'rotate-ccw' : 'upload'" :size="16" :class="submitting === 'channels' ? 'animate-spin' : ''" />
             Đăng ngay<span v-if="selectedChannelIds.length > 1"> ({{ selectedChannelIds.length }} kênh)</span>
           </button>
           <button class="btn w-full sm:w-auto" :disabled="busy" @click="manualOpen = !manualOpen">
@@ -367,7 +385,7 @@ function statusClass(status: PublishStatus): string {
           <div class="grid gap-2 sm:flex sm:flex-wrap sm:items-center">
             <AppSelect v-model="manualPlatform" :options="platformOptions" class="w-full sm:w-40" aria-label="Nền tảng đăng thủ công" />
             <input v-model="manualUrl" type="url" class="field w-full sm:min-w-0 sm:flex-1" placeholder="https://www.tiktok.com/@…/video/…" />
-            <button class="btn btn-ok w-full sm:w-auto" :disabled="busy || !canManual" @click="recordManual">Ghi nhận</button>
+            <button class="btn btn-ok w-full sm:w-auto" :disabled="busy || !canManual" @click="recordManual">{{ submitting === 'manual' ? 'Đang ghi nhận…' : 'Ghi nhận' }}</button>
           </div>
         </div>
       </section>

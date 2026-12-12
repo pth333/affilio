@@ -28,53 +28,41 @@ import {
 } from '#src/spec/schema.ts';
 import { startReviseWorkflow, type TemporalClient } from '#src/temporal/index.ts';
 
+import {
+  BUSY_STATUSES, OUTPUT_SIZE_STATUSES, RESTORABLE_VIDEO_STATUSES, SCENE_IMAGE_STATUSES,
+  canTransition, canReviewVideo, canRunFinalRender, DECISION_STATUS,
+} from '#src/state.ts';
+
 export type Video = typeof video.$inferSelect;
 export type VideoVersion = typeof videoVersion.$inferSelect;
 
-/** Máy trạng thái video (mục 4 plan v4). Mọi chuyển trạng thái phải nằm trong bảng này. */
-export const VIDEO_TRANSITIONS: Record<VideoStatus, readonly VideoStatus[]> = {
-  queued: ['drafting', 'failed'],
-  drafting: ['auto_check', 'failed'],
-  auto_check: ['previewing', 'rejected_auto', 'failed'],
-  previewing: ['pending_review', 'failed'],
-  pending_review: ['approved', 'rejected', 'needs_changes', 'pending_review'],
-  approved: ['rendering', 'pending_review'],
-  rendering: ['ready', 'failed'],
-  ready: ['published', 'pending_review'],
-  published: [],
-  rejected_auto: ['revising', 'drafting'],
-  rejected: [],
-  needs_changes: ['revising', 'pending_review'],
-  revising: ['auto_check', 'failed'],
-  failed: ['queued', 'drafting', 'previewing', 'rendering', 'approved', 'pending_review'],
-};
-
-/** Các trạng thái cho phép khôi phục một phiên bản cũ (video chưa/không còn render dở). */
-export const RESTORABLE_VIDEO_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
-
-export function canTransition(from: VideoStatus, to: VideoStatus): boolean {
-  return VIDEO_TRANSITIONS[from].includes(to);
-}
-
-/** Các trạng thái mà job worker đang xử lý — UI không cho sửa khi đang ở đây. */
-export const BUSY_STATUSES: readonly VideoStatus[] = ['queued', 'drafting', 'auto_check', 'previewing', 'revising', 'rendering'];
+export {
+  BUSY_STATUSES, OUTPUT_SIZE_STATUSES, RESTORABLE_VIDEO_STATUSES, SCENE_IMAGE_STATUSES,
+  VIDEO_TRANSITIONS, canTransition,
+} from '#src/state.ts';
 
 export interface TransitionInput {
   videoId: string;
   to: VideoStatus;
   /** Chỉ chuyển nếu video đang ở một trong các trạng thái này (khóa lạc quan). */
   from: readonly VideoStatus[];
+  /** Công việc nền chỉ được cập nhật phiên bản đã nhận. */
+  expectedVersionId?: string;
   set?: Partial<Pick<Video, 'failedReason' | 'failedStep' | 'currentVersionId' | 'approvedVersionId'>>;
 }
 
 /** Chuyển trạng thái có điều kiện; trả null nếu video không còn ở trạng thái mong đợi. */
-export async function transitionVideo(db: Executor, { videoId, to, from, set }: TransitionInput): Promise<Video | null> {
+export async function transitionVideo(db: Executor, { videoId, to, from, set, expectedVersionId }: TransitionInput): Promise<Video | null> {
   const allowed = from.filter((s) => canTransition(s, to));
   if (allowed.length === 0) throw new Error(`không có đường chuyển hợp lệ ${from.join('|')} → ${to}`);
   const [row] = await db
     .update(video)
     .set({ ...set, status: to, updatedAt: sql`now()` })
-    .where(and(eq(video.id, videoId), inArray(video.status, allowed)))
+    .where(and(
+      eq(video.id, videoId),
+      inArray(video.status, allowed),
+      expectedVersionId === undefined ? undefined : eq(video.currentVersionId, expectedVersionId),
+    ))
     .returning();
   if (row) {
     // SSE: client đang mở hộp duyệt/Đăng tải nhận trạng thái mới ngay, không cần polling.
@@ -89,21 +77,14 @@ export async function transitionVideo(db: Executor, { videoId, to, from, set }: 
   return row ?? null;
 }
 
-export async function markVideoFailed(db: Executor, videoId: string, step: string, reason: string): Promise<void> {
-  const [row] = await db
-    .update(video)
-    .set({ status: 'failed', failedStep: step, failedReason: reason.slice(0, 2000), updatedAt: sql`now()` })
-    .where(and(eq(video.id, videoId), inArray(video.status, BUSY_STATUSES)))
-    .returning({ workspaceId: video.workspaceId, currentVersionId: video.currentVersionId });
-  if (row) {
-    await notifyRealtime(db, {
-      type: 'video',
-      workspaceId: row.workspaceId,
-      videoId,
-      status: 'failed',
-      versionId: row.currentVersionId,
-    });
-  }
+export async function markVideoFailed(db: Executor, videoId: string, step: string, reason: string, versionId?: string): Promise<void> {
+  await transitionVideo(db, {
+    videoId,
+    from: step === 'rendering' ? ['rendering'] : step === 'previewing' ? ['previewing'] : BUSY_STATUSES,
+    to: 'failed',
+    ...(versionId !== undefined ? { expectedVersionId: versionId } : {}),
+    set: { failedStep: step, failedReason: reason.slice(0, 2000) },
+  });
 }
 
 // ───────────────────────── Phiên bản ─────────────────────────
@@ -180,7 +161,7 @@ export async function createVersion(tx: Tx, input: CreateVersionInput): Promise<
 
 /** Cổng duyệt: chỉ render bản cuối khi đúng phiên bản đã được duyệt. */
 export function canFinalRender(v: Pick<Video, 'status' | 'approvedVersionId' | 'currentVersionId'>): boolean {
-  return v.status === 'approved' && v.approvedVersionId !== null && v.approvedVersionId === v.currentVersionId;
+  return v.status === 'approved' && v.currentVersionId !== null && canRunFinalRender(v, v.currentVersionId);
 }
 
 // ───────────────────────── Audit ─────────────────────────
@@ -207,12 +188,6 @@ export async function writeAudit(db: Executor, input: AuditInput): Promise<void>
 }
 
 // ───────────────────────── Duyệt ─────────────────────────
-
-const DECISION_STATUS: Record<ReviewDecision, VideoStatus> = {
-  approve: 'approved',
-  reject: 'rejected',
-  needs_changes: 'needs_changes',
-};
 
 export type ReviewOutcome =
   | { ok: true; video: Video }
@@ -256,8 +231,7 @@ export async function reviewVideo(db: Db, input: ReviewInput): Promise<ReviewOut
       .for('update');
     if (!v) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
     // Video lỗi vẫn duyệt lại được (bấm "Duyệt lại" để render lại bản cuối), nhưng chỉ khi còn phiên bản.
-    const reapproveFailed = v.status === 'failed' && input.decision === 'approve' && v.currentVersionId !== null;
-    if (v.status !== 'pending_review' && !reapproveFailed) {
+    if (!canReviewVideo(v.status, input.decision, v.currentVersionId)) {
       return { ok: false, reason: 'not_reviewable', message: `video đang ở trạng thái ${v.status}, không duyệt được` };
     }
     if (v.currentVersionId !== input.versionId) {
@@ -865,12 +839,6 @@ export async function restoreVideoVersion(db: Db, input: RestoreVideoInput): Pro
     return { ok: true, versionId: version.id, versionNo: version.versionNo };
   });
 }
-
-/** Các trạng thái cho phép đổi kích thước xuất; ready/failed sẽ quay về chờ duyệt. */
-export const OUTPUT_SIZE_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
-
-/** Các trạng thái cho phép thay ảnh cảnh; ready/failed sẽ quay về chờ duyệt. */
-export const SCENE_IMAGE_STATUSES: readonly VideoStatus[] = ['pending_review', 'needs_changes', 'ready', 'failed'];
 
 export interface UpdateOutputSizeInput {
   workspaceId: string;

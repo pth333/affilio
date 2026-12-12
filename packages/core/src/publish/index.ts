@@ -1,3 +1,4 @@
+import { PUBLICATION_EVENTS, PUBLISHABLE_VIDEO_STATUSES, canPublishToChannel } from '#src/state.ts';
 import {
   and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { Db, Executor } from '#src/db/index.ts';
@@ -227,7 +228,7 @@ export async function publishQueue(db: Db, { workspaceId, limit = 50 }: { worksp
     .from(video)
     .innerJoin(product, eq(product.id, video.productId))
     .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, workspaceId)))
-    .where(and(eq(video.workspaceId, workspaceId), inArray(video.status, ['ready', 'published'])))
+    .where(and(eq(video.workspaceId, workspaceId), inArray(video.status, PUBLISHABLE_VIDEO_STATUSES)))
     .orderBy(desc(video.updatedAt))
     .limit(limit);
   if (rows.length === 0) return [];
@@ -316,7 +317,7 @@ export async function createPublication(db: Db, input: CreatePublicationInput): 
     .where(and(eq(video.id, input.videoId), eq(video.workspaceId, input.workspaceId)));
   if (!row) return { ok: false, reason: 'not_found', message: 'không tìm thấy video' };
   // `published` vẫn cho đăng tiếp: cùng một video có thể đăng lên nhiều kênh.
-  if (row.video.status !== 'ready' && row.video.status !== 'published') {
+  if (!PUBLISHABLE_VIDEO_STATUSES.includes(row.video.status)) {
     return { ok: false, reason: 'not_ready', message: `video đang ở trạng thái ${row.video.status}, chỉ đăng được khi đã render xong` };
   }
 
@@ -336,7 +337,7 @@ export async function createPublication(db: Db, input: CreatePublicationInput): 
       .where(and(eq(channel.id, input.channelId), eq(channel.workspaceId, input.workspaceId)));
     if (!ch) return { ok: false, reason: 'not_found', message: 'không tìm thấy kênh' };
     if (ch.archivedAt) return { ok: false, reason: 'invalid', message: `kênh "${ch.name}" đã lưu trữ` };
-    if (ch.status !== 'connected') return { ok: false, reason: 'invalid', message: `kênh "${ch.name}" đang ${ch.status}` };
+    if (!canPublishToChannel(ch)) return { ok: false, reason: 'invalid', message: `kênh "${ch.name}" đang ${ch.status}` };
     if (platform && platform !== ch.platform) {
       return { ok: false, reason: 'channel_mismatch', message: `kênh "${ch.name}" là ${ch.platform}, không phải ${platform}` };
     }
@@ -398,9 +399,14 @@ export async function loadPublicationForWorker(db: Db, publicationId: string): P
 export async function claimPublication(db: Db, publicationId: string): Promise<PublicationRow | null> {
   const [row] = await db
     .update(publication)
-    .set({ status: 'uploading', error: null })
-    .where(and(eq(publication.id, publicationId), inArray(publication.status, ['queued', 'uploading', 'failed'])))
+    .set({ status: PUBLICATION_EVENTS.claim.to, error: null })
+    .where(and(eq(publication.id, publicationId), inArray(publication.status, PUBLICATION_EVENTS.claim.from)))
     .returning();
+  if (row) {
+    await notifyRealtime(db, {
+      type: 'publication', workspaceId: row.workspaceId, publicationId, videoId: row.videoId, status: row.status,
+    });
+  }
   return row ?? null;
 }
 
@@ -409,13 +415,22 @@ export async function completePublication(
   db: Db,
   { publicationId, externalId, url }: { publicationId: string; externalId: string | null; url: string },
 ): Promise<PublicationRow | null> {
+  return recordPublished(db, { publicationId, externalId, url }, 'complete');
+}
+
+async function recordPublished(
+  db: Db,
+  { publicationId, externalId, url }: { publicationId: string; externalId: string | null; url: string },
+  event: 'complete' | 'confirm',
+): Promise<PublicationRow | null> {
+  const { from, to } = PUBLICATION_EVENTS[event];
   const [row] = await db
     .update(publication)
-    .set({ status: 'published', externalId, url, postedAt: new Date(), error: null })
-    .where(eq(publication.id, publicationId))
+    .set({ status: to, externalId, url, postedAt: new Date(), error: null })
+    .where(and(eq(publication.id, publicationId), inArray(publication.status, from)))
     .returning();
   if (row) {
-    await transitionVideo(db, { videoId: row.videoId, from: ['ready'], to: 'published' });
+    await transitionVideo(db, { videoId: row.videoId, expectedVersionId: row.videoVersionId, from: ['ready'], to: 'published' });
     await notifyRealtime(db, {
       type: 'publication',
       workspaceId: row.workspaceId,
@@ -430,8 +445,8 @@ export async function completePublication(
 export async function failPublication(db: Db, { publicationId, error }: { publicationId: string; error: string }): Promise<void> {
   const [row] = await db
     .update(publication)
-    .set({ status: 'failed', error: error.slice(0, 1000) })
-    .where(eq(publication.id, publicationId))
+    .set({ status: PUBLICATION_EVENTS.fail.to, error: error.slice(0, 1000) })
+    .where(and(eq(publication.id, publicationId), inArray(publication.status, PUBLICATION_EVENTS.fail.from)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
   if (row) {
     await notifyRealtime(db, {
@@ -454,7 +469,7 @@ export async function confirmPublication(
     .from(publication)
     .where(and(eq(publication.id, publicationId), eq(publication.workspaceId, workspaceId)));
   if (!row) return { ok: false, reason: 'not_found', message: 'không tìm thấy bản ghi đăng' };
-  const updated = await completePublication(db, { publicationId, externalId: row.externalId, url });
+  const updated = await recordPublished(db, { publicationId, externalId: row.externalId, url }, 'confirm');
   if (!updated) return { ok: false, reason: 'invalid', message: 'không cập nhật được bản ghi đăng' };
   return { ok: true, publication: updated };
 }
