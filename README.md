@@ -1,7 +1,3 @@
-# affilio — Video Module
-
-Bộ khung M0/M0.5 theo `plan-video-module-v4.html`. Pipeline: sản phẩm → LLM viết nháp spec → kiểm tra luật cứng → render preview → **hộp duyệt** → render final.
-
 ## Đăng nhập bằng Basic Auth
 
 Mở đường dẫn HTTPS do quản trị viên Affilio cung cấp. Khi trình duyệt hiện hộp thoại đăng nhập, nhập thông tin sau rồi chọn **Đăng nhập**.
