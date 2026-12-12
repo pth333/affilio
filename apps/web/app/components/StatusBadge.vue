@@ -2,7 +2,7 @@
 import { BUSY_STATUSES } from '#affilio-state';
 import { STATUS_LABEL, type VideoStatus } from '~/types';
 
-const props = defineProps<{ status: VideoStatus }>();
+const props = defineProps<{ status: VideoStatus; hideSpinner?: boolean }>();
 
 // Viết đủ tên class (không ghép chuỗi) để Tailwind quét được.
 const TONE: Partial<Record<VideoStatus, string>> = {
@@ -22,7 +22,7 @@ const processing = computed(() => BUSY_STATUSES.includes(props.status));
 
 <template>
   <span class="badge inline-flex items-center gap-1.5" :class="tone">
-    <AppIcon v-if="processing" name="rotate-ccw" :size="12" class="animate-spin" />
+    <AppIcon v-if="processing && !hideSpinner" name="rotate-ccw" :size="12" class="animate-spin" />
     {{ STATUS_LABEL[status] }}
   </span>
 </template>

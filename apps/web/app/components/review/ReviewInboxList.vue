@@ -146,7 +146,6 @@ async function askApproveSelected(): Promise<void> {
 
       <template v-if="renderingVideos.length">
         <div class="flex items-center gap-2 border-y border-line bg-primary-soft/40 px-4 py-2">
-          <AppIcon name="rotate-ccw" :size="14" class="animate-spin text-primary" />
           <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-primary-strong uppercase">Đang render</p>
           <span class="badge ml-auto bg-primary-soft text-primary-strong">{{ renderingVideos.length }}</span>
         </div>

@@ -319,7 +319,7 @@ watch(
     <section v-if="detail" class="card relative p-5">
       <div class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="text-[1.15rem] font-bold">{{ productName }}</h2>
-        <StatusBadge v-if="status" :status="status" />
+        <StatusBadge v-if="status" :status="status" hide-spinner />
         <span class="badge bg-hover text-muted">v{{ versionNo ?? '-' }}</span>
         <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
       </div>
