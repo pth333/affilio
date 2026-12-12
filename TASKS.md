@@ -62,6 +62,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 
 #### Kịch bản & Temporal
 - [x] Thư viện kịch bản: AI viết, viết tay, sửa, archive, tạo video từ đúng version.
+- [x] Màn Sản phẩm hiển thị trạng thái tạo kịch bản AI theo từng sản phẩm và tự làm mới khi còn kịch bản đang viết.
 - [x] Chuyển xử lý nền sang Temporal: draft, render final, revise, script write.
 - [x] Workflow ID idempotent theo đối tượng; retry 3 lần; mark failed.
 - [x] Groq cho sinh kịch bản; provider ảnh Cloudflare.
@@ -152,6 +153,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] API: `GET /api/channels/facebook/oauth/start` (state ký HMAC theo workspace, TTL 10 phút) và `GET /api/channels/facebook/oauth/callback` (đổi code → lấy Page + Page token → lưu mỗi Page thành kênh mode `oauth`, credential mã hoá) → redirect `/publishing?facebook=…`.
 - [x] UI Đăng tải: nút **Kết nối Facebook**, form token tay chuyển vào mục "thủ công", báo kết quả sau redirect và refresh danh sách kênh.
 - [x] `createPublisher` giải mã credential (`CREDENTIALS_KEY`) trước khi gọi adapter; plaintext cũ vẫn đọc được.
+- [x] Callback Facebook chuyển hướng bằng mã lỗi cố định. Chi tiết SQL và token nằm ngoài URL và toast. API ghi mã lỗi PostgreSQL khi có.
 
 #### Realtime (SSE)
 - [x] `pg_notify('affilio_events')` trong `transitionVideo`/`markVideoFailed`/`completePublication`/`failPublication` (chỉ phát sau commit) → API LISTEN → `GET /api/events` (SSE, ping 15s).
