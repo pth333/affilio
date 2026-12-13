@@ -7,26 +7,27 @@ definePageMeta({ title: 'Kênh của tôi' });
 const route = useRoute();
 const router = useRouter();
 const selectedChannel = useChannelFilter();
-const { channels, status, refresh } = useChannelOverview('my-channel-overview');
-const { products, loading: productsLoading, loaded: productsLoaded, refresh: refreshProducts } = useProductLibrary();
-
+const page = useRoutePage();
 const tab = computed(() => route.query.tab === 'archived' ? 'archived' : 'active');
-const active = computed(() => channels.value.filter((channel) => !channel.archivedAt));
-const archived = computed(() => channels.value.filter((channel) => channel.archivedAt));
-const visible = computed(() => (tab.value === 'archived' ? archived.value : active.value)
-  .filter((channel) => !selectedChannel.value || channel.id === selectedChannel.value));
+const { channels, data, status, refresh } = useChannelOverview('my-channel-overview', () => ({
+  page: page.value, limit: 12, tab: tab.value, channelId: selectedChannel.value || undefined,
+}));
+const { products, loading: productsLoading, loaded: productsLoaded, refresh: refreshProducts, ensureLoaded } = useProductLibrary(false);
+const { data: productCategories } = useAsyncData('product-categories', () =>
+  productApi.getCategories({ silent: true }).then((result) => result.items));
 
-const categories = computed(() => [...new Set([...PRODUCT_CATEGORIES, ...products.value.map((product) => product.category)])]);
+const categories = computed(() => [...new Set([...PRODUCT_CATEGORIES, ...(productCategories.value ?? [])])]);
 const connectOpen = ref(false);
 const connecting = ref(false);
 const editingChannel = ref<PublishChannel | null>(null);
 const suggestionId = ref<string | null>(null);
 const suggestionChannel = computed(() => channels.value.find((channel) => channel.id === suggestionId.value) ?? null);
 const suggestions = computed(() => suggestionChannel.value ? suggestProductsForChannel(suggestionChannel.value, products.value) : []);
+watch(suggestionId, (id) => { if (id) ensureLoaded(); });
 const busyId = ref<string | null>(null);
 
 function setTab(value: 'active' | 'archived'): void {
-  void router.replace({ query: { ...route.query, tab: value === 'archived' ? value : undefined, channel: undefined } });
+  void router.replace({ query: { ...route.query, tab: value === 'archived' ? value : undefined, channel: undefined, page: undefined } });
 }
 
 async function refreshChannels(): Promise<void> {
@@ -86,10 +87,10 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
 
   <div class="tabs mb-5" role="tablist" aria-label="Trạng thái lưu trữ">
     <button type="button" role="tab" class="tab" :class="{ 'tab-active': tab === 'active' }" :aria-selected="tab === 'active'" @click="setTab('active')">
-      Đang hoạt động <span v-if="status === 'success'" class="ml-1 text-muted">{{ active.length }}</span>
+      Đang hoạt động <span v-if="data?.counts" class="ml-1 text-muted">{{ data.counts.active }}</span>
     </button>
     <button type="button" role="tab" class="tab" :class="{ 'tab-active': tab === 'archived' }" :aria-selected="tab === 'archived'" @click="setTab('archived')">
-      Đã lưu trữ <span v-if="status === 'success'" class="ml-1 text-muted">{{ archived.length }}</span>
+      Đã lưu trữ <span v-if="data?.counts" class="ml-1 text-muted">{{ data.counts.archived }}</span>
     </button>
   </div>
 
@@ -98,8 +99,8 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
     <button type="button" class="btn mt-3" @click="refresh()">Thử lại</button>
   </div>
   <p v-else-if="status !== 'success' && !channels.length" class="card p-8 text-center text-muted" role="status">Đang tải kênh…</p>
-  <div v-else-if="visible.length" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-    <article v-for="channel in visible" :key="channel.id" class="card flex min-w-0 flex-col p-5">
+  <div v-else-if="channels.length" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <article v-for="channel in channels" :key="channel.id" class="card flex min-w-0 flex-col p-5">
       <div class="flex items-start gap-3">
         <ProductThumb :name="channel.name" :color="pickAccentColor(channel.name)" :size="46" />
         <div class="min-w-0 flex-1">
@@ -160,6 +161,7 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
   <AppDrawer :open="connectOpen" :busy="connecting" title="Kết nối kênh" @close="connectOpen = false">
     <ChannelConnectForm v-model:busy="connecting" return-to="/channels" manual-open @connected="onChannelConnected" />
   </AppDrawer>
+  <AppPagination class="mt-4" :pagination="data?.pagination" :disabled="status !== 'success'" @change="page = $event" />
   <ChannelProfileDialog v-if="editingChannel" :channel="editingChannel" :categories="categories" @close="editingChannel = null" @saved="onProfileSaved" />
   <ProductSuggestionDrawer :channel="suggestionChannel" :suggestions="suggestions" :loading="productsLoading" :loaded="productsLoaded"
     @retry="refreshProducts" @edit="editingChannel = suggestionChannel; suggestionId = null" @close="suggestionId = null" />

@@ -2,13 +2,25 @@
 // Thư viện sản phẩm: dữ liệu từ API /products; tìm/lọc ghi lên URL, sửa và lưu trữ ngay trên bảng.
 // Bảng dùng UTable (Nuxt UI) với giao diện chung TABLE_UI.
 import type { TableColumn } from '@nuxt/ui';
+import { localProductClipCount, toLibraryProduct, useProductLibrary } from '~/composables/useProductLibrary';
 import type { LibraryProduct } from '~/types';
 
 definePageMeta({ title: 'Sản phẩm' });
 
 const route = useRoute();
 const router = useRouter();
-const { products, loading, refresh } = useProductLibrary();
+const { refresh: refreshLibrary, loaded: libraryLoaded } = useProductLibrary(false);
+const page = useRoutePage();
+const queryKeyword = computed(() => queryText(route.query.q).trim().slice(0, 200));
+const queryCategory = computed(() => queryText(route.query.category).slice(0, 100));
+const { items: products, pagination, loading, failed, refresh } = useServerPage(page, async (page, silent) => {
+  const result = await productApi.getProducts({
+    page, limit: 20, q: queryKeyword.value || undefined, category: queryCategory.value || undefined,
+  }, { silent });
+  return { ...result, items: result.items.map(toLibraryProduct) };
+}, [queryKeyword, queryCategory]);
+const { data: categories, refresh: refreshCategories } = useAsyncData('product-categories', () =>
+  productApi.getCategories({ silent: true }).then((result) => result.items));
 
 const keyword = ref(queryText(route.query.q));
 const category = ref(queryText(route.query.category));
@@ -27,20 +39,12 @@ const columns: TableColumn<LibraryProduct>[] = [
   { id: 'actions', header: '', meta: { class: { th: 'w-24', td: 'w-24' } } },
 ];
 
-const categories = computed(() => [...new Set(products.value.map((product) => product.category))]);
 const categoryOptions = computed(() => [
   { value: '', label: 'Tất cả danh mục' },
-  ...categories.value.map((item) => ({ value: item, label: item })),
+  ...[...new Set([...(categories.value ?? []), ...(category.value ? [category.value] : [])])]
+    .map((item) => ({ value: item, label: item })),
 ]);
-const clipTotal = computed(() => products.value.reduce((total, product) => total + (product.clips?.length ?? 0), 0));
-const filtered = computed(() => {
-  const query = keyword.value.trim().toLowerCase();
-  return products.value.filter(
-    (product) =>
-      (!category.value || product.category === category.value) &&
-      (!query || `${product.name} ${product.brand}`.toLowerCase().includes(query)),
-  );
-});
+const clipTotal = computed(localProductClipCount);
 
 /** Đọc một giá trị query dạng chuỗi (bỏ qua mảng/null). */
 function queryText(value: unknown): string {
@@ -52,6 +56,8 @@ function queryText(value: unknown): string {
 function syncFilters(): void {
   const query = { ...route.query };
   const text = keyword.value.trim();
+  if (text === queryKeyword.value && category.value === queryCategory.value) return;
+  delete query.page;
   if (text) query.q = text;
   else delete query.q;
   if (category.value) query.category = category.value;
@@ -94,7 +100,7 @@ async function archiveProduct(product: LibraryProduct): Promise<void> {
   try {
     await productApi.archiveProduct(product.id);
     message.success(`Đã lưu trữ “${product.name}”.`);
-    await refresh();
+    await refreshProducts();
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
@@ -104,9 +110,14 @@ async function archiveProduct(product: LibraryProduct): Promise<void> {
 
 /** Sản phẩm mới luôn nằm đầu thư viện: bỏ lọc để người dùng thấy ngay. */
 function handleProductCreated(): void {
-  keyword.value = '';
-  category.value = '';
-  if (route.query.q || route.query.category) syncFilters();
+  void refreshCategories();
+  if (queryKeyword.value || queryCategory.value || page.value !== 1) {
+    void router.replace({ query: { ...route.query, q: undefined, category: undefined, page: undefined } });
+  } else void refresh();
+}
+
+async function refreshProducts(): Promise<void> {
+  await Promise.all([refresh(), refreshCategories(), libraryLoaded.value ? refreshLibrary({ silent: true }) : undefined]);
 }
 
 function handleScriptsCreated(): void {
@@ -116,10 +127,9 @@ function handleScriptsCreated(): void {
 
 let scriptStatusTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
-  if (!loading.value) void refresh();
   scriptStatusTimer = setInterval(() => {
     if (!loading.value && products.value.some((product) => product.aiScriptStatus === 'writing')) {
-      void refresh({ silent: true });
+      void refresh(true);
     }
   }, 5000);
 });
@@ -132,7 +142,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader title="Thư viện sản phẩm" description="Sản phẩm bạn muốn quảng bá. AI dùng thông tin ở đây để viết kịch bản.">
     <template #actions>
-      <button class="btn" :disabled="loading" @click="refresh()">
+      <button class="btn" :disabled="loading" @click="refreshProducts()">
         <AppIcon name="rotate-ccw" :size="16" :class="loading ? 'animate-spin' : ''" /> Làm mới
       </button>
       <button class="btn" @click="showScriptDialog = true">
@@ -148,13 +158,17 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-4">
       <div class="relative min-w-60 flex-1">
         <AppIcon name="search" :size="17" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-        <input v-model="keyword" class="field w-full pl-9" type="search" placeholder="Tìm theo tên sản phẩm, thương hiệu…" />
+        <input v-model="keyword" class="field w-full pl-9" type="search" maxlength="200" placeholder="Tìm theo tên sản phẩm, thương hiệu…" />
       </div>
       <AppSelect v-model="category" :options="categoryOptions" class="min-w-[170px]" aria-label="Lọc danh mục" />
     </div>
 
+    <p v-if="failed" class="p-4 text-bad" role="alert">
+      Không tải được sản phẩm. <button class="btn btn-sm ml-2" @click="refresh()">Thử lại</button>
+    </p>
     <UTable
-      :data="filtered"
+      v-else
+      :data="products"
       :columns="columns"
       :ui="{ ...TABLE_UI, base: 'w-full min-w-[980px] border-collapse' }"
       :loading="loading && products.length === 0"
@@ -238,6 +252,7 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </UTable>
+    <AppPagination :pagination="pagination" :disabled="loading || failed" @change="page = $event" />
   </section>
 
   <p class="mt-5 flex items-start gap-2 rounded-lg bg-primary-soft/60 p-4 text-[0.92rem]">
@@ -254,6 +269,6 @@ onBeforeUnmount(() => {
     :open="Boolean(editing)"
     :product="editing"
     @close="editing = null"
-    @saved="refresh()"
+    @saved="refreshProducts()"
   />
 </template>

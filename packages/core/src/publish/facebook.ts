@@ -57,6 +57,8 @@ export interface FacebookPageVideo {
 
 export interface FacebookPageVideoOptions {
   limit?: number;
+  after?: string | undefined;
+  before?: string | undefined;
   graphVersion?: string;
   fetchImpl?: typeof fetch;
 }
@@ -65,10 +67,10 @@ export interface FacebookPageVideoOptions {
  * Video đã đăng trên Page (Graph API `/{page-id}/videos`) để hiện trong tab "Đã đăng".
  * Dùng Page access token đã giải mã; lỗi token/quyền sẽ trả message của Facebook.
  */
-export async function listFacebookPageVideos(
+export async function fetchFacebookVideoPage(
   channel: ChannelRow,
   options: FacebookPageVideoOptions = {},
-): Promise<FacebookPageVideo[]> {
+) {
   const credentials = channel.credentials as FacebookCredentials;
   const pageId = (credentials.pageId ?? channel.account ?? '').trim();
   const accessToken = (credentials.accessToken ?? '').trim();
@@ -78,6 +80,8 @@ export async function listFacebookPageVideos(
   const version = (options.graphVersion ?? credentials.graphVersion ?? FB_GRAPH_VERSION).trim();
   const limit = Math.min(100, Math.max(1, options.limit ?? 25));
   const params = new URLSearchParams({ fields: 'id,description,created_time,permalink_url', limit: String(limit) });
+  if (options.after) params.set('after', options.after);
+  if (options.before) params.set('before', options.before);
   const res = await (options.fetchImpl ?? fetch)(
     `https://graph.facebook.com/${version}/${encodeURIComponent(pageId)}/videos?${params.toString()}`,
     { headers: { authorization: `Bearer ${accessToken}` } },
@@ -86,12 +90,13 @@ export async function listFacebookPageVideos(
     | {
         data?: { id?: string; description?: string; created_time?: string; permalink_url?: string }[];
         error?: { message?: string };
+        paging?: { next?: string; previous?: string; cursors?: { after?: string; before?: string } };
       }
     | null;
   if (!res.ok || !json?.data) {
     throw new Error(`Facebook lỗi ${res.status}: ${json?.error?.message ?? 'không lấy được video của Page'}`);
   }
-  return json.data
+  const items: FacebookPageVideo[] = json.data
     .filter((video): video is { id: string; description?: string; created_time?: string; permalink_url?: string } =>
       Boolean(video.id),
     )
@@ -101,4 +106,13 @@ export async function listFacebookPageVideos(
       createdAt: video.created_time ?? null,
       url: toFacebookUrl(video.permalink_url, video.id),
     }));
+  return {
+    items,
+    nextCursor: json.paging?.next ? json.paging.cursors?.after ?? null : null,
+    previousCursor: json.paging?.previous ? json.paging.cursors?.before ?? null : null,
+  };
+}
+
+export async function listFacebookPageVideos(channel: ChannelRow, options?: FacebookPageVideoOptions): Promise<FacebookPageVideo[]> {
+  return (await fetchFacebookVideoPage(channel, options)).items;
 }

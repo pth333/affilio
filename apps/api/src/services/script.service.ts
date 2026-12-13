@@ -19,6 +19,7 @@ import {
 import {
   countScriptVideos,
   findProductName,
+  countScripts,
   listScripts,
   type ScriptListItem,
 } from '#src/repositories/script.repository.ts';
@@ -26,7 +27,7 @@ import type { Video } from '#src/repositories/video.repository.ts';
 import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { requireActiveChannel } from '#src/services/publish.service.ts';
 import { resolveTemplate } from '#src/services/video.service.ts';
-import { AppError, conflict, notFound, toPage, type Page } from '#src/shared.ts';
+import { AppError, conflict, notFound, readListPage, type Page } from '#src/shared.ts';
 import type { ScriptListQuery } from '#src/schemas.ts';
 
 /**
@@ -50,14 +51,14 @@ export async function listScriptPage(
   db: Db,
   params: ScriptListQuery & { workspaceId: string },
 ): Promise<Page<ScriptListItemView>> {
-  const rows = await listScripts(db, params);
-  const page = toPage(rows, params.limit);
+  const page = await readListPage(params, () => countScripts(db, params),
+    (offset) => listScripts(db, params, offset));
   const imageUrls = await primaryImageUrlMap(
     db,
     page.items.map((item) => item.productId),
   );
   const items = page.items.map((item) => ({ ...item, productImageUrl: imageUrls.get(item.productId) ?? null }));
-  return { items, nextCursor: page.nextCursor };
+  return { ...page, items };
 }
 
 export interface ScriptDetail {

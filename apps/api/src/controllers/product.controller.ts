@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { createProductSchema, idParamsSchema, pageQuerySchema, updateProductSchema } from '#src/schemas.ts';
-import { archiveProduct, createProduct, listProductPage, updateProduct } from '#src/services/product.service.ts';
+import { createProductSchema, idParamsSchema, productListQuerySchema, updateProductSchema } from '#src/schemas.ts';
+import { archiveProduct, createProduct, getProductCategories, listProductPage, updateProduct } from '#src/services/product.service.ts';
 import { validate } from '#src/shared.ts';
 
 /**
@@ -9,10 +9,15 @@ import { validate } from '#src/shared.ts';
  */
 export const productController = {
   async list(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
-    const query = validate(pageQuerySchema, req.query);
+    const query = validate(productListQuerySchema, req.query);
     const { db, session } = req.server.deps;
     const page = await listProductPage(db, { workspaceId: session.workspaceId, ...query });
     return reply.send(page);
+  },
+
+  async categories(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const { db, session } = req.server.deps;
+    return reply.send({ items: await getProductCategories(db, session.workspaceId) });
   },
 
   async create(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {

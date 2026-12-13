@@ -2,14 +2,16 @@ import type { Db, ScriptStatus } from '@affilio/core';
 import {
   archiveProduct as archiveProductRow,
   insertProduct,
+  countProducts,
   listProducts,
+  listProductCategories,
   updateProduct as updateProductRow,
   type Product,
 } from '#src/repositories/product.repository.ts';
 import { productAiScriptStatusMap } from '#src/repositories/script.repository.ts';
 import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
-import type { CreateProductInput, UpdateProductInput } from '#src/schemas.ts';
-import { notFound, toPage, type Page } from '#src/shared.ts';
+import type { CreateProductInput, ProductListQuery, UpdateProductInput } from '#src/schemas.ts';
+import { notFound, readListPage, type Page } from '#src/shared.ts';
 
 /**
  * Tầng nghiệp vụ của sản phẩm. Nhận tham số đã validate từ controller, gọi repository,
@@ -22,15 +24,15 @@ export interface ProductListItem extends Product {
   aiScriptStatus: ScriptStatus | null;
 }
 
-export interface ListProductsParams {
-  workspaceId: string;
-  limit: number;
-  cursor?: string | undefined;
+export type ListProductsParams = ProductListQuery & { workspaceId: string };
+
+export function getProductCategories(db: Db, workspaceId: string) {
+  return listProductCategories(db, workspaceId);
 }
 
 export async function listProductPage(db: Db, params: ListProductsParams): Promise<Page<ProductListItem>> {
-  const rows = await listProducts(db, params);
-  const page = toPage(rows, params.limit);
+  const page = await readListPage(params, () => countProducts(db, params),
+    (offset) => listProducts(db, params, offset));
   const productIds = page.items.map((item) => item.id);
   const [imageUrls, scriptStatuses] = await Promise.all([
     primaryImageUrlMap(db, productIds),
@@ -41,7 +43,7 @@ export async function listProductPage(db: Db, params: ListProductsParams): Promi
     imageUrl: imageUrls.get(item.id) ?? null,
     aiScriptStatus: scriptStatuses.get(item.id) ?? null,
   }));
-  return { items, nextCursor: page.nextCursor };
+  return { ...page, items };
 }
 
 export async function createProduct(db: Db, params: { workspaceId: string } & CreateProductInput): Promise<Product> {

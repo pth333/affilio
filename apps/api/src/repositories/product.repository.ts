@@ -1,5 +1,6 @@
-import { and, desc, eq, isNull, lt, newId, product } from '@affilio/core';
+import { and, desc, eq, ilike, isNull, likePattern, lt, newId, product, sql } from '@affilio/core';
 import type { Executor } from '@affilio/core';
+import type { ProductListQuery } from '#src/schemas.ts';
 
 /**
  * Tầng repository của sản phẩm: chỉ truy vấn DB, không chứa nghiệp vụ và không biết HTTP.
@@ -7,21 +8,41 @@ import type { Executor } from '@affilio/core';
 
 export type Product = typeof product.$inferSelect;
 
-export interface ListProductsInput {
-  workspaceId: string;
-  limit: number;
-  /** Id của dòng cuối trang trước. */
-  cursor?: string | undefined;
+export type ListProductsInput = ProductListQuery & { workspaceId: string };
+
+const productCategory = sql<string>`coalesce(${product.category}, 'Khác')`;
+const productSearchText = sql`concat(${product.name}, ' ',
+  coalesce(nullif(trim(${product.brand}), ''), regexp_replace(${product.name}, '^.*[[:space:]]', '')))`;
+
+function productFilters({ workspaceId, q, category }: ListProductsInput) {
+  return and(
+    eq(product.workspaceId, workspaceId),
+    isNull(product.archivedAt),
+    category ? eq(productCategory, category) : undefined,
+    q ? ilike(productSearchText, likePattern(q)) : undefined,
+  );
+}
+
+export function countProducts(db: Executor, params: ListProductsInput) {
+  return db.$count(product, productFilters(params));
+}
+
+export async function listProductCategories(db: Executor, workspaceId: string): Promise<string[]> {
+  const rows = await db.selectDistinct({ category: productCategory }).from(product)
+    .where(and(eq(product.workspaceId, workspaceId), isNull(product.archivedAt)))
+    .orderBy(productCategory);
+  return rows.map((row) => row.category);
 }
 
 /** Lấy `limit + 1` dòng để tầng service biết còn trang sau; bỏ qua sản phẩm đã lưu trữ. */
-export async function listProducts(db: Executor, { workspaceId, limit, cursor }: ListProductsInput): Promise<Product[]> {
+export async function listProducts(db: Executor, params: ListProductsInput, offset?: number): Promise<Product[]> {
   return db
     .select()
     .from(product)
-    .where(and(eq(product.workspaceId, workspaceId), isNull(product.archivedAt), cursor ? lt(product.id, cursor) : undefined))
+    .where(and(productFilters(params), offset === undefined && params.cursor ? lt(product.id, params.cursor) : undefined))
     .orderBy(desc(product.id))
-    .limit(limit + 1);
+    .limit(offset === undefined ? params.limit + 1 : params.limit)
+    .offset(offset ?? 0);
 }
 
 export async function findProduct(

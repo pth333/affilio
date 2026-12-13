@@ -21,50 +21,22 @@ function parseTab(value: unknown): TemplateTab {
   return text === 'system' || text === 'mine' ? text : 'all';
 }
 
-const tab = ref<TemplateTab>(parseTab(route.query.tab));
-const templates = ref<TemplateItem[]>([]);
-const loading = ref(false);
+const tab = computed(() => parseTab(route.query.tab));
+const page = useRoutePage();
+const { items: visible, pagination, loading, failed, refresh: loadTemplates } = useServerPage(page, (page, silent) =>
+  templateApi.getPage({ page, limit: 12, tab: tab.value === 'all' ? undefined : tab.value }, { silent }), [tab]);
 const showCreate = ref(false);
 const aiTemplate = shallowRef<TemplateItem>();
 
-const visible = computed(() =>
-  templates.value.filter((item) => tab.value === 'all' || (tab.value === 'system' ? item.system : !item.system)),
-);
-
-async function loadTemplates(): Promise<void> {
-  loading.value = true;
-  try {
-    const { items } = await templateApi.getTemplates();
-    templates.value = items;
-  } catch {
-    // interceptor đã hiện thông báo lỗi
-  } finally {
-    loading.value = false;
-  }
-}
-
-/** Đổi tab chỉ ghi lên URL; watch bên dưới là nơi duy nhất áp lại bộ lọc. */
 function selectTab(key: TemplateTab): void {
-  const query = { ...route.query };
-  if (key === 'all') delete query.tab;
-  else query.tab = key;
-  void router.replace({ query });
+  void router.replace({ query: { ...route.query, tab: key === 'all' ? undefined : key, page: undefined } });
 }
-
-watch(
-  () => route.query.tab,
-  (value) => {
-    tab.value = parseTab(value);
-  },
-);
 
 /** Tạo xong: tải lại danh sách và chuyển sang tab "Mẫu của tôi" để thấy ngay bản vừa tạo. */
 function handleCreated(): void {
-  void loadTemplates();
-  if (tab.value !== 'mine') selectTab('mine');
+  if (tab.value !== 'mine' || page.value !== 1) selectTab('mine');
+  else void loadTemplates();
 }
-
-onMounted(() => void loadTemplates());
 </script>
 
 <template>
@@ -96,7 +68,10 @@ onMounted(() => void loadTemplates());
     </button>
   </div>
 
-  <p v-if="loading && templates.length === 0" class="card p-8 text-center text-muted">
+  <p v-if="failed" class="card p-8 text-center text-bad" role="alert">
+    Không tải được định dạng. <button class="btn btn-sm ml-2" @click="loadTemplates()">Thử lại</button>
+  </p>
+  <p v-else-if="loading && visible.length === 0" class="card p-8 text-center text-muted">
     <AppIcon name="rotate-ccw" :size="16" class="mr-2 inline animate-spin" /> Đang tải định dạng…
   </p>
   <p v-else-if="visible.length === 0" class="card p-8 text-center text-muted">
@@ -166,6 +141,8 @@ onMounted(() => void loadTemplates());
       </button>
     </article>
   </div>
+
+  <AppPagination class="mt-4" :pagination="pagination" :disabled="loading || failed" @change="page = $event" />
 
   <CreateTemplateDialog :open="showCreate" @close="showCreate = false" @created="handleCreated" />
   <AiScriptDialog :open="!!aiTemplate" :fixed-template="aiTemplate" @close="aiTemplate = undefined" />

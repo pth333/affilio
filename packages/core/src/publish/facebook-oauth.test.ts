@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildFacebookOAuthUrl,
   exchangeFacebookCode,
+  fetchFacebookVideoPage,
   listFacebookPageVideos,
   listFacebookPages,
   signOAuthState,
@@ -110,6 +111,19 @@ describe('video trên Page Facebook', () => {
 
   it('thiếu credential thì báo lỗi rõ', async () => {
     await expect(listFacebookPageVideos({ ...channel, credentials: {} })).rejects.toThrow(/thiếu credential/);
+  });
+
+  it('gửi con trỏ đã chọn và chỉ trả con trỏ của các trang tồn tại', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      data: [],
+      paging: {
+        next: 'https://graph.facebook.com/p_1/videos?access_token=page-token',
+        cursors: { before: 'start', after: 'next==' },
+      },
+    })));
+    const page = await fetchFacebookVideoPage(channel, { fetchImpl, after: 'current==' });
+    expect(new URL(String(fetchImpl.mock.calls[0]?.[0])).searchParams.get('after')).toBe('current==');
+    expect(page).toEqual({ items: [], nextCursor: 'next==', previousCursor: null });
   });
 });
 describe('toFacebookUrl', () => {

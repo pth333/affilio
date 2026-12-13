@@ -11,6 +11,7 @@ const now = new Date();
 const route = useRoute();
 const router = useRouter();
 const channelFilter = useChannelFilter();
+const page = useRoutePage();
 const periodOptions = [
   { value: '7', label: '7 ngày qua' },
   { value: '30', label: '30 ngày qua' },
@@ -18,15 +19,13 @@ const periodOptions = [
 ];
 const period = computed({
   get: () => periodOptions.find(({ value }) => value === route.query.days)?.value ?? '7',
-  set: (days: string) => void router.replace({ query: { ...route.query, days } }),
+  set: (days: string) => void router.replace({ query: { ...route.query, days, page: undefined } }),
 });
-const { channels, data: overview, status: channelStatus, refresh: refreshChannels } = useChannelOverview('dashboard-channel-overview', () => Number(period.value));
-const activeChannels = computed(() => channels.value.filter((channel) => !channel.archivedAt && (!channelFilter.value || channel.id === channelFilter.value)));
+const { channels: activeChannels, data: overview, status: channelStatus, refresh: refreshChannels } = useChannelOverview('dashboard-channel-overview', () => ({
+  days: Number(period.value), page: page.value, limit: 9, tab: 'active', channelId: channelFilter.value || undefined,
+}));
 const stats = computed(() => channelStatus.value !== 'success' ? null : channelFilter.value ? activeChannels.value[0] : overview.value?.summary);
-const bestHook = computed(() => activeChannels.value.reduce<(typeof activeChannels.value)[number] | null>((best, channel) => {
-  if (!channel.topHook?.text) return best;
-  return channel.topHook.views > (best?.topHook?.views ?? -1) ? channel : best;
-}, null));
+const bestHook = computed(() => overview.value?.bestHook);
 const quotaLeft = AI_QUOTA.limit - AI_QUOTA.used;
 
 // Số video chờ duyệt lấy từ store dùng chung để khớp với màn /review.
@@ -121,6 +120,7 @@ onMounted(() => {
         </div>
       </article>
     </div>
+    <AppPagination class="mt-4" :pagination="overview?.pagination" :disabled="channelStatus !== 'success'" @change="page = $event" />
   </section>
 
   <!-- Chờ duyệt + hook nổi bật -->
@@ -152,23 +152,23 @@ onMounted(() => {
     </div>
 
     <!-- Thẻ tối: hook nổi bật -->
-    <div v-if="channelStatus === 'success' && bestHook?.topHook" class="relative overflow-hidden rounded-(--radius-card) border border-[#46312a] bg-[#2b1f1a] p-6 text-white">
+    <div v-if="channelStatus === 'success' && bestHook" class="relative overflow-hidden rounded-(--radius-card) border border-[#46312a] bg-[#2b1f1a] p-6 text-white">
       <div class="pointer-events-none absolute -top-16 -right-16 size-56 rounded-full bg-[radial-gradient(circle,#4a2a22,transparent_70%)]" />
       <p class="eyebrow relative text-[#cbb0a4]">Hook nổi bật trong {{ period }} ngày</p>
-      <p class="relative mt-3 text-[1.3rem] leading-snug font-semibold">“{{ bestHook.topHook.text }}”</p>
-      <p class="relative mt-2 text-[0.9rem] text-[#cbb0a4]">{{ bestHook.name }}</p>
+      <p class="relative mt-3 text-[1.3rem] leading-snug font-semibold">“{{ bestHook.text }}”</p>
+      <p class="relative mt-2 text-[0.9rem] text-[#cbb0a4]">{{ bestHook.channelName }}</p>
       <dl class="relative mt-6 grid grid-cols-3 gap-3 border-t border-white/10 pt-4">
         <div>
           <dt class="text-[0.8rem] text-[#cbb0a4]">Lượt xem</dt>
-          <dd class="text-[1.15rem] font-bold">{{ formatCompact(bestHook.topHook.views) }}</dd>
+          <dd class="text-[1.15rem] font-bold">{{ formatCompact(bestHook.views) }}</dd>
         </div>
         <div>
           <dt class="text-[0.8rem] text-[#cbb0a4]">Xem hết</dt>
-          <dd class="text-[1.15rem] font-bold">{{ bestHook.topHook.completionRate === null ? '-' : formatPercent(bestHook.topHook.completionRate * 100) }}</dd>
+          <dd class="text-[1.15rem] font-bold">{{ bestHook.completionRate === null ? '-' : formatPercent(bestHook.completionRate * 100) }}</dd>
         </div>
         <div>
           <dt class="text-[0.8rem] text-[#cbb0a4]">Lượt nhấp link</dt>
-          <dd class="text-[1.15rem] font-bold">{{ formatCompact(bestHook.topHook.clicks) }}</dd>
+          <dd class="text-[1.15rem] font-bold">{{ formatCompact(bestHook.clicks) }}</dd>
         </div>
       </dl>
     </div>

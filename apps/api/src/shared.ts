@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { pageBounds, type Pagination } from '@affilio/core';
 
 /**
  * Nơi duy nhất chứa các hàm có thể tái sử dụng của API (xem CLAUDE.md): lỗi nghiệp vụ,
@@ -67,6 +68,17 @@ export function validate<S extends z.ZodType>(schema: S, input: unknown): z.infe
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+  pagination?: Pagination;
+}
+
+export async function readListPage<T extends { id: string }>(
+  { page, limit }: { page?: number | undefined; limit: number },
+  countRows: () => PromiseLike<number>,
+  loadRows: (offset?: number) => Promise<T[]>,
+): Promise<Page<T>> {
+  if (page === undefined) return toPage(await loadRows(), limit);
+  const { offset, pagination } = pageBounds(page, limit, await countRows());
+  return { items: await loadRows(offset), nextCursor: null, pagination };
 }
 
 /**

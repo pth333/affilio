@@ -3,7 +3,7 @@
 // Trang chỉ điều phối; state dùng chung nằm ở stores/review.ts, giao diện tách thành các component review/*.
 import { FINAL_RENDER_STATUSES, PUBLISHABLE_VIDEO_STATUSES } from '#affilio-state';
 import { storeToRefs } from 'pinia';
-import { useReviewStore } from '~/stores/review';
+import { useReviewStore, type InboxGroup } from '~/stores/review';
 import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
 import { EMPTY_EDIT, OUTPUT_SIZE_LABEL, OUTPUT_SIZE_PLATFORM_HINT } from '~/utils/editor';
 import { shortVoiceLabel, videoErrorMessage, videoFailedStepLabel } from '~/utils/helpers';
@@ -30,6 +30,7 @@ const {
   selectedForApprovalCount,
   allSelectableSelected,
   inboxState,
+  inboxPagination,
   loadingInbox,
   loadingDetail,
   busy,
@@ -46,7 +47,24 @@ const {
 
 const showVersions = ref(false);
 /** Bộ lọc mục "Trạng thái khác" lấy từ URL (?otherStatus=...) để mở lại link là giữ đúng bộ lọc. */
-const otherStatus = ref<VideoStatus | ''>(parseVideoStatusQuery(route.query.otherStatus));
+const otherStatus = computed(() => parseVideoStatusQuery(route.query.otherStatus));
+const inboxPage = {
+  pending: useRoutePage('pendingPage'),
+  failed: useRoutePage('failedPage'),
+  rendering: useRoutePage('renderingPage'),
+  other: useRoutePage('otherPage'),
+};
+
+function loadInboxPages(): Promise<void> {
+  return store.setInboxQuery({
+    pending: inboxPage.pending.value, failed: inboxPage.failed.value,
+    rendering: inboxPage.rendering.value, other: inboxPage.other.value,
+  }, otherStatus.value);
+}
+
+function setInboxPage(group: InboxGroup, page: number): void {
+  inboxPage[group].value = page;
+}
 /** Tỉ lệ đang xem; đổi select sẽ cập nhật ngay, lưu khi bấm Lưu chỉnh sửa. */
 const previewSize = ref<OutputSize>('9:16');
 /** Giọng đọc lấy từ spec (nguồn chính); dropdown lấy danh mục từ API `/voices`. */
@@ -136,6 +154,7 @@ function selectVideo(id: string): void {
 /** Đổi bộ lọc chỉ ghi lên URL; watcher `route.query.otherStatus` bên dưới là nơi áp lại bộ lọc. */
 function selectOtherStatus(value: VideoStatus | ''): void {
   const query = { ...route.query };
+  delete query.otherPage;
   if (value) query.otherStatus = value;
   else delete query.otherStatus;
   void router.replace({ query });
@@ -202,7 +221,7 @@ useRealtimeEvents((event) => {
   if (event.type === 'video') scheduleRefresh();
 });
 onMounted(async () => {
-  await store.refreshInbox();
+  await loadInboxPages();
   const hasQuery = typeof route.query.video === 'string' && route.query.video.length > 0;
   // Ưu tiên video chờ duyệt; chỉ còn video lỗi/đang render/trạng thái khác thì mở video đầu tiên.
   const first = store.pendingVideos[0] ?? store.failedVideos[0] ?? store.renderingVideos[0] ?? store.otherVideos[0];
@@ -210,6 +229,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   if (refreshTimer) clearTimeout(refreshTimer);
+  void store.setInboxQuery();
 });
 
 // Store tự đổi video (vd. sau khi duyệt) thì đồng bộ ngược lên URL.
@@ -226,12 +246,7 @@ watch(
 );
 
 // URL cũng là nguồn của bộ lọc "Trạng thái khác": back/forward hoặc link ngoài đổi query thì áp lại.
-watch(
-  () => route.query.otherStatus,
-  (value) => {
-    otherStatus.value = parseVideoStatusQuery(value);
-  },
-);
+watch([...Object.values(inboxPage), otherStatus], () => { void loadInboxPages(); });
 
 // Đổi video/version thì lấy đúng tỉ lệ đã lưu; khi đang chỉnh thì giữ preview tức thì.
 watch(
@@ -289,7 +304,7 @@ watch(
   <p v-if="inboxState === 'error'" class="card mb-4 p-4 text-bad" role="alert">
     Không tải được hộp thư. <button class="btn btn-sm ml-2" @click="store.refreshInbox()">Thử lại</button>
   </p>
-  <template v-if="!selectedId && !detail && totalCount === 0">
+  <template v-if="!selectedId && !detail && totalCount === 0 && !otherStatus">
     <ReviewEmptyState v-if="inboxState === 'loaded'" />
     <p v-else-if="inboxState !== 'error'" class="card p-5 text-muted" role="status">Đang tải hộp thư…</p>
   </template>
@@ -303,6 +318,7 @@ watch(
       :other-status="otherStatus"
       :selected-id="selectedId"
       :count="totalCount"
+      :pagination="inboxPagination"
       :loading="loadingInbox"
       :selected-ids="selectedForApproval"
       :all-selected="allSelectableSelected"
@@ -314,6 +330,7 @@ watch(
       @toggle-all="store.toggleAllForApproval"
       @approve-selected="store.approveSelected"
       @other-status-change="selectOtherStatus"
+      @page-change="setInboxPage"
     />
 
     <section v-if="detail" class="card relative p-5">

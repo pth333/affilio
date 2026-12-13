@@ -1,7 +1,7 @@
 import { PUBLICATION_EVENTS, PUBLISHABLE_VIDEO_STATUSES, canPublishToChannel } from '#src/state.ts';
 import {
-  and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
-import type { Db, Executor } from '#src/db/index.ts';
+  and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { pageBounds, type Db, type Executor } from '#src/db/index.ts';
 import {
   newId } from '#src/db/id.ts';
 import {
@@ -88,6 +88,26 @@ export interface CreateChannelInput {
 
 export async function listChannels(db: Db, workspaceId: string): Promise<ChannelRow[]> {
   return db.select().from(channel).where(eq(channel.workspaceId, workspaceId)).orderBy(desc(channel.createdAt));
+}
+
+export async function listChannelPage(
+  db: Db, workspaceId: string,
+  { page, limit, channelId, tab }: { page: number; limit: number; channelId?: string | undefined; tab?: 'active' | 'archived' | undefined },
+) {
+  const where = and(eq(channel.workspaceId, workspaceId), channelId ? eq(channel.id, channelId) : undefined,
+    tab === 'active' ? isNull(channel.archivedAt) : tab === 'archived' ? isNotNull(channel.archivedAt) : undefined);
+  const { offset, pagination } = pageBounds(page, limit, await db.$count(channel, where));
+  const items = await db.select().from(channel).where(where)
+    .orderBy(desc(channel.createdAt), desc(channel.id)).limit(limit).offset(offset);
+  return { items, pagination };
+}
+
+export async function countChannelTabs(db: Db, workspaceId: string) {
+  const [row] = await db.select({
+    active: sql<number>`count(*) filter (where ${channel.archivedAt} is null)`.mapWith(Number),
+    archived: sql<number>`count(*) filter (where ${channel.archivedAt} is not null)`.mapWith(Number),
+  }).from(channel).where(eq(channel.workspaceId, workspaceId));
+  return row ?? { active: 0, archived: 0 };
 }
 
 export async function findChannel(db: Executor, workspaceId: string, id: string): Promise<ChannelRow | null> {
@@ -222,15 +242,28 @@ export interface PublishQueueItem {
 }
 
 /** Video đã render xong (`ready`) kèm caption/hashtag gợi ý để đưa sang trang Đăng tải. */
-export async function publishQueue(db: Db, { workspaceId, limit = 50 }: { workspaceId: string; limit?: number }): Promise<PublishQueueItem[]> {
+function publishQueueFilters(workspaceId: string, unposted?: boolean) {
+  return and(eq(video.workspaceId, workspaceId), inArray(video.status, PUBLISHABLE_VIDEO_STATUSES),
+    sql`exists (select 1 from ${videoVersion} where ${videoVersion.id} = ${video.currentVersionId}
+      and ${videoVersion.videoId} = ${video.id})`,
+    unposted ? sql`not exists (select 1 from ${publication} where ${publication.videoId} = ${video.id}
+      and ${publication.workspaceId} = ${workspaceId} and ${publication.status} = 'published')` : undefined);
+}
+
+export function countPublishQueue(db: Db, workspaceId: string, unposted?: boolean) {
+  return db.$count(video, publishQueueFilters(workspaceId, unposted));
+}
+
+export async function publishQueue(db: Db, { workspaceId, limit = 50, offset = 0, unposted }:
+  { workspaceId: string; limit?: number; offset?: number; unposted?: boolean | undefined }): Promise<PublishQueueItem[]> {
   const rows = await db
     .select({ video, product, channelName: channel.name })
     .from(video)
     .innerJoin(product, eq(product.id, video.productId))
     .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, workspaceId)))
-    .where(and(eq(video.workspaceId, workspaceId), inArray(video.status, PUBLISHABLE_VIDEO_STATUSES)))
-    .orderBy(desc(video.updatedAt))
-    .limit(limit);
+    .where(publishQueueFilters(workspaceId, unposted))
+    .orderBy(desc(video.updatedAt), desc(video.id))
+    .limit(limit).offset(offset);
   if (rows.length === 0) return [];
 
   const versionIds = rows
@@ -257,7 +290,7 @@ export async function publishQueue(db: Db, { workspaceId, limit = 50 }: { worksp
     db
       .select({ videoId: publication.videoId, count: sql<number>`count(*)::int` })
       .from(publication)
-      .where(and(inArray(publication.videoId, videoIds), eq(publication.status, 'published')))
+      .where(and(eq(publication.workspaceId, workspaceId), inArray(publication.videoId, videoIds), eq(publication.status, 'published')))
       .groupBy(publication.videoId),
   ]);
 
@@ -491,7 +524,12 @@ export interface PublicationListItem {
 }
 
 /** Lịch sử đăng (mới nhất trước) để hiện ở tab "Đã đăng". */
-export async function listPublications(db: Db, { workspaceId, limit = 50 }: { workspaceId: string; limit?: number }): Promise<PublicationListItem[]> {
+export function countPublications(db: Db, workspaceId: string) {
+  return db.$count(publication, eq(publication.workspaceId, workspaceId));
+}
+
+export async function listPublications(db: Db, { workspaceId, limit = 50, offset = 0 }:
+  { workspaceId: string; limit?: number; offset?: number }): Promise<PublicationListItem[]> {
   const rows = await db
     .select({ publication, channelName: channel.name, productName: product.name })
     .from(publication)
@@ -499,8 +537,8 @@ export async function listPublications(db: Db, { workspaceId, limit = 50 }: { wo
     .innerJoin(video, eq(video.id, publication.videoId))
     .innerJoin(product, eq(product.id, video.productId))
     .where(eq(publication.workspaceId, workspaceId))
-    .orderBy(desc(publication.createdAt))
-    .limit(limit);
+    .orderBy(desc(publication.createdAt), desc(publication.id))
+    .limit(limit).offset(offset);
   return rows.map(({ publication: row, channelName, productName }) => ({
     id: row.id,
     videoId: row.videoId,
@@ -597,10 +635,16 @@ export interface PublicationMetricRow {
   latest: MetricSnapshotView | null;
 }
 
+function publicationMetricFilters(workspaceId: string, channelId?: string) {
+  return and(eq(publication.workspaceId, workspaceId),
+    channelId ? and(eq(publication.channelId, channelId), eq(publication.status, 'published')) : undefined);
+}
+
 /** Mỗi lần đăng kèm lần đo mới nhất — dựng bảng hiệu quả. */
 export async function listPublicationMetrics(
   db: Db,
-  { workspaceId, limit = 50, channelId }: { workspaceId: string; limit?: number; channelId?: string | undefined },
+  { workspaceId, limit = 50, channelId, offset = 0 }:
+  { workspaceId: string; limit?: number; channelId?: string | undefined; offset?: number },
 ): Promise<PublicationMetricRow[]> {
   const pubs = await db
     .select({
@@ -615,17 +659,16 @@ export async function listPublicationMetrics(
     })
     .from(publication)
     .leftJoin(channel, and(eq(channel.id, publication.channelId), eq(channel.workspaceId, workspaceId)))
-    .where(and(eq(publication.workspaceId, workspaceId),
-      channelId ? and(eq(publication.channelId, channelId), eq(publication.status, 'published')) : undefined))
-    .orderBy(desc(publication.createdAt))
-    .limit(limit);
+    .where(publicationMetricFilters(workspaceId, channelId))
+    .orderBy(desc(publication.createdAt), desc(publication.id))
+    .limit(limit).offset(offset);
   if (pubs.length === 0) return [];
 
   const snaps = await db
-    .select()
+    .selectDistinctOn([metricSnapshot.publicationId])
     .from(metricSnapshot)
     .where(inArray(metricSnapshot.publicationId, pubs.map((pub) => pub.id)))
-    .orderBy(desc(metricSnapshot.takenAt), desc(metricSnapshot.id));
+    .orderBy(metricSnapshot.publicationId, desc(metricSnapshot.takenAt), desc(metricSnapshot.id));
   const latest = new Map<string, MetricSnapshotView>();
   for (const snap of snaps) {
     if (!latest.has(snap.publicationId)) latest.set(snap.publicationId, toMetricView(snap));
@@ -682,6 +725,20 @@ function latestPublicationMetric(db: Db) {
     .as('latest_metric');
 }
 
+export async function summarizePublicationMetrics(db: Db, workspaceId: string, channelId?: string): Promise<MetricsSummary> {
+  const latest = latestPublicationMetric(db);
+  const [row] = await db.select({
+    publications: sql<number>`count(*)`.mapWith(Number),
+    measured: sql<number>`count(${latest.id})`.mapWith(Number),
+    views: sql<number>`coalesce(sum(${latest.views}), 0)`.mapWith(Number),
+    clicks: sql<number>`coalesce(sum(${latest.clicks}), 0)`.mapWith(Number),
+    orders: sql<number>`coalesce(sum(${latest.orders}), 0)`.mapWith(Number),
+    revenue: sql<number>`coalesce(sum(${latest.revenue}), 0)`.mapWith(Number),
+  }).from(publication).leftJoinLateral(latest, sql`true`)
+    .where(publicationMetricFilters(workspaceId, channelId));
+  return row ?? metricsSummary([]);
+}
+
 export async function listChannelStats(db: Db, workspaceId: string, since?: Date) {
   const latest = latestPublicationMetric(db);
 
@@ -716,20 +773,24 @@ export async function listChannelStats(db: Db, workspaceId: string, since?: Date
   };
 }
 
-export async function listChannelTopHooks(db: Db, workspaceId: string, since: Date) {
+export async function listChannelTopHooks(db: Db, workspaceId: string, since: Date, activeOnly = false, channelId?: string) {
   const latest = latestPublicationMetric(db);
   const rows = await db.selectDistinctOn([publication.channelId], {
     channelId: publication.channelId,
+    channelName: channel.name,
     publicationId: publication.id,
     spec: videoVersion.spec,
     views: latest.views,
     clicks: latest.clicks,
     completionRate: latest.completionRate,
   }).from(publication)
+    .leftJoin(channel, and(eq(channel.id, publication.channelId), eq(channel.workspaceId, workspaceId)))
     .innerJoin(videoVersion, eq(videoVersion.id, publication.videoVersionId))
     .innerJoinLateral(latest, sql`true`)
     .where(and(eq(publication.workspaceId, workspaceId), eq(publication.status, 'published'),
-      gte(publication.postedAt, since)))
+      gte(publication.postedAt, since),
+      activeOnly ? and(isNotNull(channel.id), isNull(channel.archivedAt)) : undefined,
+      channelId ? eq(publication.channelId, channelId) : undefined))
     .orderBy(publication.channelId, desc(latest.views), desc(publication.postedAt), desc(publication.id));
 
   return new Map(rows.map(({ channelId, spec, ...metrics }) => [channelId, {

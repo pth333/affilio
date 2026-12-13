@@ -38,6 +38,7 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Pinia setup store, dùng `ref` (không dùng `reactive`).
 - [x] Makefile + `scripts/dev-all.mjs` chạy api/web/worker.
 - [x] Bộ lọc trang lấy từ route query.
+- [x] Phân trang từ backend cho Sản phẩm, Kịch bản, Video, Định dạng & mẫu, Hộp thư duyệt, Kênh, Đăng tải, Hiệu quả và danh sách kênh ở Tổng quan. Các danh sách nội bộ nhận `page`/`limit` và trả `pagination` gồm `page`, `limit`, `total`; bộ lọc áp dụng trước khi phân trang. Video Facebook dùng con trỏ Graph API.
 - [x] Màn Định dạng & mẫu đọc template thật từ `GET /api/templates` (kèm cờ `system`), tab lọc lấy từ `?tab=`.
 - [x] Tạo định dạng riêng của workspace: `POST /api/templates` + `createTemplate` ở core (id `tpl_`, version 1, active) với popup khung cảnh/giọng điệu/giọng đọc/hiệu ứng.
 - [x] Nút **Dùng định dạng này** mở popup AI viết kịch bản với định dạng chọn sẵn (`initialTemplateId`).

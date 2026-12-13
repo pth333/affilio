@@ -2,7 +2,6 @@
 // Danh sách video từ API (/api/videos), gồm cả video đang chờ AI viết kịch bản.
 // Bảng dùng UTable (Nuxt UI) với giao diện chung ở utils/helpers.ts (TABLE_UI).
 // Lỗi request đã được http interceptor báo bằng message.error.
-import { FINAL_RENDER_STATUSES } from '#affilio-state';
 import type { TableColumn } from '@nuxt/ui';
 import type { VideoListItemView } from '~/api/video';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
@@ -32,20 +31,17 @@ function statusFromQuery(value: unknown): VideoStatus | '' {
   return parsed && FILTERABLE_STATUSES.includes(parsed) ? parsed : '';
 }
 
-const statusVideo = ref<VideoStatus | ''>(statusFromQuery(route.query.status));
-const items = ref<VideoListItemView[]>([]);
-const cursor = ref<string | null>(null);
-const loading = ref(false);
-const loadFailed = ref(false);
+const statusVideo = computed(() => statusFromQuery(route.query.status));
+const page = useRoutePage();
+const { items, pagination, loading, failed: loadFailed, refresh: loadVideos } = useServerPage(page, (page, silent) =>
+  videoApi.getVideos({
+    page, limit: 30, group: 'library', status: statusVideo.value || undefined, channelId: channelFilter.value || undefined,
+  }, { silent }), [statusVideo, channelFilter]);
 const retryingId = ref<string | null>(null);
-let latestRequest = 0;
 
 const { watchApproval } = useApprovalWatch();
 const reviewStore = useReviewStore();
 const videoCreate = useVideoCreateStore();
-
-/** Ẩn video đang duyệt/render khỏi mục Video; chúng vẫn hiện trong Hộp thư duyệt tới khi ready. */
-const visibleItems = computed(() => items.value.filter((video) => !FINAL_RENDER_STATUSES.includes(video.status)));
 
 const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
@@ -58,30 +54,8 @@ const columns: TableColumn<VideoListItemView>[] = [
   { id: 'actions', header: 'Hành động', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
 ];
 
-async function loadVideos(reset = true, silent = false): Promise<void> {
-  const request = ++latestRequest;
-  loading.value = true;
-  loadFailed.value = false;
-  try {
-    const page = await videoApi.getVideos(
-      { status: statusVideo.value || undefined, channelId: channelFilter.value || undefined,
-        cursor: reset ? undefined : (cursor.value ?? undefined), limit: 30 },
-      { silent },
-    );
-    if (request !== latestRequest) return;
-    items.value = reset ? page.items : [...items.value, ...page.items];
-    cursor.value = page.nextCursor;
-  } catch (err) {
-    if (request === latestRequest) loadFailed.value = true;
-    if (silent) console.warn('[videos] làm mới ngầm thất bại', err);
-  } finally {
-    if (request === latestRequest) loading.value = false;
-  }
-}
-
-/** Đổi bộ lọc chỉ ghi lên URL; watch bên dưới là nơi duy nhất áp lại bộ lọc và tải danh sách. */
 function applyStatus(value: VideoStatus | ''): void {
-  void router.replace({ query: { ...route.query, status: value } });
+  void router.replace({ query: { ...route.query, status: value || undefined, page: undefined } });
 }
 
 function onStatusChange(value: string | number): void {
@@ -90,7 +64,7 @@ function onStatusChange(value: string | number): void {
 
 /** Video nháp mới đang ở trạng thái "chờ xử lý": bỏ lọc để người dùng thấy ngay kết quả. */
 function handleVideoCreated(): void {
-  if (statusVideo.value === '') void loadVideos();
+  if (statusVideo.value === '' && page.value === 1) void loadVideos();
   else applyStatus('');
 }
 
@@ -113,7 +87,7 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
       message.success(`Đã tạo video mới cho “${item.productName}” - AI đang viết kịch bản.`);
     }
     // Bỏ lọc để thấy video vừa tạo/đang render; nếu đang xem tất cả thì tải lại tại chỗ.
-    if (statusVideo.value === '') await loadVideos(true, true);
+    if (statusVideo.value === '') await loadVideos(true);
     else applyStatus('');
     await reviewStore.refreshInbox();
   } catch {
@@ -122,17 +96,6 @@ async function retryVideo(item: VideoListItemView): Promise<void> {
     retryingId.value = null;
   }
 }
-
-// URL là nguồn duy nhất: mở trang, back/forward hay đổi bộ lọc đều đi qua đúng một watch này.
-watch(
-  [() => route.query.status, channelFilter],
-  ([value]) => {
-    statusVideo.value = statusFromQuery(value);
-    items.value = [];
-    cursor.value = null;
-    void loadVideos();
-  },
-);
 
 // Popup tạo video dùng chung toàn app: khi tạo xong thì tải lại/bỏ lọc để thấy video mới.
 watch(
@@ -148,7 +111,7 @@ function scheduleRefresh(): void {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = undefined;
-    void loadVideos(true, true);
+    void loadVideos(true);
   }, 500);
 }
 
@@ -156,9 +119,6 @@ useRealtimeEvents((event) => {
   if (event.type === 'video') scheduleRefresh();
 });
 
-onMounted(() => {
-  void loadVideos();
-});
 onBeforeUnmount(() => {
   if (refreshTimer) clearTimeout(refreshTimer);
 });
@@ -202,8 +162,8 @@ onBeforeUnmount(() => {
     </div>
 
     <UTable
-      v-if="!loadFailed || visibleItems.length"
-      :data="visibleItems"
+      v-if="!loadFailed || items.length"
+      :data="items"
       :columns="columns"
       :ui="TABLE_UI"
       :loading="loading"
@@ -295,8 +255,6 @@ onBeforeUnmount(() => {
       </template>
     </UTable>
 
-    <div v-if="cursor" class="border-t border-line px-5 py-3">
-      <button class="btn btn-sm" :disabled="loading" @click="loadVideos(false)">Xem thêm</button>
-    </div>
+    <AppPagination :pagination="pagination" :disabled="loading || loadFailed" @change="page = $event" />
   </section>
 </template>

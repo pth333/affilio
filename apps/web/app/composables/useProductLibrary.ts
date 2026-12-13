@@ -6,7 +6,7 @@ const products = ref<LibraryProduct[]>([]);
 const loading = ref(false);
 const loaded = ref(false);
 /** Clip kéo-thả trong phiên làm việc; chưa có backend nên không bền qua lần tải trang. */
-const localClips = new Map<string, ProductClip[]>();
+const localClips = shallowReactive(new Map<string, ProductClip[]>());
 /** Lần tải đầu tiên dùng chung, tránh mỗi popup gọi API một lần. */
 let initialLoad: Promise<void> | null = null;
 let refreshId = 0;
@@ -15,7 +15,7 @@ function fallbackBrand(name: string): string {
   return name.split(/\s+/).at(-1) ?? name;
 }
 
-function toLibraryProduct(product: Product): LibraryProduct {
+export function toLibraryProduct(product: Product): LibraryProduct {
   const clips = localClips.get(product.id) ?? [];
   return {
     id: product.id,
@@ -33,20 +33,18 @@ function toLibraryProduct(product: Product): LibraryProduct {
   };
 }
 
-/** Tải toàn bộ sản phẩm (phân trang con trỏ) để màn Sản phẩm tìm/lọc ở client như trước. */
+/** Nạp danh mục cho bộ chọn sản phẩm và gợi ý theo kênh. */
 async function refresh({ silent = false }: { silent?: boolean } = {}): Promise<void> {
   const requestId = ++refreshId;
   loading.value = true;
   try {
     const items: Product[] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 5; page += 1) {
+    do {
       const result = await productApi.getProducts({ limit: 100, cursor }, { silent });
       items.push(...result.items);
-      const next = result.nextCursor ?? undefined;
-      if (!next) break;
-      cursor = next;
-    }
+      cursor = result.nextCursor ?? undefined;
+    } while (cursor && requestId === refreshId);
     if (requestId === refreshId) {
       products.value = items.map(toLibraryProduct);
       loaded.value = true;
@@ -77,11 +75,15 @@ export interface NewLibraryProduct {
   imageDataUrls?: string[];
 }
 
+export function localProductClipCount(): number {
+  return [...localClips.values()].reduce((total, clips) => total + clips.length, 0);
+}
+
 /** Thông tin tối thiểu để lấy id API của sản phẩm (giữ tên hàm cho nơi gọi cũ). */
 export type ApiProductSyncInput = Pick<LibraryProduct, 'id'>;
 
-export function useProductLibrary() {
-  ensureLoaded();
+export function useProductLibrary(load = true) {
+  if (load) ensureLoaded();
 
   /** Tạo sản phẩm trên API (kèm ảnh nếu có) rồi thêm lên đầu thư viện. */
   async function addProduct(input: NewLibraryProduct): Promise<LibraryProduct> {
@@ -130,5 +132,5 @@ export function useProductLibrary() {
     return product.id;
   }
 
-  return { products, loading, loaded, refresh, addProduct, addClips, ensureApiProductId };
+  return { products, loading, loaded, refresh, ensureLoaded, addProduct, addClips, ensureApiProductId };
 }

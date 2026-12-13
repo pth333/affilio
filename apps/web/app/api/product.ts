@@ -1,13 +1,14 @@
 // Endpoint sản phẩm — đổi đường dẫn chỉ cần sửa ở file này. Nuxt tự import `productApi`.
 // Lỗi tự hiện bằng message.error; truyền config { silent: true } nếu muốn tự xử lý ở chỗ gọi.
 import type { AxiosRequestConfig } from 'axios';
-import type { Page, Product, ProductImage } from '~/types';
+import type { Page, PageParams, Product, ProductImage } from '~/types';
 import { http } from '~/utils/http';
 import { dataUrlBytes, dataUrlMime, tryPresignUpload, type PresignResponse } from '~/utils/upload';
 
-export interface ProductListParams {
+export interface ProductListParams extends PageParams {
   cursor?: string;
-  limit?: number;
+  q?: string;
+  category?: string;
 }
 
 export interface ProductBody {
@@ -27,6 +28,7 @@ const PRODUCTS = '/products';
 export const productApi = {
   getProducts: (params: ProductListParams = {}, config?: AxiosRequestConfig) =>
     http.get<Page<Product>>(PRODUCTS, { ...config, params }),
+  getCategories: (config?: AxiosRequestConfig) => http.get<{ items: string[] }>(`${PRODUCTS}/categories`, config),
   createProduct: (body: ProductBody, config?: AxiosRequestConfig) => http.post<Product>(PRODUCTS, body, config),
   updateProduct: (id: string, body: UpdateProductBody, config?: AxiosRequestConfig) =>
     http.patch<void>(`${PRODUCTS}/${id}`, body, config),

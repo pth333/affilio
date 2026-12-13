@@ -1,4 +1,4 @@
-import { and, channel, desc, eq, lt, newId, product, review, reviewNote, video, videoCheck, videoVersion } from '@affilio/core';
+import { and, channel, desc, eq, FINAL_RENDER_STATUSES, inArray, lt, newId, notInArray, product, review, reviewNote, video, videoCheck, videoVersion } from '@affilio/core';
 import type { Executor, VideoStatus, VideoSpec } from '@affilio/core';
 import type { Product } from '#src/repositories/product.repository.ts';
 
@@ -36,15 +36,31 @@ export interface ListVideosInput {
   workspaceId: string;
   channelId?: string | undefined;
   status?: VideoStatus | undefined;
+  group?: 'library' | 'rendering' | 'other' | undefined;
   limit: number;
   /** Id của dòng cuối trang trước. */
   cursor?: string | undefined;
 }
 
+function videoFilters({ workspaceId, channelId, status, group }: ListVideosInput) {
+  const excluded = group === 'other'
+    ? [...FINAL_RENDER_STATUSES, 'pending_review', 'failed'] as const
+    : FINAL_RENDER_STATUSES;
+  const groupFilter = group === 'rendering' ? inArray(video.status, FINAL_RENDER_STATUSES)
+    : group ? notInArray(video.status, [...excluded]) : undefined;
+  return and(eq(video.workspaceId, workspaceId), channelId ? eq(video.channelId, channelId) : undefined,
+    status ? eq(video.status, status) : undefined, groupFilter);
+}
+
+export function countVideos(db: Executor, params: ListVideosInput) {
+  return db.$count(video, videoFilters(params));
+}
+
 /** Lấy `limit + 1` dòng để tầng service biết còn trang sau. */
 export async function listVideos(
   db: Executor,
-  { workspaceId, channelId, status, limit, cursor }: ListVideosInput,
+  params: ListVideosInput,
+  offset?: number,
 ): Promise<VideoListItem[]> {
   return db
     .select({
@@ -65,13 +81,12 @@ export async function listVideos(
     })
     .from(video)
     .innerJoin(product, eq(product.id, video.productId))
-    .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, workspaceId)))
-    .where(
-      and(eq(video.workspaceId, workspaceId), channelId ? eq(video.channelId, channelId) : undefined,
-        status ? eq(video.status, status) : undefined, cursor ? lt(video.id, cursor) : undefined),
-    )
-    .orderBy(desc(video.id))
-    .limit(limit + 1);
+    .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, params.workspaceId)))
+    .where(and(videoFilters(params), offset === undefined && params.cursor ? lt(video.id, params.cursor) : undefined))
+    .orderBy(...(offset !== undefined && (params.group === 'other' || params.group === 'rendering')
+      ? [desc(video.updatedAt), desc(video.id)] : [desc(video.id)]))
+    .limit(offset === undefined ? params.limit + 1 : params.limit)
+    .offset(offset ?? 0);
 }
 
 export interface VideoWithProduct {

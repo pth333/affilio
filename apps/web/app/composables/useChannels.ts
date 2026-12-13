@@ -1,4 +1,4 @@
-import type { MaybeRefOrGetter } from 'vue';
+import type { ChannelOverviewParams } from '~/api/publish';
 
 export function useChannels() {
   const request = useAsyncData('publish-channels', (_app, { signal }) => channelApi.list({ signal, silent: true }));
@@ -7,9 +7,10 @@ export function useChannels() {
   return { ...request, channels, activeChannels };
 }
 
-export function useChannelOverview(key: string, days?: MaybeRefOrGetter<number>) {
-  const request = useAsyncData(key, (_app, { signal }) => channelApi.overview(toValue(days), { signal, silent: true }), {
-    watch: days === undefined ? [] : [() => toValue(days)],
+export function useChannelOverview(key: string, query: () => ChannelOverviewParams) {
+  const params = computed(query);
+  const request = useAsyncData(key, (_app, { signal }) => channelApi.overview(params.value, { signal, silent: true }), {
+    watch: [params],
   });
 
   useRealtimeEvents(() => { void request.refresh({ dedupe: 'defer' }); });
@@ -24,7 +25,7 @@ export function useChannelFilter() {
   return computed({
     get: () => typeof route.query.channel === 'string' && route.query.channel.length <= 64 ? route.query.channel : '',
     set: (channel: string) => {
-      void router.replace({ query: { ...route.query, channel: channel || undefined } });
+      void router.replace({ query: { ...route.query, channel: channel || undefined, page: undefined } });
     },
   });
 }

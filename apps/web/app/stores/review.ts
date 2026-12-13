@@ -23,7 +23,13 @@ import type {
   VideoVersionSummary,
   VoiceCatalog,
   OutputSize,
+  Pagination,
 } from '~/types';
+
+export type InboxGroup = 'pending' | 'failed' | 'rendering' | 'other';
+type InboxPages = Record<InboxGroup, number>;
+const FIRST_INBOX_PAGES: InboxPages = { pending: 1, failed: 1, rendering: 1, other: 1 };
+const INBOX_PAGE_SIZE = 10;
 
 type ReviewOperation =
   | { kind: 'saveScene' | 'revise' | 'generateImage' | 'upload'; sceneId: string }
@@ -47,6 +53,8 @@ export const useReviewStore = defineStore('review', () => {
   /** Các video chờ duyệt đang được tick để duyệt hàng loạt. */
   const selectedForApproval = ref<string[]>([]);
   let inboxRequest: Promise<void> | null = null;
+  let inboxQuery: { pages: InboxPages; otherStatus: VideoStatus | '' } = { pages: FIRST_INBOX_PAGES, otherStatus: '' };
+  const inboxPagination = ref<Partial<Record<InboxGroup, Pagination>>>({});
   const detailRequest = createLatestRequest();
   const versionsRequest = createLatestRequest();
   const versionRequest = createLatestRequest();
@@ -68,18 +76,18 @@ export const useReviewStore = defineStore('review', () => {
 
   const { watchApproval } = useApprovalWatch();
 
-  const pendingCount = computed(() => pendingVideos.value.length);
-  const failedCount = computed(() => failedVideos.value.length);
-  const renderingCount = computed(() => renderingVideos.value.length);
-  const otherCount = computed(() => otherVideos.value.length);
+  const pendingCount = computed(() => inboxPagination.value.pending?.total ?? pendingVideos.value.length);
+  const failedCount = computed(() => inboxPagination.value.failed?.total ?? failedVideos.value.length);
+  const renderingCount = computed(() => inboxPagination.value.rendering?.total ?? renderingVideos.value.length);
+  const otherCount = computed(() => inboxPagination.value.other?.total ?? otherVideos.value.length);
   /** Tổng video hiển thị trong hộp duyệt, gồm cả trạng thái chỉ để xem lại. */
   const totalCount = computed(
-    () => pendingVideos.value.length + failedVideos.value.length + renderingVideos.value.length + otherVideos.value.length,
+    () => inboxCount.value + otherCount.value,
   );
   /** Video cần người dùng tác động trong hộp duyệt (chờ duyệt + lỗi). */
   const inboxVideos = computed(() => [...pendingVideos.value, ...failedVideos.value]);
   /** Mọi video đang nằm trong hộp duyệt (kể cả đang render) để hiện badge/tổng số. */
-  const inboxCount = computed(() => pendingVideos.value.length + failedVideos.value.length + renderingVideos.value.length);
+  const inboxCount = computed(() => pendingCount.value + failedCount.value + renderingCount.value);
   const scenes = computed<Scene[]>(() => detail.value?.version?.spec.scenes ?? []);
   const status = computed<VideoStatus | null>(() => detail.value?.video.status ?? null);
   const currentVersionId = computed(() => {
@@ -119,22 +127,40 @@ export const useReviewStore = defineStore('review', () => {
     return current !== null && (BUSY_STATUSES.includes(current) || current === 'needs_changes');
   });
 
-  /** Tải danh sách video chờ duyệt + video lỗi cần duyệt lại; lỗi mạng không bật toast. */
+  async function setInboxQuery(pages = FIRST_INBOX_PAGES, otherStatus: VideoStatus | '' = ''): Promise<void> {
+    if (inboxQuery.otherStatus === otherStatus && Object.keys(pages).every((key) => {
+      const group = key as InboxGroup;
+      return pages[group] === inboxQuery.pages[group];
+    })) {
+      await refreshInbox();
+      return;
+    }
+    const next = { pages, otherStatus };
+    inboxQuery = next;
+    await inboxRequest;
+    if (inboxQuery === next) await refreshInbox();
+  }
+
+  /** Tải từng nhóm từ backend; lỗi mạng không bật toast. */
   async function refreshInbox(): Promise<void> {
     if (inboxRequest) {
       await inboxRequest;
       return;
     }
+    const query = inboxQuery;
+    const { pages, otherStatus } = query;
+    const params = { limit: INBOX_PAGE_SIZE };
+    const config = { silent: true };
     inboxState.value = 'loading';
     const request = (async () => {
       try {
-        const [pending, failed, approved, rendering, all] = await Promise.all([
-          videoApi.getVideos({ status: 'pending_review', limit: 100 }, { silent: true }),
-          videoApi.getVideos({ status: 'failed', limit: 100 }, { silent: true }),
-          videoApi.getVideos({ status: 'approved', limit: 100 }, { silent: true }),
-          videoApi.getVideos({ status: 'rendering', limit: 100 }, { silent: true }),
-          videoApi.getVideos({ limit: 100 }, { silent: true }),
+        const [pending, failed, rendering, other] = await Promise.all([
+          videoApi.getVideos({ ...params, page: pages.pending, status: 'pending_review' }, config),
+          videoApi.getVideos({ ...params, page: pages.failed, status: 'failed' }, config),
+          videoApi.getVideos({ ...params, page: pages.rendering, group: 'rendering' }, config),
+          videoApi.getVideos({ ...params, page: pages.other, group: 'other', status: otherStatus || undefined }, config),
         ]);
+        if (query !== inboxQuery) return;
         const previous = new Map(selectableForApproval.value.map((item) => [item.id, item.currentVersionId]));
         pendingVideos.value = pending.items;
         failedVideos.value = failed.items;
@@ -145,18 +171,14 @@ export const useReviewStore = defineStore('review', () => {
             .map((item) => item.id),
         );
         selectedForApproval.value = selectedForApproval.value.filter((id) => selectableIds.has(id));
-        // Gộp approved + rendering (có thể trùng nếu vừa chuyển trạng thái giữa 2 request).
-        const byId = new Map<string, VideoListItem>([...approved.items, ...rendering.items].map((item) => [item.id, item]));
-        renderingVideos.value = [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        // Mọi trạng thái còn lại để vẫn mở xem lại được từ Hộp thư duyệt.
-        const knownIds = new Set(
-          [...pending.items, ...failed.items, ...approved.items, ...rendering.items].map((item) => item.id),
-        );
-        otherVideos.value = all.items
-          .filter((item) => !knownIds.has(item.id))
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        renderingVideos.value = rendering.items;
+        otherVideos.value = other.items;
+        inboxPagination.value = {
+          pending: pending.pagination, failed: failed.pagination, rendering: rendering.pagination, other: other.pagination,
+        };
         inboxState.value = 'loaded';
       } catch (err) {
+        if (query !== inboxQuery) return;
         inboxState.value = 'error';
         console.warn('[reviewStore] không tải được hộp thư duyệt', err);
       }
@@ -706,6 +728,8 @@ export const useReviewStore = defineStore('review', () => {
     isProcessing,
     // thao tác
     refreshInbox,
+    inboxPagination,
+    setInboxQuery,
     toggleForApproval,
     toggleAllForApproval,
     approveSelected,

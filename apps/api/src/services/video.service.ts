@@ -65,6 +65,7 @@ import {
   findVideoWithProduct,
   insertReviewNote,
   listVideoVersions,
+  countVideos,
   listVideos,
   type ReviewNote,
   type VersionBundle,
@@ -78,7 +79,7 @@ import {
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
 import { mediaUrl, primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { requireActiveChannel } from '#src/services/publish.service.ts';
-import { badRequest, conflict, notFound, toPage, tooManyRequests, type Page } from '#src/shared.ts';
+import { badRequest, conflict, notFound, readListPage, tooManyRequests, type Page } from '#src/shared.ts';
 
 /**
  * Tầng nghiệp vụ của video. Nhận tham số đã validate từ controller, phối hợp repository với
@@ -184,15 +185,14 @@ export interface ListVideosParams extends VideoListQuery {
 export type VideoListItemView = VideoListItem & { productImageUrl: string | null };
 
 export async function listVideoPage(db: Db, params: ListVideosParams): Promise<Page<VideoListItemView>> {
-  const { limit } = params;
-  const rows = await listVideos(db, params);
-  const page = toPage(rows, limit);
+  const page = await readListPage(params, () => countVideos(db, params),
+    (offset) => listVideos(db, params, offset));
   const imageUrls = await primaryImageUrlMap(
     db,
     page.items.map((item) => item.productId),
   );
   const items = page.items.map((item) => ({ ...item, productImageUrl: imageUrls.get(item.productId) ?? null }));
-  return { items, nextCursor: page.nextCursor };
+  return { ...page, items };
 }
 
 /**

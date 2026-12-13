@@ -24,6 +24,6 @@ function handleSubmitted(count: number): void {
       : 'AI viết ở nền - bạn đóng popup và làm việc khác. Xong, kịch bản hiện ở danh sách với nhãn “Mới” để bạn xem/sửa rồi tạo video.'"
     @close="emit('close')"
   >
-    <AiScriptForm v-model:busy="busy" :fixed-template="props.fixedTemplate" @cancel="emit('close')" @submitted="handleSubmitted" />
+    <AiScriptForm v-if="props.open" v-model:busy="busy" :fixed-template="props.fixedTemplate" @cancel="emit('close')" @submitted="handleSubmitted" />
   </AppModal>
 </template>

@@ -4,20 +4,20 @@
 import { canUseScript } from '#affilio-state';
 import type { TableColumn } from '@nuxt/ui';
 import type { ScriptListItemView } from '~/api/script';
-import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptStatus, type ScriptTemplate } from '~/types';
+import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptStatus } from '~/types';
 
 definePageMeta({ title: 'Kịch bản' });
 
-const status = ref<ScriptStatus | ''>('');
+const route = useRoute();
+const router = useRouter();
+const page = useRoutePage();
+const status = computed<ScriptStatus | ''>(() => SCRIPT_STATUSES.find((item) => item === route.query.status) ?? '');
 const statusOptions = [
   { value: '', label: 'Tất cả (trừ đã lưu trữ)' },
   ...SCRIPT_STATUSES.map((item) => ({ value: item, label: SCRIPT_STATUS_LABEL[item] })),
 ];
-const keyword = ref('');
-const items = ref<ScriptListItemView[]>([]);
-const cursor = ref<string | null>(null);
-const loading = ref(false);
-const templates = ref<ScriptTemplate[]>([]);
+const queryKeyword = computed(() => typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 200) : '');
+const keyword = ref(queryKeyword.value);
 const showAiDialog = ref(false);
 const editorOpen = ref(false);
 /** null = tự viết kịch bản mới. */
@@ -46,8 +46,6 @@ const STATUS_TONE: Record<ScriptStatus, string> = {
   archived: 'bg-hover text-muted',
 };
 
-const templateNames = computed(() => new Map(templates.value.map((item) => [item.id, item.name])));
-
 /** Báo khi kịch bản AI vừa viết xong (đang viết → sẵn sàng) để người dùng không phải canh danh sách. */
 function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[]): void {
   const before = new Map(previous.map((item) => [item.id, item.status]));
@@ -56,41 +54,9 @@ function notifyReady(previous: ScriptListItemView[], next: ScriptListItemView[])
   else if (ready.length > 1) message.success(`${ready.length} kịch bản AI đã viết xong - sang màn Video để tạo video.`);
 }
 
-const listRequest = createLatestRequest();
-
-async function loadScripts(reset = true, silent = false): Promise<void> {
-  const current = listRequest.begin();
-  loading.value = true;
-  try {
-    const page = await scriptApi.getScripts(
-      {
-        status: status.value || undefined,
-        q: keyword.value.trim() || undefined,
-        cursor: reset ? undefined : (cursor.value ?? undefined),
-        limit: 30,
-      },
-      { silent },
-    );
-    if (!current()) return;
-    if (silent) notifyReady(items.value, page.items);
-    items.value = reset ? page.items : [...items.value, ...page.items];
-    cursor.value = page.nextCursor;
-  } catch (err) {
-    // Đã báo lỗi qua interceptor; giữ nguyên danh sách hiện tại.
-    if (silent) console.warn('[scripts] làm mới ngầm thất bại', err);
-  } finally {
-    if (current()) loading.value = false;
-  }
-}
-
-async function loadTemplates(): Promise<void> {
-  try {
-    const { items: list } = await templateApi.getTemplates();
-    templates.value = list;
-  } catch {
-    // interceptor đã hiện thông báo lỗi
-  }
-}
+const { items, pagination, loading, failed, refresh: loadScripts } = useServerPage(page, (page, silent) =>
+  scriptApi.getScripts({ status: status.value || undefined, q: queryKeyword.value || undefined, page, limit: 30 }, { silent }),
+  [status, queryKeyword], (next, previous) => notifyReady(previous, next));
 
 function openEditor(id: string | null): void {
   editorScriptId.value = id;
@@ -111,7 +77,7 @@ async function createVideo(item: ScriptListItemView): Promise<void> {
     await scriptApi.createVideo(item.id, { versionId: item.currentVersionId });
     videoCreate.markCreated(1);
     message.success(`Đã bắt đầu tạo video cho “${item.productName}”. Theo dõi ở mục Video.`);
-    await loadScripts(true, true);
+    await loadScripts(true);
   } catch {
     // interceptor đã hiện thông báo lỗi
   } finally {
@@ -121,30 +87,38 @@ async function createVideo(item: ScriptListItemView): Promise<void> {
 
 /** Kịch bản AI mới ở trạng thái "đang viết": bỏ lọc để người dùng thấy ngay. */
 function handleAiCreated(): void {
-  if (status.value === '') void loadScripts();
-  else status.value = '';
+  if (status.value || queryKeyword.value || page.value !== 1) {
+    void router.replace({ query: { ...route.query, status: undefined, q: undefined, page: undefined } });
+  } else void loadScripts();
 }
 
-watch(status, () => loadScripts());
+function setStatus(value: string | number): void {
+  void router.replace({ query: { ...route.query, status: SCRIPT_STATUSES.find((item) => item === value), page: undefined } });
+}
 
 // Tìm theo tên sản phẩm: chờ người dùng gõ xong mới gọi API.
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(keyword, () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => void loadScripts(), 350);
+  const q = keyword.value.trim();
+  if (q === queryKeyword.value) return;
+  searchTimer = setTimeout(() => {
+    void router.replace({ query: { ...route.query, q: q || undefined, page: undefined } });
+  }, 350);
+});
+watch(queryKeyword, (q) => {
+  clearTimeout(searchTimer);
+  keyword.value = q;
 });
 
 // Tự làm mới khi còn kịch bản AI đang viết.
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
-  void loadScripts();
-  void loadTemplates();
   timer = setInterval(() => {
-    if (!loading.value && items.value.some((item) => item.status === 'writing')) void loadScripts(true, true);
+    if (!loading.value && items.value.some((item) => item.status === 'writing')) void loadScripts(true);
   }, 5000);
 });
 onBeforeUnmount(() => {
-  listRequest.invalidate();
   clearInterval(timer);
   clearTimeout(searchTimer);
 });
@@ -170,16 +144,19 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center gap-2">
         <div class="relative">
           <AppIcon name="search" :size="15" class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-          <input v-model="keyword" class="field h-9 w-56 pl-8" type="search" placeholder="Tìm theo tên sản phẩm…" />
+          <input v-model="keyword" class="field h-9 w-56 pl-8" type="search" maxlength="200" placeholder="Tìm theo tên sản phẩm…" />
         </div>
-        <AppSelect v-model="status" :options="statusOptions" class="min-w-[190px]" aria-label="Lọc trạng thái kịch bản" />
+        <AppSelect :model-value="status" :options="statusOptions" class="min-w-[190px]" aria-label="Lọc trạng thái kịch bản" @update:model-value="setStatus" />
         <button class="btn btn-sm h-9" :disabled="loading" @click="loadScripts()">
           <AppIcon name="rotate-ccw" :size="15" /> Làm mới
         </button>
       </div>
     </div>
 
-    <UTable :data="items" :columns="columns" :ui="TABLE_UI" :loading="loading" :meta="{ class: { tr: 'hover:bg-hover' } }">
+    <p v-if="failed" class="p-4 text-bad" role="alert">
+      Không tải được kịch bản. <button class="btn btn-sm ml-2" @click="loadScripts()">Thử lại</button>
+    </p>
+    <UTable v-else :data="items" :columns="columns" :ui="TABLE_UI" :loading="loading" :meta="{ class: { tr: 'hover:bg-hover' } }">
       <template #productName-cell="{ row }">
         <div class="flex items-center gap-3">
           <ProductThumb
@@ -199,7 +176,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template #templateId-cell="{ row }">
-        {{ row.original.templateId ? (templateNames.get(row.original.templateId) ?? '-') : '-' }}
+        {{ row.original.templateName ?? '-' }}
       </template>
 
       <template #origin-cell="{ row }">
@@ -262,11 +239,9 @@ onBeforeUnmount(() => {
       </template>
     </UTable>
 
-    <div v-if="cursor" class="border-t border-line px-5 py-3">
-      <button class="btn btn-sm" :disabled="loading" @click="loadScripts(false)">Xem thêm</button>
-    </div>
+    <AppPagination :pagination="pagination" :disabled="loading || failed" @change="page = $event" />
   </section>
 
   <AiScriptDialog :open="showAiDialog" @close="showAiDialog = false" @created="handleAiCreated" />
-  <ScriptEditorDialog :open="editorOpen" :script-id="editorScriptId" @close="editorOpen = false" @changed="loadScripts(true, true)" />
+  <ScriptEditorDialog :open="editorOpen" :script-id="editorScriptId" @close="editorOpen = false" @changed="loadScripts(true)" />
 </template>

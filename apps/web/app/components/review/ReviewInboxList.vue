@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Cột trái Hộp thư duyệt: video chờ duyệt + video lỗi (để duyệt lại), chọn để xem/sửa.
-import { STATUS_LABEL, type VideoListItem, type VideoStatus } from '~/types';
+import { FINAL_RENDER_STATUSES, VIDEO_STATUSES } from '#affilio-state';
+import { STATUS_LABEL, type Pagination, type VideoListItem, type VideoStatus } from '~/types';
+import type { InboxGroup } from '~/stores/review';
 import { videoErrorMessage } from '~/utils/helpers';
 
 const props = defineProps<{
@@ -12,6 +14,7 @@ const props = defineProps<{
   otherStatus: VideoStatus | '';
   selectedId: string;
   count: number;
+  pagination: Partial<Record<InboxGroup, Pagination>>;
   loading: boolean;
   selectedIds: string[];
   allSelected: boolean;
@@ -25,6 +28,7 @@ const emit = defineEmits<{
   'toggle-all': [];
   'approve-selected': [];
   'other-status-change': [status: VideoStatus | ''];
+  'page-change': [group: InboxGroup, page: number];
 }>();
 
 /** Chỉ video chờ duyệt mới được "chọn tất cả"; video lỗi chọn riêng để duyệt lại. */
@@ -32,23 +36,14 @@ const bulkSelectableCount = computed(
   () => props.videos.filter((video) => video.currentVersionId).length,
 );
 
-/** Chỉ gợi ý những trạng thái đang thật sự có trong danh sách để chọn không ra rỗng. */
-const otherStatusOptions = computed(() => {
-  const seen = new Set<VideoStatus>();
-  for (const video of props.otherVideos) seen.add(video.status);
-  // Giữ lựa chọn hiện tại trong danh sách kể cả khi trạng thái đó vừa hết video.
-  if (props.otherStatus) seen.add(props.otherStatus);
-  return [...seen].sort((a, b) => STATUS_LABEL[a].localeCompare(STATUS_LABEL[b], 'vi'));
-});
+const otherStatusOptions = VIDEO_STATUSES
+  .filter((status) => status !== 'pending_review' && status !== 'failed' && !FINAL_RENDER_STATUSES.includes(status))
+  .sort((a, b) => STATUS_LABEL[a].localeCompare(STATUS_LABEL[b], 'vi'));
 
-const filteredOtherVideos = computed(() =>
-  props.otherStatus ? props.otherVideos.filter((video) => video.status === props.otherStatus) : props.otherVideos,
-);
-
-const otherStatusSelectOptions = computed(() => [
+const otherStatusSelectOptions = [
   { value: '', label: 'Tất cả trạng thái' },
-  ...otherStatusOptions.value.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
-]);
+  ...otherStatusOptions.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
+];
 
 function onOtherStatusChange(value: string | number): void {
   emit('other-status-change', parseVideoStatusQuery(value));
@@ -85,7 +80,7 @@ async function askApproveSelected(): Promise<void> {
             :disabled="busy || bulkSelectableCount === 0"
             @change="emit('toggle-all')"
           />
-          Chọn tất cả cần duyệt
+          Chọn cả trang cần duyệt
         </label>
         <span class="text-[0.78rem] text-muted tabular-nums">{{ selectedCount }} đã chọn</span>
       </div>
@@ -143,11 +138,12 @@ async function askApproveSelected(): Promise<void> {
           {{ loading ? 'Đang tải…' : 'Không có video chờ duyệt.' }}
         </li>
       </ul>
+      <AppPagination :pagination="pagination.pending" :disabled="loading || busy" label="Trang video chờ duyệt" @change="emit('page-change', 'pending', $event)" />
 
       <template v-if="renderingVideos.length">
         <div class="flex items-center gap-2 border-y border-line bg-primary-soft/40 px-4 py-2">
           <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-primary-strong uppercase">Đang render</p>
-          <span class="badge ml-auto bg-primary-soft text-primary-strong">{{ renderingVideos.length }}</span>
+          <span class="badge ml-auto bg-primary-soft text-primary-strong">{{ pagination.rendering?.total ?? renderingVideos.length }}</span>
         </div>
         <ul>
           <li v-for="video in renderingVideos" :key="video.id">
@@ -170,6 +166,7 @@ async function askApproveSelected(): Promise<void> {
             </button>
           </li>
         </ul>
+        <AppPagination :pagination="pagination.rendering" :disabled="loading" label="Trang video đang render" @change="emit('page-change', 'rendering', $event)" />
       </template>
 
       <template v-if="failedVideos.length">
@@ -220,14 +217,15 @@ async function askApproveSelected(): Promise<void> {
             </button>
           </li>
         </ul>
+        <AppPagination :pagination="pagination.failed" :disabled="loading || busy" label="Trang video lỗi" @change="emit('page-change', 'failed', $event)" />
       </template>
 
-      <template v-if="otherVideos.length">
+      <template v-if="otherVideos.length || otherStatus">
         <div class="flex items-center gap-2 border-y border-line bg-hover/50 px-4 py-2">
           <AppIcon name="film" :size="14" class="text-muted" />
           <p class="text-[0.78rem] font-semibold tracking-[0.05em] text-muted uppercase">Trạng thái khác</p>
           <span class="badge ml-auto bg-hover text-muted">
-            {{ filteredOtherVideos.length }}<template v-if="otherStatus">/{{ otherVideos.length }}</template>
+            {{ pagination.other?.total ?? otherVideos.length }}
           </span>
         </div>
         <div class="border-b border-line bg-hover/20 px-4 py-2">
@@ -241,7 +239,7 @@ async function askApproveSelected(): Promise<void> {
           />
         </div>
         <ul class="max-h-80 overflow-y-auto">
-          <li v-for="video in filteredOtherVideos" :key="video.id">
+          <li v-for="video in otherVideos" :key="video.id">
             <button
               class="flex w-full items-start gap-3 border-b border-line py-3 pr-4 pl-4 text-left transition-colors"
               :class="video.id === selectedId ? 'bg-primary-soft' : 'hover:bg-hover'"
@@ -263,10 +261,11 @@ async function askApproveSelected(): Promise<void> {
               </span>
             </button>
           </li>
-          <li v-if="filteredOtherVideos.length === 0" class="p-4 text-center text-[0.85rem] text-muted">
+          <li v-if="otherVideos.length === 0" class="p-4 text-center text-[0.85rem] text-muted">
             Không có video ở trạng thái này.
           </li>
         </ul>
+        <AppPagination :pagination="pagination.other" :disabled="loading" label="Trang video trạng thái khác" @change="emit('page-change', 'other', $event)" />
       </template>
     </div>
   </aside>

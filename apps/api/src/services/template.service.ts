@@ -1,4 +1,4 @@
-import { createTemplate, listTemplates, readTemplateContent, type Db, type Template, type TemplateContent } from '@affilio/core';
+import { createTemplate, listTemplatePage, listTemplates, readTemplateContent, type Db, type Template, type TemplateContent } from '@affilio/core';
 
 /**
  * Tầng nghiệp vụ của template (định dạng kịch bản): màn tạo video chọn được định dạng,
@@ -36,6 +36,11 @@ export async function listTemplateItems(db: Db, workspaceId: string): Promise<Te
     items.push(toItem(row));
   }
   return items;
+}
+
+export async function getTemplatePage(db: Db, workspaceId: string, options: Parameters<typeof listTemplatePage>[2]) {
+  const result = await listTemplatePage(db, workspaceId, options);
+  return { ...result, items: result.items.map(toItem) };
 }
 
 /** Tạo định dạng riêng của workspace từ nội dung người dùng khai báo (version 1). */

@@ -7,7 +7,7 @@ import type { LibraryProduct } from '~/types';
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; created: [LibraryProduct] }>();
 
-const { addProduct, addClips } = useProductLibrary();
+const { addProduct, addClips } = useProductLibrary(false);
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_CLIP_BYTES = 200 * 1024 * 1024;

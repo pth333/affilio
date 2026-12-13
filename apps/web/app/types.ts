@@ -8,6 +8,23 @@ export type { PublishStatus, ReviewDecision, ScriptStatus, VideoStatus };
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+  pagination?: Pagination;
+}
+
+export interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface PagedItems<T> {
+  items: T[];
+  pagination?: Pagination;
+}
+
+export interface PageParams {
+  page?: number;
+  limit?: number;
 }
 
 export interface VideoListItem {
@@ -535,6 +552,7 @@ export interface MetricsSummary {
 export interface MetricsOverview {
   summary: MetricsSummary;
   publications: PublicationMetricItem[];
+  pagination?: Pagination;
 }
 /** Video đã đăng trên Page Facebook (Graph API `/{page-id}/videos`). */
 export interface FacebookPageVideo {

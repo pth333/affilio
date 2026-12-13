@@ -1,7 +1,7 @@
 // Endpoint thư viện kịch bản — đổi đường dẫn chỉ cần sửa ở file này. Nuxt tự import `scriptApi`.
 // Lỗi tự hiện bằng message.error; truyền config { silent: true } nếu muốn tự xử lý ở chỗ gọi.
 import type { AxiosRequestConfig } from 'axios';
-import type { AiScriptRequestResult, Page, ScriptDetail, ScriptListItem, ScriptRecord, ScriptStatus } from '~/types';
+import type { AiScriptRequestResult, Page, PageParams, ScriptDetail, ScriptListItem, ScriptRecord, ScriptStatus } from '~/types';
 import { http } from '~/utils/http';
 
 /** Kịch bản trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */
@@ -14,13 +14,12 @@ export interface ScriptDetailView extends ScriptDetail {
   productImageUrl: string | null;
 }
 
-export interface ScriptListParams {
+export interface ScriptListParams extends PageParams {
   status?: ScriptStatus;
   productId?: string;
   /** Tìm theo tên sản phẩm. */
   q?: string;
   cursor?: string;
-  limit?: number;
 }
 
 /** Lời thoại theo đúng thứ tự cảnh của template. */

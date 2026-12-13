@@ -9,6 +9,8 @@ import {
   facebookStartQuerySchema,
   facebookVideosQuerySchema,
   metricsQuerySchema,
+  numberedPageQuerySchema,
+  publishQueueQuerySchema,
   createPublicationSchema,
   publicationParamsSchema,
   updateChannelSchema,
@@ -24,10 +26,13 @@ import {
   facebookOAuthStart,
   getFacebookPageVideos,
   getChannels,
+  getChannelPage,
   getChannelOverview,
   getMetrics,
   getPublications,
+  getPublicationPage,
   getPublishQueue,
+  getPublishQueuePage,
   publishNow,
 } from '#src/services/publish.service.ts';
 import { validate } from '#src/shared.ts';
@@ -37,13 +42,15 @@ export const publishController = {
   /** Kênh đã nối của workspace (không kèm token). */
   async channels(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, session } = req.server.deps;
+    const query = validate(numberedPageQuerySchema, req.query);
+    if (query.page !== undefined) return reply.send(await getChannelPage(db, session.workspaceId, { ...query, page: query.page }));
     return reply.send({ items: await getChannels(db, session.workspaceId) });
   },
 
   async channelOverview(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, session } = req.server.deps;
-    const { days } = validate(channelOverviewQuerySchema, req.query);
-    return reply.send(await getChannelOverview(db, session.workspaceId, days));
+    const query = validate(channelOverviewQuerySchema, req.query);
+    return reply.send(await getChannelOverview(db, session.workspaceId, query));
   },
 
   async editChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
@@ -89,12 +96,11 @@ export const publishController = {
     const { id } = validate(channelParamsSchema, req.params);
     const query = validate(facebookVideosQuerySchema, req.query);
     const { config, db, session } = req.server.deps;
-    const items = await getFacebookPageVideos(db, config, {
+    return reply.send(await getFacebookPageVideos(db, config, {
       workspaceId: session.workspaceId,
       channelId: id,
-      limit: query.limit,
-    });
-    return reply.send({ items });
+      ...query,
+    }));
   },
 
   async disconnectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
@@ -107,6 +113,10 @@ export const publishController = {
   /** Video đã render xong, kèm caption/hashtag gợi ý và URL mp4 final. */
   async queue(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, session } = req.server.deps;
+    const query = validate(publishQueueQuerySchema, req.query);
+    if (query.page !== undefined) {
+      return reply.send(await getPublishQueuePage(db, session.workspaceId, query.page, query.limit, query.unposted));
+    }
     return reply.send({ items: await getPublishQueue(db, session.workspaceId) });
   },
 
@@ -130,6 +140,8 @@ export const publishController = {
   /** Lịch sử đăng (mới nhất trước). */
   async history(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, session } = req.server.deps;
+    const query = validate(numberedPageQuerySchema, req.query);
+    if (query.page !== undefined) return reply.send(await getPublicationPage(db, session.workspaceId, query.page, query.limit));
     return reply.send({ items: await getPublications(db, session.workspaceId) });
   },
   /** Nhập số liệu hiệu quả (views/clicks/orders/revenue) cho một lần đăng. */
@@ -145,6 +157,6 @@ export const publishController = {
   async metrics(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const query = validate(metricsQuerySchema, req.query);
     const { db, session } = req.server.deps;
-    return reply.send(await getMetrics(db, session.workspaceId, query.limit, query.channelId));
+    return reply.send(await getMetrics(db, session.workspaceId, query));
   },
 };

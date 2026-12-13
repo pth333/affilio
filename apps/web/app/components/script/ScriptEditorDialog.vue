@@ -21,7 +21,7 @@ interface EditorScene {
   visualType: string | null;
 }
 
-const { products, ensureApiProductId } = useProductLibrary();
+const { products, ensureApiProductId, ensureLoaded } = useProductLibrary(false);
 
 /** Id kịch bản đang mở; tự viết lưu lần đầu xong thì chuyển sang chế độ sửa kịch bản vừa tạo. */
 const currentId = ref<string | null>(null);
@@ -123,6 +123,7 @@ function changeTemplate(id: string): void {
 watch(
   () => [props.open, props.scriptId] as const,
   ([open, id]) => {
+    if (open && !id) ensureLoaded();
     if (!open) {
       editorRequest.invalidate();
       loading.value = false;

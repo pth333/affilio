@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, isNull, lt, or, product, script, scriptVersion, sql, template, video } from '@affilio/core';
+import { and, desc, eq, ilike, inArray, isNull, likePattern, lt, or, product, script, scriptVersion, sql, template, video } from '@affilio/core';
 import type { Executor, ScriptOrigin, ScriptStatus, ScriptVersionSource } from '@affilio/core';
 
 /**
@@ -36,9 +36,19 @@ export interface ListScriptsInput {
   cursor?: string | undefined;
 }
 
-/** Ký tự đặc biệt của LIKE phải escape để người dùng gõ `%`/`_` không thành wildcard. */
-function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+function scriptFilters({ workspaceId, status, productId, q }: ListScriptsInput) {
+  return and(
+    eq(script.workspaceId, workspaceId),
+    status ? eq(script.status, status) : sql`${script.status} <> 'archived'`,
+    productId ? eq(script.productId, productId) : undefined,
+    q ? ilike(product.name, likePattern(q)) : undefined,
+  );
+}
+
+export async function countScripts(db: Executor, params: ListScriptsInput): Promise<number> {
+  const [row] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) })
+    .from(script).innerJoin(product, eq(product.id, script.productId)).where(scriptFilters(params));
+  return row?.total ?? 0;
 }
 
 /**
@@ -47,7 +57,8 @@ function likePattern(q: string): string {
  */
 export async function listScripts(
   db: Executor,
-  { workspaceId, status, productId, q, limit, cursor }: ListScriptsInput,
+  params: ListScriptsInput,
+  offset?: number,
 ): Promise<ScriptListItem[]> {
   return db
     .select({
@@ -77,17 +88,10 @@ export async function listScripts(
         or(isNull(template.workspaceId), eq(template.workspaceId, script.workspaceId)),
       ),
     )
-    .where(
-      and(
-        eq(script.workspaceId, workspaceId),
-        status ? eq(script.status, status) : sql`${script.status} <> 'archived'`,
-        productId ? eq(script.productId, productId) : undefined,
-        q ? ilike(product.name, likePattern(q)) : undefined,
-        cursor ? lt(script.id, cursor) : undefined,
-      ),
-    )
+    .where(and(scriptFilters(params), offset === undefined && params.cursor ? lt(script.id, params.cursor) : undefined))
     .orderBy(desc(script.id))
-    .limit(limit + 1);
+    .limit(offset === undefined ? params.limit + 1 : params.limit)
+    .offset(offset ?? 0);
 }
 
 /** Ưu tiên kịch bản AI đang viết, sau đó lấy trạng thái gần nhất của mỗi sản phẩm. */

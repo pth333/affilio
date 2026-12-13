@@ -2,31 +2,51 @@
 // Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
 // Số liệu hiệu quả chưa có nguồn thật nên tab thứ hai là lịch sử đăng, không phải mock cũ.
 import { canPublishToChannel } from '#affilio-state';
-import type { FacebookPageVideo, Platform, PublicationItem, PublishChannel, PublishQueueItem, PublishStatus } from '~/types';
+import type { FacebookPageVideo, Platform, PublishChannel, PublishStatus } from '~/types';
 import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
 definePageMeta({ title: 'Đăng tải & hiệu quả' });
 
-const tab = ref<'ready' | 'history'>('ready');
-const queue = ref<PublishQueueItem[]>([]);
-const history = ref<PublicationItem[]>([]);
-const channels = ref<PublishChannel[]>([]);
+const route = useRoute();
+const router = useRouter();
+const tab = computed(() => route.query.tab === 'history' ? 'history' : 'ready');
+const queuePage = useRoutePage('queuePage');
+const historyPage = useRoutePage('historyPage');
+const channelPage = useRoutePage('channelPage');
+/** Mặc định chỉ hiện video chưa đăng kênh nào. */
+const onlyUnposted = computed({
+  get: () => route.query.unposted !== 'false',
+  set: (value: boolean) => {
+    void router.replace({ query: { ...route.query, unposted: value ? undefined : 'false', queuePage: undefined } });
+  },
+});
+
+const { channels, status: channelOptionsStatus, refresh: refreshChannelOptions } = useChannels();
+const { items: queue, pagination: queuePagination, loading: queueLoading, failed: queueFailed, refresh: refreshQueue } =
+  useServerPage(queuePage, (page) => publicationApi.queue({ page, limit: 12, unposted: onlyUnposted.value }, { silent: true }), [onlyUnposted]);
+const { items: history, pagination: historyPagination, loading: historyLoading, failed: historyFailed, refresh: refreshHistory } =
+  useServerPage(historyPage, (page) => publicationApi.list({ page, limit: 20 }, { silent: true }));
+const { items: channelRows, pagination: channelPagination, loading: channelLoading, failed: channelFailed, refresh: refreshChannelPage } =
+  useServerPage(channelPage, (page) => channelApi.getPage({ page, limit: 10 }, { silent: true }));
 const publishableChannels = computed(() => channels.value.filter(canPublishToChannel));
-const loading = ref(true);
-const loadFailed = ref(false);
+const loadFailed = computed(() => channelOptionsStatus.value === 'error' ||
+  (tab.value === 'ready' ? queueFailed.value || channelFailed.value : historyFailed.value));
 const submitting = ref<'channels' | 'manual' | null>(null);
 const busy = computed(() => submitting.value !== null);
-const listRequest = createLatestRequest();
 
 const selectedId = ref('');
-/** Mặc định chỉ hiện video chưa đăng kênh nào; tắt để thấy cả video đã đăng (đăng tiếp kênh khác). */
-const onlyUnposted = ref(true);
-const visibleQueue = computed(() => queue.value.filter((item) => !onlyUnposted.value || item.postedCount === 0));
-const current = computed(() => visibleQueue.value.find((item) => item.videoId === selectedId.value) ?? visibleQueue.value[0] ?? null);
+const current = computed(() => queue.value.find((item) => item.videoId === selectedId.value) ?? queue.value[0] ?? null);
 
 const captionDraft = ref('');
 const hashtagDraft = ref('');
 const selectedChannelIds = ref<string[]>([]);
+
+function setTab(value: 'ready' | 'history', firstPage = false): void {
+  void router.replace({ query: {
+    ...route.query, tab: value === 'history' ? value : undefined,
+    historyPage: firstPage ? undefined : route.query.historyPage,
+  } });
+}
 
 // Chỉ nạp lại bản nháp khi đổi sang video khác — dữ liệu làm mới định kỳ không được xoá lựa chọn đang chỉnh.
 watch(
@@ -40,6 +60,13 @@ watch(
   { immediate: true },
 );
 
+watch(publishableChannels, (list, previous) => {
+  const available = new Set(list.map((channel) => channel.id));
+  selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
+  const preferred = current.value?.channelId;
+  if (!previous.length && preferred && available.has(preferred)) selectedChannelIds.value = [preferred];
+});
+
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** SSE báo publication/video đổi trạng thái → làm mới danh sách (debounce ngắn). */
@@ -47,7 +74,7 @@ function scheduleRefresh(): void {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = undefined;
-    void loadAll();
+    void Promise.all([refreshQueue(), refreshHistory()]);
   }, 400);
 }
 
@@ -56,34 +83,10 @@ useRealtimeEvents((event) => {
 });
 
 async function loadAll(): Promise<void> {
-  const currentRequest = listRequest.begin();
-  try {
-    const [channelResult, queueResult, historyResult] = await Promise.all([
-      channelApi.list({ silent: true }),
-      publicationApi.queue({ silent: true }),
-      publicationApi.list({ silent: true }),
-    ]);
-    if (!currentRequest()) return;
-    channels.value = channelResult.items;
-    queue.value = queueResult.items;
-    history.value = historyResult.items;
-    const available = new Set(publishableChannels.value.map((channel) => channel.id));
-    selectedChannelIds.value = selectedChannelIds.value.filter((id) => available.has(id));
-    loadFailed.value = false;
-  } catch {
-    if (currentRequest()) loadFailed.value = true;
-  }
+  await Promise.all([refreshQueue(), refreshHistory(), refreshChannelPage(), refreshChannelOptions()]);
 }
 
-onMounted(async () => {
-  try {
-    await loadAll();
-  } finally {
-    loading.value = false;
-  }
-});
 onBeforeUnmount(() => {
-  listRequest.invalidate();
   if (refreshTimer) clearTimeout(refreshTimer);
 });
 
@@ -116,7 +119,7 @@ async function publishNow(): Promise<void> {
       }
     }
     message.success(`Đã gửi yêu cầu đăng lên ${sent} kênh. Theo dõi trong Lịch sử đăng.`);
-    tab.value = 'history';
+    setTab('history', true);
   } catch {
     if (sent) message.warning(`Đã gửi ${sent}/${channelIds.length} yêu cầu. Kiểm tra Lịch sử đăng trước khi thử lại.`);
   } finally {
@@ -146,7 +149,7 @@ async function recordManual(): Promise<void> {
     manualUrl.value = '';
     manualOpen.value = false;
     message.success('Đã ghi nhận video đã đăng.');
-    tab.value = 'history';
+    setTab('history', true);
     await loadAll();
   } catch {
     // interceptor đã hiện lỗi
@@ -155,55 +158,53 @@ async function recordManual(): Promise<void> {
   }
 }
 
-const route = useRoute();
-const router = useRouter();
-useFacebookConnectionResult();
+useFacebookConnectionResult((connected) => { if (connected) void onChannelConnected(); });
 
 // ── Video trên Page Facebook (tab Lịch sử đăng)
 const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth' && c.status === 'connected'));
 const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name, description: c.archivedAt ? 'Đã lưu trữ' : undefined })));
-const pageChannelId = ref<string>(typeof route.query.page === 'string' ? route.query.page : '');
+const pageChannelId = computed({
+  get: () => facebookChannels.value.find((channel) => channel.id === route.query.page)?.id ?? facebookChannels.value[0]?.id ?? '',
+  set: (id: string) => { void router.replace({ query: { ...route.query, page: id || undefined } }); },
+});
 const pageVideos = ref<FacebookPageVideo[]>([]);
 const pageVideosLoading = ref(false);
+const pageVideosLoaded = ref(false);
+const facebookNext = ref<string | null>(null);
+const facebookPrevious = ref<string | null>(null);
+const facebookRequest = createLatestRequest();
 
-// Kênh Facebook chọn xem video cũng lấy từ route query (?page=) như các bộ lọc khác.
-watch(
-  facebookChannels,
-  (list) => {
-    if (loading.value && list.length === 0) return;
-    if (!list.some((channel) => channel.id === pageChannelId.value)) pageChannelId.value = list[0]?.id ?? '';
-  },
-  { immediate: true },
-);
-
-watch(pageChannelId, (id) => {
-  const query = { ...route.query };
-  if (id) query.page = id;
-  else delete query.page;
-  void router.replace({ query });
-});
-
-async function loadPageVideos(): Promise<void> {
+async function loadPageVideos(params: { after?: string; before?: string } = {}): Promise<void> {
   if (!pageChannelId.value || pageVideosLoading.value) return;
-  const channelId = pageChannelId.value;
+  const latest = facebookRequest.begin();
   pageVideosLoading.value = true;
   try {
-    const { items } = await channelApi.facebookVideos(channelId, { limit: 25 });
-    if (channelId === pageChannelId.value) pageVideos.value = items;
+    const result = await channelApi.facebookVideos(pageChannelId.value, { limit: 25, ...params });
+    if (!latest()) return;
+    pageVideos.value = result.items;
+    pageVideosLoaded.value = true;
+    facebookNext.value = result.nextCursor;
+    facebookPrevious.value = result.previousCursor;
   } catch {
     // interceptor đã hiện lỗi (thiếu quyền/chưa kết nối OAuth…)
   } finally {
-    pageVideosLoading.value = false;
+    if (latest()) pageVideosLoading.value = false;
   }
 }
 
 // Chỉ tải khi bấm nút, không tự gọi API khi mở tab.
 watch(pageChannelId, () => {
+  facebookRequest.invalidate();
+  pageVideosLoading.value = false;
+  pageVideosLoaded.value = false;
   pageVideos.value = [];
+  facebookNext.value = null;
+  facebookPrevious.value = null;
 });
+onBeforeUnmount(facebookRequest.invalidate);
 
 async function onChannelConnected(): Promise<void> {
-  await Promise.all([loadAll(), refreshNuxtData('publish-channels')]);
+  await Promise.all([refreshChannelPage(), refreshChannelOptions()]);
 }
 
 async function removeChannel(channel: PublishChannel): Promise<void> {
@@ -217,8 +218,7 @@ async function removeChannel(channel: PublishChannel): Promise<void> {
   try {
     await channelApi.remove(channel.id);
     message.success('Đã bỏ kết nối kênh.');
-    await loadAll();
-    void refreshNuxtData('publish-channels');
+    await onChannelConnected();
   } catch {
     // interceptor đã hiện lỗi
   }
@@ -262,22 +262,22 @@ function statusClass(status: PublishStatus): string {
         class="tab flex-1 text-center sm:flex-none"
         :class="{ 'tab-active': tab === 'ready' }"
         :aria-selected="tab === 'ready'"
-        @click="tab = 'ready'"
+        @click="setTab('ready')"
       >
-        Sẵn sàng đăng <span class="ml-1 text-muted">{{ visibleQueue.length }}</span>
+        Sẵn sàng đăng <span class="ml-1 text-muted">{{ queuePagination?.total ?? 0 }}</span>
       </button>
       <button
         role="tab"
         class="tab flex-1 text-center sm:flex-none"
         :class="{ 'tab-active': tab === 'history' }"
         :aria-selected="tab === 'history'"
-        @click="tab = 'history'"
+        @click="setTab('history')"
       >
-        Lịch sử đăng <span class="ml-1 text-muted">{{ history.length }}</span>
+        Lịch sử đăng <span class="ml-1 text-muted">{{ historyPagination?.total ?? 0 }}</span>
       </button>
     </div>
     <label
-      v-if="tab === 'ready' && queue.length > 0"
+      v-if="tab === 'ready'"
       class="flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted sm:ml-auto"
     >
       <input v-model="onlyUnposted" :disabled="busy" type="checkbox" class="size-4 accent-(--primary)" />
@@ -286,26 +286,26 @@ function statusClass(status: PublishStatus): string {
   </div>
 
   <div v-if="tab === 'ready'" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
-    <p v-if="loading" class="text-muted">Đang tải…</p>
+    <p v-if="queueLoading && !current" class="text-muted">Đang tải…</p>
 
-    <div v-else-if="!current" class="card grid place-items-center gap-2 p-14 text-center">
+    <div v-else-if="!current && !queueFailed" class="card grid place-items-center gap-2 p-14 text-center">
       <AppIcon name="circle-check" :size="40" class="text-ok" />
-      <p class="text-[1.15rem] font-semibold">{{ queue.length > 0 ? 'Mọi video đã đăng ít nhất một kênh' : 'Không còn video chờ đăng' }}</p>
+      <p class="text-[1.15rem] font-semibold">{{ onlyUnposted ? 'Không có video chưa đăng' : 'Không còn video chờ đăng' }}</p>
       <p class="text-muted">
         {{
-          queue.length > 0
+          onlyUnposted
             ? 'Bỏ chọn "Chỉ video chưa đăng" để xem lại và đăng tiếp lên kênh khác.'
             : 'Video xuất hiện ở đây khi bản cuối đã render xong (trạng thái Sẵn sàng).'
         }}
       </p>
-      <NuxtLink v-if="queue.length === 0" to="/review" class="btn btn-primary mt-2">Về hộp thư duyệt</NuxtLink>
+      <NuxtLink v-if="!onlyUnposted" to="/review" class="btn btn-primary mt-2">Về hộp thư duyệt</NuxtLink>
       <button v-else class="btn mt-2" @click="onlyUnposted = false">Xem tất cả video</button>
     </div>
 
-      <section v-else class="card min-w-0 p-4 sm:p-5">
+      <section v-else-if="current" class="card min-w-0 p-4 sm:p-5">
         <div class="mb-4 flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
           <button
-            v-for="item in visibleQueue"
+            v-for="item in queue"
             :key="item.videoId"
             :disabled="busy"
             class="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors"
@@ -318,6 +318,7 @@ function statusClass(status: PublishStatus): string {
           </button>
         </div>
 
+        <AppPagination class="mb-4" :pagination="queuePagination" :disabled="queueLoading || queueFailed || busy" label="Trang video sẵn sàng đăng" @change="queuePage = $event" />
         <div class="mb-5 overflow-hidden rounded-xl border border-line bg-black/90">
           <video
             v-if="current.videoUrl"
@@ -394,12 +395,12 @@ function statusClass(status: PublishStatus): string {
         <div class="card p-4 sm:p-5">
           <p class="mb-1 font-semibold">Kênh đăng bài</p>
           <ChannelConnectForm class="mt-3" return-to="/publishing" @connected="onChannelConnected" />
-          <p v-if="loading" class="mt-3 text-[0.85rem] text-muted" role="status">Đang tải kênh…</p>
-          <p v-else-if="!loadFailed && channels.length === 0" class="mt-3 text-[0.85rem] text-muted">
+          <p v-if="channelLoading && !channelRows.length" class="mt-3 text-[0.85rem] text-muted" role="status">Đang tải kênh…</p>
+          <p v-else-if="!channelFailed && channelRows.length === 0" class="mt-3 text-[0.85rem] text-muted">
             Chưa có kênh nào. Bấm “Kết nối Facebook” để thêm Page của bạn.
           </p>
           <ul v-else class="mt-3 space-y-2">
-            <li v-for="channel in channels" :key="channel.id" class="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
+            <li v-for="channel in channelRows" :key="channel.id" class="flex items-center gap-2 rounded-lg border border-line px-3 py-2">
               <span class="flex-1 truncate text-[0.9rem]">
                 <NuxtLink :to="{ path: '/channels', query: { channel: channel.id, tab: channel.archivedAt ? 'archived' : undefined } }" class="font-medium hover:underline">{{ channel.name }}</NuxtLink>
                 <span class="text-muted"> · {{ PLATFORM_LABEL[channel.platform] }}</span>
@@ -411,7 +412,7 @@ function statusClass(status: PublishStatus): string {
               <button class="icon-btn size-7" aria-label="Bỏ kết nối" @click="removeChannel(channel)"><AppIcon name="x" :size="14" /></button>
             </li>
           </ul>
-
+          <AppPagination class="mt-3" :pagination="channelPagination" :disabled="channelLoading || channelFailed" label="Trang kênh đăng bài" @change="channelPage = $event" />
         </div>
       </aside>
   </div>
@@ -425,7 +426,7 @@ function statusClass(status: PublishStatus): string {
         </div>
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <AppSelect v-model="pageChannelId" :options="pageChannelOptions" class="w-full sm:w-52" aria-label="Chọn Page Facebook" />
-          <button class="btn w-full sm:w-auto" :disabled="!pageChannelId || pageVideosLoading" @click="loadPageVideos">
+          <button class="btn w-full sm:w-auto" :disabled="!pageChannelId || pageVideosLoading" @click="loadPageVideos()">
             <AppIcon name="rotate-ccw" :size="16" :class="pageVideosLoading ? 'animate-spin' : ''" /> Tải video
           </button>
         </div>
@@ -434,7 +435,7 @@ function statusClass(status: PublishStatus): string {
         Chưa có kênh Facebook OAuth. Bấm “Kết nối Facebook” ở tab Sẵn sàng đăng.
       </p>
       <p v-else-if="pageVideos.length === 0" class="text-[0.85rem] text-muted">
-        Bấm “Tải video” để lấy danh sách video đã đăng trên Page.
+        {{ pageVideosLoaded ? 'Trang này không có video.' : 'Bấm “Tải video” để lấy danh sách video đã đăng trên Page.' }}
       </p>
       <ul v-else class="divide-y divide-line">
         <li v-for="video in pageVideos" :key="video.id" class="flex flex-col gap-2 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -449,11 +450,19 @@ function statusClass(status: PublishStatus): string {
           </a>
         </li>
       </ul>
+      <nav v-if="facebookPrevious || facebookNext" class="mt-3 flex justify-end gap-2 border-t border-line pt-3" aria-label="Trang video Facebook">
+        <button type="button" class="btn btn-sm" :disabled="pageVideosLoading || !facebookPrevious" @click="loadPageVideos({ before: facebookPrevious ?? undefined })">
+          <AppIcon name="chevron-left" :size="15" /> Trước
+        </button>
+        <button type="button" class="btn btn-sm" :disabled="pageVideosLoading || !facebookNext" @click="loadPageVideos({ after: facebookNext ?? undefined })">
+          Sau <AppIcon name="chevron-right" :size="15" />
+        </button>
+      </nav>
     </section>
 
     <section class="card overflow-hidden">
-      <p v-if="loading" class="p-6 text-muted">Đang tải…</p>
-      <p v-else-if="history.length === 0" class="p-10 text-center text-muted">Chưa đăng video nào.</p>
+      <p v-if="historyLoading && !history.length" class="p-6 text-muted">Đang tải…</p>
+      <p v-else-if="!historyFailed && history.length === 0" class="p-10 text-center text-muted">Chưa đăng video nào.</p>
       <ul v-else class="divide-y divide-line">
         <li v-for="item in history" :key="item.id" class="flex flex-col gap-2 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <span class="badge self-start" :class="statusClass(item.status)">{{ PUBLISH_STATUS_LABEL[item.status] }}</span>
@@ -473,6 +482,7 @@ function statusClass(status: PublishStatus): string {
           </a>
         </li>
       </ul>
+      <AppPagination :pagination="historyPagination" :disabled="historyLoading || historyFailed" label="Trang lịch sử đăng" @change="historyPage = $event" />
     </section>
   </template>
 </template>

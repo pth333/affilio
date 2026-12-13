@@ -6,7 +6,7 @@ import * as schema from '#src/db/schema.ts';
 
 export * from '#src/db/schema.ts';
 // Re-export operator để app dùng cùng bản drizzle với core.
-export { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+export { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 export { newId, ID_PREFIX, type IdKind } from '#src/db/id.ts';
 export { ensureDefaultWorkspace, type DefaultContext } from '#src/db/seed.ts';
 
@@ -14,6 +14,23 @@ export type Db = PostgresJsDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Db hoặc transaction — hàm nhận cái này dùng được trong cả hai ngữ cảnh. */
 export type Executor = Db | Tx;
+
+export interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+}
+
+/** Đưa trang vượt phạm vi về trang cuối, kể cả khi dữ liệu vừa bị xóa. */
+export function pageBounds(page: number, limit: number, total: number) {
+  const current = Math.min(page, Math.max(1, Math.ceil(total / limit)));
+  return { offset: (current - 1) * limit, pagination: { page: current, limit, total } };
+}
+
+/** Escape ký tự đặc biệt để tìm nguyên văn bằng LIKE/ILIKE. */
+export function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
 
 export interface DbHandle {
   db: Db;

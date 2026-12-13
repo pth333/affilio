@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '#src/db/index.ts';
+import { pageBounds, type Db } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import { template } from '#src/db/schema.ts';
 import { MOTIONS, SCENE_ROLES, type Motion } from '#src/spec/schema.ts';
@@ -161,6 +161,20 @@ export async function listTemplates(db: Db, workspaceId: string): Promise<Templa
     .from(template)
     .where(and(eq(template.status, 'active'), or(isNull(template.workspaceId), eq(template.workspaceId, workspaceId))))
     .orderBy(asc(template.name), desc(template.version));
+}
+
+export async function listTemplatePage(
+  db: Db, workspaceId: string, { page, limit, tab }: { page: number; limit: number; tab?: 'system' | 'mine' | undefined },
+) {
+  const scope = tab === 'system' ? isNull(template.workspaceId) : tab === 'mine' ? eq(template.workspaceId, workspaceId)
+    : or(isNull(template.workspaceId), eq(template.workspaceId, workspaceId));
+  const latest = db.selectDistinctOn([template.id]).from(template)
+    .where(and(eq(template.status, 'active'), scope))
+    .orderBy(template.id, desc(template.version)).as('latest_template');
+  const { offset, pagination } = pageBounds(page, limit, await db.$count(latest));
+  const items = await db.select().from(latest)
+    .orderBy(tab === 'mine' ? desc(latest.createdAt) : asc(latest.name), asc(latest.id)).limit(limit).offset(offset);
+  return { items, pagination };
 }
 
 /** Tạo định dạng riêng của workspace (version 1, active); hệ thống dùng `workspace_id = null`. */

@@ -4,23 +4,29 @@ import {
   confirmPublication as confirmPublicationRecord,
   createChannel,
   createPublication as createPublicationRecord,
+  countChannelTabs,
+  countPublications,
+  countPublishQueue,
   deleteChannel,
   encryptCredentials,
   exchangeFacebookCode,
   FB_DEFAULT_SCOPES,
+  fetchFacebookVideoPage,
   findChannel,
+  listChannelPage,
   listChannelStats,
   listChannelTopHooks,
   listChannels,
-  listFacebookPageVideos,
   listFacebookPages,
   listPublicationMetrics,
   listPublications,
   metricsSummary,
+  pageBounds,
   decryptCredentials,
   parseCredentialsKey,
   publishQueue,
   signOAuthState,
+  summarizePublicationMetrics,
   startPublishWorkflow,
   updateChannel,
   verifyOAuthState,
@@ -29,6 +35,7 @@ import {
   type AppConfig,
   type ChannelRow,
   type MetricsSummary,
+  type Pagination,
   type Db,
   type FacebookOAuthReturnPath,
   type PublicationFailure,
@@ -37,7 +44,7 @@ import {
   type PublishQueueItem,
   type TemporalClient,
 } from '@affilio/core';
-import type { ConnectChannelInput, CreatePublicationInput, UpdateChannelInput } from '#src/schemas.ts';
+import type { ConnectChannelInput, CreatePublicationInput, FacebookVideosQuery, NumberedPageQuery, UpdateChannelInput } from '#src/schemas.ts';
 import { badRequest, conflict, notFound } from '#src/shared.ts';
 
 /**
@@ -70,14 +77,24 @@ export async function getChannels(db: Db, workspaceId: string): Promise<ChannelV
   return (await listChannels(db, workspaceId)).map(toChannelView);
 }
 
-export async function getChannelOverview(db: Db, workspaceId: string, days?: number) {
+export async function getChannelPage(db: Db, workspaceId: string, options: Parameters<typeof listChannelPage>[2]) {
+  const result = await listChannelPage(db, workspaceId, options);
+  return { ...result, items: result.items.map(toChannelView) };
+}
+
+export async function getChannelOverview(
+  db: Db, workspaceId: string, { days, page, limit, channelId, tab }:
+  NumberedPageQuery & { days?: number | undefined; channelId?: string | undefined; tab?: 'active' | 'archived' | undefined },
+) {
   const since = days === undefined ? undefined : new Date(Date.now() - days * 86_400_000);
-  const [channels, { posts, videos }, hooks] = await Promise.all([
-    getChannels(db, workspaceId),
+  const [result, { posts, videos }, hooks, counts] = await Promise.all([
+    page === undefined ? getChannels(db, workspaceId).then((items) => ({ items, pagination: undefined }))
+      : getChannelPage(db, workspaceId, { page, limit, channelId, tab }),
     listChannelStats(db, workspaceId, since),
-    since ? listChannelTopHooks(db, workspaceId, since) : undefined,
+    since ? listChannelTopHooks(db, workspaceId, since, tab === 'active', channelId) : undefined,
+    tab && !since ? countChannelTabs(db, workspaceId) : undefined,
   ]);
-  const items = channels.map((row) => {
+  const items = result.items.map((row) => {
     const stats = posts.get(row.id);
     return {
       ...row,
@@ -93,8 +110,14 @@ export async function getChannelOverview(db: Db, workspaceId: string, days?: num
       topHook: hooks?.get(row.id) ?? null,
     };
   });
+  const bestHook = [...(hooks?.values() ?? [])].reduce<NonNullable<typeof items[number]['topHook']> | null>(
+    (best, hook) => hook.text && hook.views > (best?.views ?? -1) ? hook : best, null,
+  );
   return {
     items,
+    pagination: result.pagination,
+    counts,
+    bestHook,
     summary: {
       ready: [...videos.values()].reduce((sum, row) => sum + row.ready, 0),
       published: [...posts.values()].reduce((sum, row) => sum + row.published, 0),
@@ -264,9 +287,14 @@ export interface PublishQueueView extends PublishQueueItem {
   videoUrl: string | null;
 }
 
-export async function getPublishQueue(db: Db, workspaceId: string): Promise<PublishQueueView[]> {
-  const items = await publishQueue(db, { workspaceId });
+export async function getPublishQueue(db: Db, workspaceId: string, options?: Omit<Parameters<typeof publishQueue>[1], 'workspaceId'>): Promise<PublishQueueView[]> {
+  const items = await publishQueue(db, { ...options, workspaceId });
   return items.map((item) => ({ ...item, videoUrl: videoUrlFor(item.videoStorageKey) }));
+}
+
+export async function getPublishQueuePage(db: Db, workspaceId: string, page: number, limit: number, unposted?: boolean) {
+  const { offset, pagination } = pageBounds(page, limit, await countPublishQueue(db, workspaceId, unposted));
+  return { items: await getPublishQueue(db, workspaceId, { limit, offset, unposted }), pagination };
 }
 
 /** Đổi lý do lõi trả về thành lỗi HTTP tương ứng. */
@@ -322,9 +350,15 @@ export async function confirmPublished(
 export async function getPublications(db: Db, workspaceId: string): Promise<PublicationListItem[]> {
   return listPublications(db, { workspaceId });
 }
+
+export async function getPublicationPage(db: Db, workspaceId: string, page: number, limit: number) {
+  const { offset, pagination } = pageBounds(page, limit, await countPublications(db, workspaceId));
+  return { items: await listPublications(db, { workspaceId, limit, offset }), pagination };
+}
 export interface MetricsOverview {
   summary: MetricsSummary;
   publications: PublicationMetricRow[];
+  pagination?: Pagination;
 }
 
 /** Nhập số liệu hiệu quả cho một lần đăng; 404 nếu không thuộc workspace. */
@@ -335,15 +369,22 @@ export async function addMetrics(db: Db, workspaceId: string, publicationId: str
 }
 
 /** Tổng hợp + bảng hiệu quả theo lần đo mới nhất của từng lần đăng. */
-export async function getMetrics(db: Db, workspaceId: string, limit: number, channelId?: string): Promise<MetricsOverview> {
-  const publications = await listPublicationMetrics(db, { workspaceId, limit, channelId });
-  return { summary: metricsSummary(publications), publications };
+export async function getMetrics(db: Db, workspaceId: string, { limit, channelId, page }:
+  NumberedPageQuery & { channelId?: string | undefined }): Promise<MetricsOverview> {
+  if (page === undefined) {
+    const publications = await listPublicationMetrics(db, { workspaceId, limit, channelId });
+    return { summary: metricsSummary(publications), publications };
+  }
+  const summary = await summarizePublicationMetrics(db, workspaceId, channelId);
+  const { offset, pagination } = pageBounds(page, limit, summary.publications);
+  const publications = await listPublicationMetrics(db, { workspaceId, limit, channelId, offset });
+  return { summary, publications, pagination };
 }
 /** Video đã đăng trên Page Facebook của một kênh (OAuth) — dùng cho tab "Đã đăng". */
 export async function getFacebookPageVideos(
   db: Db,
   config: Pick<AppConfig, 'CREDENTIALS_KEY' | 'FB_GRAPH_VERSION'>,
-  params: { workspaceId: string; channelId: string; limit: number },
+  params: FacebookVideosQuery & { workspaceId: string; channelId: string },
 ) {
   const channel = await findChannel(db, params.workspaceId, params.channelId);
   if (!channel) throw notFound('Không tìm thấy kênh');
@@ -353,5 +394,7 @@ export async function getFacebookPageVideos(
     ...channel,
     credentials: decryptCredentials(channel.credentials, parseCredentialsKey(config.CREDENTIALS_KEY)),
   };
-  return listFacebookPageVideos(decrypted, { limit: params.limit, graphVersion: config.FB_GRAPH_VERSION });
+  return fetchFacebookVideoPage(decrypted, {
+    limit: params.limit, after: params.after, before: params.before, graphVersion: config.FB_GRAPH_VERSION,
+  });
 }

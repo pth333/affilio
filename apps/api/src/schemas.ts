@@ -30,12 +30,21 @@ export const sceneParamsSchema = z.object({ id: idSchema, sceneId: idSchema });
 /** Tham số đường dẫn của một version trong video. */
 export const versionParamsSchema = z.object({ id: idSchema, versionId: idSchema });
 
-/** Phân trang theo con trỏ, dùng chung cho các endpoint danh sách. */
-export const pageQuerySchema = z.object({
+/** Số trang bắt đầu từ 1. Các client cũ vẫn dùng được con trỏ. */
+export const numberedPageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(2_147_483_647).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export const pageQuerySchema = numberedPageQuerySchema.extend({
   cursor: idSchema.optional(),
 });
-export type PageQuery = z.infer<typeof pageQuerySchema>;
+export type NumberedPageQuery = z.infer<typeof numberedPageQuerySchema>;
+
+export const productListQuerySchema = pageQuerySchema.extend({
+  q: z.string().trim().max(200).optional(),
+  category: z.string().trim().max(100).optional(),
+});
+export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 
 // ───────────────────────── Sản phẩm ─────────────────────────
 
@@ -58,7 +67,11 @@ export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 // ───────────────────────── Video ─────────────────────────
 
-export const videoListQuerySchema = pageQuerySchema.extend({ status: z.enum(VIDEO_STATUSES).optional(), channelId: idSchema.optional() });
+export const videoListQuerySchema = pageQuerySchema.extend({
+  status: z.enum(VIDEO_STATUSES).optional(),
+  channelId: idSchema.optional(),
+  group: z.enum(['library', 'rendering', 'other']).optional(),
+});
 export type VideoListQuery = z.infer<typeof videoListQuerySchema>;
 
 export const createVideoSchema = z.object({
@@ -252,6 +265,7 @@ export const createTemplateSchema = z.object({
   content: templateContentSchema,
 });
 export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+export const templateListQuerySchema = numberedPageQuerySchema.extend({ tab: z.enum(['system', 'mine']).optional() });
 
 // ───────────────────────── Đăng tải ─────────────────────────
 
@@ -275,7 +289,14 @@ export const updateChannelSchema = z.object({
 }).refine((value) => Object.values(value).some((item) => item !== undefined), { message: 'Cần thông tin để cập nhật kênh' });
 export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;
 
-export const channelOverviewQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(90).optional() });
+export const channelOverviewQuerySchema = numberedPageQuerySchema.extend({
+  days: z.coerce.number().int().min(1).max(90).optional(),
+  channelId: idSchema.optional(),
+  tab: z.enum(['active', 'archived']).optional(),
+});
+export const publishQueueQuerySchema = numberedPageQuerySchema.extend({
+  unposted: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
+});
 
 /** Đăng một video đã render xong lên kênh (channelId) hoặc chỉ ghi nhận nền tảng (platform). */
 export const createPublicationSchema = z
@@ -311,7 +332,10 @@ export const addPublicationMetricsSchema = z.object({
 export type AddPublicationMetricsInput = z.infer<typeof addPublicationMetricsSchema>;
 
 /** Lọc bảng hiệu quả. */
-export const metricsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), channelId: idSchema.optional() });
+export const metricsQuerySchema = numberedPageQuerySchema.extend({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  channelId: idSchema.optional(),
+});
 export const facebookStartQuerySchema = z.object({ returnTo: z.enum(FACEBOOK_OAUTH_RETURN_PATHS).optional() });
 
 /** Query Facebook trả về cho callback OAuth (`code` + `state` đã ký). */
@@ -321,5 +345,9 @@ export const facebookCallbackQuerySchema = z.object({
 });
 export type FacebookCallbackQuery = z.infer<typeof facebookCallbackQuerySchema>;
 /** Số video Page lấy về từ Facebook (tab Đã đăng). */
-export const facebookVideosQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25) });
+export const facebookVideosQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  after: z.string().min(1).max(4096).optional(),
+  before: z.string().min(1).max(4096).optional(),
+}).refine(({ after, before }) => !(after && before), { message: 'Chỉ chọn một hướng phân trang' });
 export type FacebookVideosQuery = z.infer<typeof facebookVideosQuerySchema>;

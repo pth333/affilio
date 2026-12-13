@@ -3,6 +3,7 @@
 import type { AxiosRequestConfig } from 'axios';
 import type {
   Page,
+  PageParams,
   ReviewDecision,
   VideoDetail,
   VideoEdit,
@@ -15,11 +16,11 @@ import type {
 import { http } from '~/utils/http';
 import { dataUrlBytes, dataUrlMime, tryPresignUpload, type PresignResponse } from '~/utils/upload';
 
-export interface VideoListParams {
+export interface VideoListParams extends PageParams {
   status?: VideoStatus;
   channelId?: string;
   cursor?: string;
-  limit?: number;
+  group?: 'library' | 'rendering' | 'other';
 }
 
 /** Video trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */

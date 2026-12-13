@@ -8,6 +8,7 @@ definePageMeta({ title: 'Hiệu quả' });
 const route = useRoute();
 const router = useRouter();
 const channelFilter = useChannelFilter();
+const page = useRoutePage();
 
 /** Bộ lọc lấy từ route query (CLAUDE.md) — F5/back-forward vẫn giữ đúng bộ lọc. */
 const limit = computed(() => {
@@ -28,7 +29,7 @@ async function load(): Promise<void> {
   loading.value = true;
   loadFailed.value = false;
   try {
-    const result = await metricsApi.overview({ limit: limit.value, channelId: channelFilter.value || undefined }, { silent: true });
+    const result = await metricsApi.overview({ page: page.value, limit: limit.value, channelId: channelFilter.value || undefined }, { silent: true });
     if (request === latestRequest) overview.value = result;
   } catch {
     if (request === latestRequest) loadFailed.value = true;
@@ -37,14 +38,13 @@ async function load(): Promise<void> {
   }
 }
 
-watch([limit, channelFilter], () => {
-  overview.value = null;
+watch([page, limit, channelFilter], () => {
   draft.publicationId = '';
   void load();
 }, { immediate: true });
 
 function setLimit(value: number): void {
-  void router.replace({ query: { ...route.query, limit: String(value) } });
+  void router.replace({ query: { ...route.query, limit: String(value), page: undefined } });
 }
 
 function pick(item: PublicationMetricItem): void {
@@ -88,7 +88,7 @@ const summary = computed(() => overview.value?.summary);
   >
     <template #actions>
       <select :value="limit" class="field h-9 w-auto py-0" @change="setLimit(Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="value in [10, 25, 50, 100, 200]" :key="value" :value="value">{{ value }} bài gần nhất</option>
+        <option v-for="value in [10, 25, 50, 100, 200]" :key="value" :value="value">{{ value }} bài/trang</option>
       </select>
       <button class="btn" :disabled="loading" @click="load">
         <AppIcon name="rotate-ccw" :size="16" :class="loading ? 'animate-spin' : ''" /> Làm mới
@@ -120,7 +120,7 @@ const summary = computed(() => overview.value?.summary);
     <article v-for="item in rows" :key="item.publicationId" class="card p-4">
       <div class="flex flex-wrap items-center gap-2">
         <span class="badge bg-primary-soft text-primary-strong">{{ PLATFORM_LABEL[item.platform] }}</span>
-        <NuxtLink v-if="item.channelId && item.channelName" :to="{ path: '/metrics', query: { ...route.query, channel: item.channelId } }" class="text-[0.85rem] font-medium text-primary hover:underline">{{ item.channelName }}</NuxtLink>
+        <NuxtLink v-if="item.channelId && item.channelName" :to="{ path: '/metrics', query: { ...route.query, channel: item.channelId, page: undefined } }" class="text-[0.85rem] font-medium text-primary hover:underline">{{ item.channelName }}</NuxtLink>
         <span class="text-[0.85rem] text-muted">{{ item.postedAt ? new Date(item.postedAt).toLocaleString('vi-VN') : 'chưa đăng' }}</span>
         <NuxtLink v-if="item.url" :to="item.url" target="_blank" class="ml-auto text-[0.82rem] underline">Mở bài đăng</NuxtLink>
       </div>
@@ -156,4 +156,5 @@ const summary = computed(() => overview.value?.summary);
       </form>
     </article>
   </div>
+  <AppPagination class="mt-4" :pagination="overview?.pagination" :disabled="loading || loadFailed || savingId !== null" @change="page = $event" />
 </template>
