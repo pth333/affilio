@@ -45,7 +45,7 @@ const videoCreate = useVideoCreateStore();
 
 const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
-  { accessorKey: 'scriptName', header: 'Kịch bản', meta: { class: { th: 'w-60', td: 'w-60' } } },
+  { accessorKey: 'scriptName', header: 'Kịch bản', meta: { class: { th: 'w-80', td: 'w-96' } } },
   { accessorKey: 'status', header: 'Trạng thái', meta: { class: { th: 'w-52', td: 'w-52' } } },
   {
     accessorKey: 'updatedAt',
