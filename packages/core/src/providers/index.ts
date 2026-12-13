@@ -261,6 +261,7 @@ async function cfRun(
   const url = buildCloudflareUrl(opts, opts.model);
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
   const isForm = "form" in body;
+  const requestBody = isForm ? body.form : JSON.stringify(body.json);
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -268,24 +269,46 @@ async function cfRun(
       // FormData tự đặt content-type kèm boundary; đặt tay sẽ làm hỏng request.
       ...(isForm ? {} : { "content-type": "application/json" }),
     },
-    body: isForm ? body.form : JSON.stringify(body.json),
+    body: requestBody,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  const json: unknown = await res.json().catch((err: unknown) => {
-    throw new Error(`Cloudflare trả về không phải JSON (HTTP ${res.status})`, {
-      cause: err,
+
+  try {
+    const json: unknown = await res.json().catch((err: unknown) => {
+      throw new Error(`Cloudflare trả về không phải JSON (HTTP ${res.status})`, {
+        cause: err,
+      });
     });
-  });
-  const envelope = cfEnvelope.safeParse(json);
-  if (!envelope.success)
-    throw new Error(`Cloudflare trả về sai định dạng (HTTP ${res.status})`);
-  if (!res.ok || !envelope.data.success) {
-    const msg =
-      envelope.data.errors.map((e) => e.message).join("; ") ||
-      `HTTP ${res.status}`;
-    throw new Error(`Cloudflare lỗi: ${msg}`);
+    const envelope = cfEnvelope.safeParse(json);
+    if (!envelope.success)
+      throw new Error(`Cloudflare trả về sai định dạng (HTTP ${res.status})`);
+    if (!res.ok || !envelope.data.success) {
+      const msg =
+        envelope.data.errors.map((e) => e.message).join("; ") ||
+        `HTTP ${res.status}`;
+      throw new Error(`Cloudflare lỗi: ${msg}`);
+    }
+    return envelope.data.result;
+  } catch (err) {
+    console.error(JSON.stringify({
+      event: "cloudflare_request_failed",
+      model: opts.model,
+      endpoint: opts.urlTemplate ? "custom" : "cloudflare",
+      status: res.status,
+      cfRay: res.headers?.get("cf-ray"),
+      contentType: isForm ? "multipart/form-data" : "application/json",
+      requestBody: requestBody instanceof FormData
+        ? Array.from(requestBody, ([field, value]) => ({
+            field,
+            value: typeof value === "string"
+              ? value
+              : { name: value.name, type: value.type, size: value.size },
+          }))
+        : requestBody,
+      error: err instanceof Error ? err.message : String(err),
+    }));
+    throw err;
   }
-  return envelope.data.result;
 }
 
 /** Ước lượng thô: ~4 ký tự/token, neurons tỉ lệ với token. Chỉ để giữ chỗ, số thật ghi sau. */
