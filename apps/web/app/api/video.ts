@@ -25,6 +25,7 @@ export interface VideoListParams extends PageParams {
 
 /** Video trong danh sách kèm URL ảnh sản phẩm (API trả thêm để bảng có thumbnail). */
 export interface VideoListItemView extends VideoListItem {
+  scriptName: string | null;
   productImageUrl: string | null;
   templateId: string | null;
 }

@@ -1,4 +1,4 @@
-import { and, channel, desc, eq, FINAL_RENDER_STATUSES, inArray, lt, newId, notInArray, product, review, reviewNote, video, videoCheck, videoVersion } from '@affilio/core';
+import { and, channel, desc, eq, FINAL_RENDER_STATUSES, inArray, lt, newId, notInArray, product, review, reviewNote, sql, video, videoCheck, videoVersion } from '@affilio/core';
 import type { Executor, VideoStatus, VideoSpec } from '@affilio/core';
 import type { Product } from '#src/repositories/product.repository.ts';
 
@@ -27,6 +27,8 @@ export interface VideoListItem {
   failedStep: string | null;
   /** Kịch bản nguồn; null nếu AI viết trong workflow của video. */
   scriptId: string | null;
+  /** Câu mở đầu của bản kịch bản dùng để tạo video. */
+  scriptName: string | null;
   templateId: string | null;
   updatedAt: Date;
   createdAt: Date;
@@ -75,6 +77,7 @@ export async function listVideos(
       failedReason: video.failedReason,
       failedStep: video.failedStep,
       scriptId: video.scriptId,
+      scriptName: sql<string | null>`nullif(btrim(${videoVersion.spec} #>> '{scenes,0,narration}'), '')`,
       templateId: video.templateId,
       updatedAt: video.updatedAt,
       createdAt: video.createdAt,
@@ -82,6 +85,7 @@ export async function listVideos(
     .from(video)
     .innerJoin(product, eq(product.id, video.productId))
     .leftJoin(channel, and(eq(channel.id, video.channelId), eq(channel.workspaceId, params.workspaceId)))
+    .leftJoin(videoVersion, and(eq(videoVersion.videoId, video.id), eq(videoVersion.versionNo, 1)))
     .where(and(videoFilters(params), offset === undefined && params.cursor ? lt(video.id, params.cursor) : undefined))
     .orderBy(...(offset !== undefined && (params.group === 'other' || params.group === 'rendering')
       ? [desc(video.updatedAt), desc(video.id)] : [desc(video.id)]))

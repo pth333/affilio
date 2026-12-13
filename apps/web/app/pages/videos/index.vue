@@ -45,6 +45,7 @@ const videoCreate = useVideoCreateStore();
 
 const columns: TableColumn<VideoListItemView>[] = [
   { accessorKey: 'productName', header: 'Sản phẩm' },
+  { accessorKey: 'scriptName', header: 'Kịch bản', meta: { class: { th: 'w-60', td: 'w-60' } } },
   { accessorKey: 'status', header: 'Trạng thái', meta: { class: { th: 'w-52', td: 'w-52' } } },
   {
     accessorKey: 'updatedAt',
@@ -182,15 +183,22 @@ onBeforeUnmount(() => {
               {{ row.original.productName }}
             </NuxtLink>
             <div v-if="row.original.channelName" class="text-[0.8rem] text-muted">Kênh · {{ row.original.channelName }}</div>
-            <div v-if="row.original.scriptId" class="text-[0.8rem] text-primary" :title="row.original.scriptId">
-              Kịch bản {{ row.original.scriptId.slice(-8) }}
-            </div>
             <div class="text-[0.8rem] text-muted">{{ row.original.id }}</div>
             <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">
               {{ row.original.failedStep === 'drafting' ? 'AI chưa viết được kịch bản. Bạn có thể thử tạo lại video.' : videoErrorMessage(row.original.failedReason) }}
             </div>
           </div>
         </div>
+      </template>
+
+      <template #scriptName-cell="{ row }">
+        <p v-if="row.original.scriptName" class="line-clamp-2 min-w-32 text-[0.9rem]" :title="row.original.scriptName">
+          {{ row.original.scriptName }}
+        </p>
+        <p v-else-if="row.original.scriptId" class="text-[0.85rem] text-muted" :title="row.original.scriptId">
+          Kịch bản {{ row.original.scriptId.slice(-8) }}
+        </p>
+        <span v-else class="text-muted">—</span>
       </template>
 
       <template #status-cell="{ row }">
