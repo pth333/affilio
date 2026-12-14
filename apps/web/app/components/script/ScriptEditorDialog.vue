@@ -7,6 +7,7 @@
 import { canTransitionScript, canUseScript } from '#affilio-state';
 import type { ScriptDetailView } from '~/api/script';
 import { SCRIPT_STATUS_LABEL, type ScriptTemplate } from '~/types';
+import { cloudflareQuotaMessage } from '~/utils/helpers';
 
 const props = defineProps<{ open: boolean; scriptId: string | null }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -38,6 +39,7 @@ const productId = ref('');
 const isCreate = computed(() => currentId.value === null);
 const busy = computed(() => loading.value || action.value !== null);
 const status = computed(() => detail.value?.script.status ?? null);
+const quotaMessage = computed(() => cloudflareQuotaMessage(detail.value?.script.failedReason));
 const isReady = computed(() => !!status.value && canUseScript(status.value, detail.value?.version?.id ?? null));
 const canRegenerate = computed(() => !!status.value && canTransitionScript(status.value, 'writing'));
 const canArchive = computed(() => !!status.value && canTransitionScript(status.value, 'archived'));
@@ -295,7 +297,10 @@ async function archive(): Promise<void> {
       </p>
 
       <div v-if="status === 'failed'" class="rounded-xl border border-bad/40 bg-bad-soft/50 px-4 py-3 text-[0.88rem] text-bad">
-        AI viết kịch bản lỗi<span v-if="detail?.script.failedReason">: {{ detail.script.failedReason }}</span>. Bấm “AI viết lại” để thử lại.
+        <template v-if="quotaMessage">{{ quotaMessage }}</template>
+        <template v-else>
+          AI viết kịch bản lỗi<span v-if="detail?.script.failedReason">: {{ detail.script.failedReason }}</span>. Bấm “AI viết lại” để thử lại.
+        </template>
       </div>
 
       <div v-if="failedRules.length" class="space-y-1 rounded-xl border border-warn/40 bg-warn-soft/50 px-3 py-2">

@@ -6,7 +6,7 @@ import { storeToRefs } from 'pinia';
 import { useReviewStore, type InboxGroup } from '~/stores/review';
 import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type VideoStatus } from '~/types';
 import { EMPTY_EDIT, OUTPUT_SIZE_LABEL, OUTPUT_SIZE_PLATFORM_HINT } from '~/utils/editor';
-import { shortVoiceLabel, videoErrorMessage, videoFailedStepLabel } from '~/utils/helpers';
+import { cloudflareQuotaMessage, shortVoiceLabel, videoErrorMessage, videoFailedStepLabel } from '~/utils/helpers';
 
 definePageMeta({ title: 'Hộp thư duyệt' });
 
@@ -430,7 +430,7 @@ watch(
         v-if="activeRender?.error"
         class="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[0.8rem] leading-snug text-red-700"
       >
-        Bản dựng lỗi: {{ activeRender.error }}
+        Bản dựng lỗi: {{ cloudflareQuotaMessage(activeRender.error) ?? activeRender.error }}
       </p>
       <p
         v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"

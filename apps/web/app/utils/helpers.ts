@@ -217,11 +217,19 @@ export function videoFailedStepLabel(step: string | null | undefined): string {
   return step ? (VIDEO_FAILED_STEP_LABEL[step] ?? 'xử lý video') : 'xử lý video';
 }
 
+export function cloudflareQuotaMessage(reason: string | null | undefined): string | null {
+  if (!reason || !/daily free allocation of [\d,.]+\s+neurons/i.test(reason)) return null;
+  return 'Cloudflare AI đã hết hạn mức miễn phí trong ngày. Vui lòng thử lại khi hạn mức được cấp lại.';
+}
+
 /**
  * Lỗi kỹ thuật từ worker (Cloudflare/AI/ffmpeg…) → câu người dùng hiểu được.
  * Chi tiết gốc vẫn nằm trong log/DB để kỹ thuật tra cứu.
  */
-export function videoErrorMessage(reason: string | null | undefined): string {
+export function videoErrorMessage(reason: string | null | undefined, step?: string | null): string {
+  const quotaMessage = cloudflareQuotaMessage(reason);
+  if (quotaMessage) return quotaMessage;
+  if (step === 'drafting') return 'AI chưa viết được kịch bản. Bạn có thể thử tạo lại video.';
   const raw = (reason ?? '').toLowerCase();
   if (!raw) return 'Video chưa xử lý xong. Bạn thử duyệt lại video.';
   if (raw.includes('multipart') || raw.includes('aierror') || raw.includes('cloudflare') || raw.includes('bad input')) {

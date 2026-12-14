@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
             <div v-if="row.original.channelName" class="text-[0.8rem] text-muted">Kênh · {{ row.original.channelName }}</div>
             <div class="text-[0.8rem] text-muted">{{ row.original.id }}</div>
             <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">
-              {{ row.original.failedStep === 'drafting' ? 'AI chưa viết được kịch bản. Bạn có thể thử tạo lại video.' : videoErrorMessage(row.original.failedReason) }}
+              {{ videoErrorMessage(row.original.failedReason, row.original.failedStep) }}
             </div>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { canUseScript } from '#affilio-state';
 import type { TableColumn } from '@nuxt/ui';
 import type { ScriptListItemView } from '~/api/script';
 import { SCRIPT_STATUSES, SCRIPT_STATUS_LABEL, type ScriptStatus } from '~/types';
+import { cloudflareQuotaMessage } from '~/utils/helpers';
 
 definePageMeta({ title: 'Kịch bản' });
 
@@ -170,7 +171,9 @@ onBeforeUnmount(() => {
             <div v-if="row.original.status === 'writing'" class="flex items-center gap-1 text-[0.8rem] text-primary">
               <AppIcon name="rotate-ccw" :size="13" class="animate-spin" /> AI đang viết…
             </div>
-            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">{{ row.original.failedReason }}</div>
+            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">
+              {{ cloudflareQuotaMessage(row.original.failedReason) ?? row.original.failedReason }}
+            </div>
           </div>
         </div>
       </template>

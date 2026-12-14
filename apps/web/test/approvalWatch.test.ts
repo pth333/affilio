@@ -45,6 +45,21 @@ it('kết quả API chậm không ghi đè sự kiện SSE mới hơn hoặc bá
   expect(FakeSource.latest.close).toHaveBeenCalledOnce();
 });
 
+it('báo hết hạn mức Cloudflare trong thông báo video thất bại', async () => {
+  mocks.detail.mockResolvedValueOnce({
+    video: {
+      status: 'failed',
+      failedReason: "Cloudflare lỗi: AiError: AiError: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare's Workers Paid plan if you would like to continue usage. (43638bea-8762-47b4-a1e6-a30f6043981e)",
+    },
+  });
+  useApprovalWatch().watchApproval('a', 'A');
+  FakeSource.latest.video('a', 'failed');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.error).toHaveBeenCalledExactlyOnceWith(
+    'Video “A” chưa hoàn tất: Cloudflare AI đã hết hạn mức miễn phí trong ngày. Vui lòng thử lại khi hạn mức được cấp lại.',
+  );
+});
+
 it('đồng bộ khi thêm vào kết nối đang mở, không bỏ theo dõi sau lỗi mạng tạm thời', async () => {
   const { watchApproval } = useApprovalWatch();
   watchApproval('a', 'A');
