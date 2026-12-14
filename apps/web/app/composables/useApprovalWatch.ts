@@ -11,6 +11,7 @@ interface WatchedApproval {
   productName: string;
   timeout: ReturnType<typeof setTimeout>;
   revision: number;
+  shouldNotify: () => boolean;
 }
 
 const WATCH_TIMEOUT_MS = 45 * 60_000;
@@ -44,9 +45,9 @@ async function sync(item: WatchedApproval, status?: VideoStatus): Promise<void> 
   const current = detail?.video.status ?? status;
   if (!current) return; // Lỗi mạng tạm thời, tiếp tục nghe SSE.
   if (current === 'failed') {
-    message.error(`Video “${item.productName}” chưa hoàn tất: ${videoErrorMessage(detail?.video.failedReason ?? null)}`);
+    if (item.shouldNotify()) message.error(`Video “${item.productName}” chưa hoàn tất: ${videoErrorMessage(detail?.video.failedReason ?? null)}`);
   } else if (PUBLISHABLE_VIDEO_STATUSES.includes(current)) {
-    message.success(`Video “${item.productName}” đã render xong. Vào mục Đăng tải để đăng lên nền tảng.`);
+    if (item.shouldNotify()) message.success(`Video “${item.productName}” đã render xong. Vào mục Đăng tải để đăng lên nền tảng.`);
   } else if (!TERMINAL_STATUSES.includes(current)) {
     return;
   }
@@ -74,10 +75,10 @@ function ensureSource(): void {
 }
 
 export function useApprovalWatch() {
-  function watchApproval(videoId: string, productName: string): void {
+  function watchApproval(videoId: string, productName: string, shouldNotify = () => true): void {
     if (!videoId || watched.has(videoId)) return;
     const item: WatchedApproval = {
-      videoId, productName, revision: 0,
+      videoId, productName, revision: 0, shouldNotify,
       timeout: setTimeout(() => unwatch(item), WATCH_TIMEOUT_MS),
     };
     watched.set(videoId, item);

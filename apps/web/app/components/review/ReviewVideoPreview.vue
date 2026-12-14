@@ -137,11 +137,10 @@ watch(
 </script>
 
 <template>
-  <div class="rounded-2xl bg-[#0b0b0b] p-4 sm:p-6">
+  <div class="rounded-2xl bg-[#0b0b0b] p-4 xl:flex xl:h-full xl:min-h-0 xl:flex-col">
     <div
       ref="stageRef"
-      class="relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-[#0b0b0b]"
-      :style="{ height: 'clamp(260px, calc(100dvh - 520px), 620px)' }"
+      class="relative flex h-[clamp(260px,50dvh,620px)] w-full items-center justify-center overflow-hidden rounded-lg bg-[#0b0b0b] xl:h-auto xl:min-h-0 xl:flex-1"
     >
       <div
         class="relative overflow-hidden rounded-md bg-black text-white shadow-2xl ring-1 ring-white/10"
@@ -210,11 +209,11 @@ watch(
       </div>
     </div>
 
-    <p v-if="activeScene" class="mx-auto mt-3 line-clamp-2 max-w-[620px] text-center text-[0.8rem] leading-snug text-white/60">
+    <p v-if="activeScene" class="mx-auto mt-3 line-clamp-2 max-w-[620px] shrink-0 text-center text-[0.8rem] leading-snug text-white/60">
       Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }} - {{ activeScene.narration }}
     </p>
 
-    <div v-if="$slots.timeline" class="mt-3 border-t border-white/10 pt-3">
+    <div v-if="$slots.timeline" class="mt-3 shrink-0 border-t border-white/10 pt-3">
       <slot name="timeline" />
     </div>
   </div>

@@ -60,8 +60,8 @@ async function askRestore(): Promise<void> {
     confirmLabel: 'Khôi phục',
   });
   if (!confirmed) return;
-  const restored = await store.restoreVersion(detail.version.id);
-  if (restored) close();
+  await store.restoreVersion(detail.version.id);
+  close();
 }
 </script>
 

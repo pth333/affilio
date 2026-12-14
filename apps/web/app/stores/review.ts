@@ -10,8 +10,8 @@ import { computed, ref } from 'vue';
 import { videoApi } from '~/api/video';
 import { voiceApi } from '~/api/voice';
 import { useApprovalWatch } from '~/composables/useApprovalWatch';
-import { message } from '~/composables/useMessage';
-import { videoErrorMessage } from '~/utils/helpers';
+import { message, type MessageType } from '~/composables/useMessage';
+import { getErrorMessage } from '~/utils/helpers';
 import type {
   ReviewDecision,
   Scene,
@@ -46,6 +46,12 @@ export const useReviewStore = defineStore('review', () => {
   const otherVideos = ref<VideoListItem[]>([]);
   const detail = ref<VideoDetail | null>(null);
   const selectedId = ref('');
+  const lastFeedback = ref<{ videoId: string; type: MessageType; text: string } | null>(null);
+  const previewFeedback = computed(() => lastFeedback.value?.videoId === selectedId.value ? lastFeedback.value : null);
+
+  function setPreviewFeedback(videoId: string, type: MessageType, text: string): void {
+    lastFeedback.value = { videoId, type, text };
+  }
   const versions = ref<VideoVersionSummary[]>([]);
   const versionDetail = ref<VideoVersionDetail | null>(null);
   const loadingVersions = ref(false);
@@ -75,6 +81,10 @@ export const useReviewStore = defineStore('review', () => {
   const previewWatching = new Set<string>();
 
   const { watchApproval } = useApprovalWatch();
+
+  function watchRender(videoId: string, productName: string): void {
+    watchApproval(videoId, productName, () => window.location.pathname !== '/review' || detail.value?.video.id !== videoId);
+  }
 
   const pendingCount = computed(() => inboxPagination.value.pending?.total ?? pendingVideos.value.length);
   const failedCount = computed(() => inboxPagination.value.failed?.total ?? failedVideos.value.length);
@@ -230,7 +240,7 @@ export const useReviewStore = defineStore('review', () => {
         try {
           // silent: gom lỗi thành một thông báo cuối thay vì bắn toast từng video.
           await videoApi.submitReview(video.id, { versionId, decision: 'approve' }, { silent: true });
-          watchApproval(video.id, video.productName);
+          watchRender(video.id, video.productName);
           approved.push(video.id);
           if (video.status === 'failed') approvedRetry += 1;
           else approvedNew += 1;
@@ -348,6 +358,7 @@ export const useReviewStore = defineStore('review', () => {
     const version = detail.value?.version;
     const text = narration.trim();
     if (!version || !canReview.value || !text || busy.value) return false;
+    const videoId = selectedId.value;
     operation.value = { kind: 'saveScene', sceneId: scene.id };
     try {
       // Gửi cả spec FE đang giữ để backend có thể transform/mã hoá trước khi lưu.
@@ -363,19 +374,19 @@ export const useReviewStore = defineStore('review', () => {
             : item,
         ),
       };
-      await videoApi.updateScene(selectedId.value, scene.id, {
+      await videoApi.updateScene(videoId, scene.id, {
         versionId: version.id,
         narration: text,
         ...(motion ? { motion } : {}),
         spec: nextSpec,
-      });
-      message.success('Đã lưu cảnh - preview đã cập nhật. Video vẫn nằm trong hộp thư duyệt.');
+      }, { silent: true });
+      setPreviewFeedback(videoId, 'success', 'Đã lưu chỉnh sửa cảnh.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -386,12 +397,13 @@ export const useReviewStore = defineStore('review', () => {
   async function uploadSceneImage(sceneId: string, file: File): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || !canUploadSceneImage.value || busy.value) return false;
+    const videoId = selectedId.value;
     if (!file.type.startsWith('image/')) {
-      message.error('Chỉ chọn được tệp ảnh png, jpeg hoặc webp.');
+      setPreviewFeedback(videoId, 'error', 'Chỉ chọn được tệp ảnh png, jpeg hoặc webp.');
       return false;
     }
     if (file.size > 5 * 1024 * 1024) {
-      message.error('Ảnh tối đa 5 MB.');
+      setPreviewFeedback(videoId, 'error', 'Ảnh tối đa 5 MB.');
       return false;
     }
 
@@ -400,16 +412,16 @@ export const useReviewStore = defineStore('review', () => {
     try {
       const dataUrl = await readFileAsDataUrl(file);
       if (currentVersionId.value !== version.id) return false;
-      await videoApi.uploadSceneImage(selectedId.value, sceneId, { versionId: version.id, dataUrl });
-      message.success(
+      await videoApi.uploadSceneImage(videoId, sceneId, { versionId: version.id, dataUrl }, { silent: true });
+      setPreviewFeedback(videoId, 'success',
         previousStatus === 'pending_review'
           ? 'Đã cập nhật ảnh cho cảnh.'
           : 'Đã cập nhật ảnh - video quay về chờ duyệt.',
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -420,12 +432,13 @@ export const useReviewStore = defineStore('review', () => {
   async function uploadSceneVideo(sceneId: string, file: File): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || !canUploadSceneImage.value || busy.value) return false;
+    const videoId = selectedId.value;
     if (!file.type.startsWith('video/')) {
-      message.error('Chỉ chọn được tệp video mp4, webm hoặc mov.');
+      setPreviewFeedback(videoId, 'error', 'Chỉ chọn được tệp video mp4, webm hoặc mov.');
       return false;
     }
     if (file.size > 25 * 1024 * 1024) {
-      message.error('Clip tối đa 25 MB.');
+      setPreviewFeedback(videoId, 'error', 'Clip tối đa 25 MB.');
       return false;
     }
 
@@ -435,16 +448,16 @@ export const useReviewStore = defineStore('review', () => {
       const dataUrl = await readFileAsDataUrl(file);
       if (currentVersionId.value !== version.id) return false;
       // Clip nặng hơn ảnh nên nới timeout riêng cho request upload.
-      await videoApi.uploadSceneVideo(selectedId.value, sceneId, { versionId: version.id, dataUrl }, { timeout: 180_000 });
-      message.success(
+      await videoApi.uploadSceneVideo(videoId, sceneId, { versionId: version.id, dataUrl }, { timeout: 180_000, silent: true });
+      setPreviewFeedback(videoId, 'success',
         previousStatus === 'pending_review'
           ? 'Đã cập nhật clip cho cảnh.'
           : 'Đã cập nhật clip - video quay về chờ duyệt.',
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -467,24 +480,26 @@ export const useReviewStore = defineStore('review', () => {
   async function setVoice(name: string, language?: string): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || !canChangeOutputSize.value || busy.value) return false;
+    const videoId = selectedId.value;
     const option = voiceCatalog.value?.voices.find((voice) => voice.name === name);
     const resolvedLanguage = language ?? option?.language;
     operation.value = { kind: 'voice' };
     try {
-      const result = await videoApi.setVoice(selectedId.value, {
+      const result = await videoApi.setVoice(videoId, {
         versionId: version.id,
         name,
         ...(resolvedLanguage ? { language: resolvedLanguage } : {}),
-      });
+      }, { silent: true });
       if (!result.changed) {
         // Cùng giọng/ngôn ngữ → backend không tạo version, không cần dựng lại.
-        message.info('Giọng đọc không thay đổi - không dựng lại video.');
+        setPreviewFeedback(videoId, 'info', 'Giọng đọc vẫn giữ nguyên.');
         return false;
       }
-      message.success('Đã đổi giọng đọc - đang dựng lại preview.');
+      setPreviewFeedback(videoId, 'success', 'Đã đổi giọng đọc. Preview đang được dựng lại.');
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -495,16 +510,17 @@ export const useReviewStore = defineStore('review', () => {
   async function saveEdit(edit: VideoEdit): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || !canReview.value || busy.value) return false;
+    const videoId = selectedId.value;
     operation.value = { kind: 'edit' };
     try {
-      await videoApi.updateEdit(selectedId.value, { versionId: version.id, edit });
-      message.success('Đã lưu lớp chữ/nhạc và kích thước. Video vẫn nằm trong hộp thư duyệt.');
+      await videoApi.updateEdit(videoId, { versionId: version.id, edit }, { silent: true });
+      setPreviewFeedback(videoId, 'success', 'Đã lưu lớp chữ, nhạc và kích thước.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -516,19 +532,20 @@ export const useReviewStore = defineStore('review', () => {
     const version = detail.value?.version;
     if (!version || !canChangeOutputSize.value || busy.value) return false;
     if ((version.spec.edit?.outputSize ?? '9:16') === size) return true;
+    const videoId = selectedId.value;
     const previousStatus = status.value;
     operation.value = { kind: 'size' };
     try {
-      await videoApi.updateOutputSize(selectedId.value, { versionId: version.id, size });
-      message.success(
+      await videoApi.updateOutputSize(videoId, { versionId: version.id, size }, { silent: true });
+      setPreviewFeedback(videoId, 'success',
         previousStatus === 'pending_review'
           ? `Đã đổi kích thước xuất sang ${size}.`
           : `Đã đổi kích thước sang ${size} - video quay về chờ duyệt.`,
       );
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -539,19 +556,20 @@ export const useReviewStore = defineStore('review', () => {
   async function reviseScene(scene: Scene, instruction: string): Promise<boolean> {
     const version = detail.value?.version;
     if (!version || !canReview.value || busy.value) return false;
+    const videoId = selectedId.value;
     operation.value = { kind: 'revise', sceneId: scene.id };
     try {
-      await videoApi.reviseScene(selectedId.value, scene.id, {
+      await videoApi.reviseScene(videoId, scene.id, {
         versionId: version.id,
         instruction: instruction.trim() || undefined,
-      });
-      message.success('AI đang sửa lời thoại. Preview sẽ cập nhật khi worker xong.');
+      }, { silent: true });
+      setPreviewFeedback(videoId, 'info', 'AI đang sửa lời thoại. Preview sẽ tự cập nhật.');
       await loadDetail(selectedId.value);
       await loadVersions(selectedId.value);
       await refreshInbox();
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -566,14 +584,15 @@ export const useReviewStore = defineStore('review', () => {
     const version = detail.value?.version;
     const trimmed = prompt.trim();
     if (!version || !canUploadSceneImage.value || busy.value || trimmed.length < 3) return false;
+    const videoId = selectedId.value;
     operation.value = { kind: 'generateImage', sceneId: scene.id };
     try {
-      await videoApi.generateSceneImage(selectedId.value, scene.id, { versionId: version.id, prompt: trimmed });
-      message.success('Đã tạo ảnh mới cho cảnh này - preview đã cập nhật; lời thoại giữ nguyên.');
+      await videoApi.generateSceneImage(videoId, scene.id, { versionId: version.id, prompt: trimmed }, { silent: true });
+      setPreviewFeedback(videoId, 'success', 'Đã tạo ảnh mới cho cảnh.');
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -596,15 +615,16 @@ export const useReviewStore = defineStore('review', () => {
         if (!selectedId.value || detail.value?.version?.id !== versionId) return;
         await loadDetail(selectedId.value);
         if (detail.value?.version?.id !== versionId || detail.value.renders?.preview?.url) return;
-        if (detail.value?.video.status === 'failed') {
-          message.error(`Dựng preview lỗi: ${videoErrorMessage(detail.value.video.failedReason)}`);
-          return;
-        }
         if (!PREVIEW_STATUSES.includes(detail.value.video.status)) return;
         // Sau ~20s vẫn chưa có mp4: gửi một lần yêu cầu enqueue dự phòng (job backend có thể đã mất).
         if (attempt === 8 && !recoverySent && detail.value?.video.status === 'pending_review') {
           recoverySent = true;
-          void videoApi.requestPreview(selectedId.value, { versionId }).catch(() => {});
+          const videoId = selectedId.value;
+          void videoApi.requestPreview(videoId, { versionId }, { silent: true }).catch((err) => {
+            if (detail.value?.version?.id === versionId && !detail.value.renders?.preview?.url) {
+              setPreviewFeedback(videoId, 'error', getErrorMessage(err));
+            }
+          });
         }
       }
     } finally {
@@ -625,15 +645,16 @@ export const useReviewStore = defineStore('review', () => {
   /** Khôi phục version cũ; backend tạo version mới và đưa video về chờ duyệt. */
   async function restoreVersion(versionId: string): Promise<boolean> {
     if (!versionId || !canRestore.value || busy.value) return false;
+    const videoId = selectedId.value;
     operation.value = { kind: 'restore' };
     try {
-      const result = await videoApi.restoreVersion(selectedId.value, { versionId });
-      message.success(`Đã khôi phục phiên bản v${result.versionNo} - video về chờ duyệt.`);
+      const result = await videoApi.restoreVersion(videoId, { versionId }, { silent: true });
+      setPreviewFeedback(videoId, 'success', `Đã khôi phục phiên bản v${result.versionNo}. Video đã về chờ duyệt.`);
       clearVersionDetail();
       await Promise.all([loadDetail(selectedId.value), loadVersions(selectedId.value), refreshInbox()]);
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -650,23 +671,18 @@ export const useReviewStore = defineStore('review', () => {
     const productName = detail.value?.product.name ?? '';
     operation.value = { kind: 'decision' };
     try {
-      await videoApi.submitReview(videoId, { versionId: version.id, decision });
-      if (decision === 'approve') watchApproval(videoId, productName);
-      message.success(
-        decision === 'approve'
-          ? retrying
-            ? 'Đã gửi duyệt lại - đang render lại bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
-            : 'Đã duyệt video - đang render bản cuối. Khi xong, vào mục Đăng tải để đăng video lên nền tảng.'
-          : decision === 'needs_changes' ? 'Đã yêu cầu chỉnh sửa video.' : 'Đã từ chối video.',
-      );
+      await videoApi.submitReview(videoId, { versionId: version.id, decision }, { silent: true });
 
       // Duyệt xong vẫn giữ video trong hộp duyệt để người dùng thấy trạng thái đang render.
       if (decision === 'approve') {
+        watchRender(videoId, productName);
+        setPreviewFeedback(videoId, 'success', retrying ? 'Đã gửi yêu cầu duyệt lại.' : 'Đã duyệt video.');
         await refreshInbox();
         if (selectedId.value === videoId) await loadDetail(videoId);
         return true;
       }
 
+      message.success(decision === 'needs_changes' ? 'Đã yêu cầu chỉnh sửa video.' : 'Đã từ chối video.');
       const index = inboxVideos.value.findIndex((video) => video.id === selectedId.value);
       await refreshInbox();
       if (selectedId.value !== videoId) return true;
@@ -674,8 +690,8 @@ export const useReviewStore = defineStore('review', () => {
       if (next) await selectVideo(next.id);
       else clearSelection();
       return true;
-    } catch {
-      // interceptor đã hiện thông báo lỗi
+    } catch (err) {
+      setPreviewFeedback(videoId, 'error', getErrorMessage(err));
       return false;
     } finally {
       operation.value = null;
@@ -689,6 +705,7 @@ export const useReviewStore = defineStore('review', () => {
     renderingVideos,
     otherVideos,
     detail,
+    previewFeedback,
     selectedId,
     versions,
     versionDetail,

@@ -4,6 +4,7 @@ import { useVideoCreateStore } from '~/stores/videoCreate';
 
 const sidebarOpen = ref(false);
 const route = useRoute();
+const fitViewport = computed(() => route.meta.fitViewport === true);
 const videoCreate = useVideoCreateStore();
 const reviewStore = useReviewStore();
 
@@ -17,9 +18,12 @@ async function handleVideoCreated(count: number, showVideos = false): Promise<vo
 <template>
   <div class="min-h-dvh">
     <AppSidebar :open="sidebarOpen" @close="sidebarOpen = false" />
-    <div class="lg:pl-[240px]">
-      <AppTopbar @menu="sidebarOpen = true" />
-      <main class="mx-auto max-w-[1560px] px-4 py-7 md:px-8">
+    <div class="lg:pl-[240px]" :class="fitViewport && 'xl:flex xl:h-dvh xl:min-h-[580px] xl:flex-col'">
+      <AppTopbar class="shrink-0" @menu="sidebarOpen = true" />
+      <main
+        class="mx-auto w-full max-w-[1560px] px-4 md:px-8"
+        :class="fitViewport ? 'py-4 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col' : 'py-7'"
+      >
         <slot />
       </main>
     </div>

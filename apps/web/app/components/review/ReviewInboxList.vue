@@ -63,13 +63,13 @@ async function askApproveSelected(): Promise<void> {
 </script>
 
 <template>
-  <aside class="card flex flex-col self-start overflow-hidden">
-    <div class="flex items-center justify-between border-b border-line px-4 py-3">
+  <aside class="card flex min-h-0 flex-col overflow-hidden">
+    <div class="flex shrink-0 items-center justify-between border-b border-line px-4 py-3">
       <p class="font-semibold">Hộp thư</p>
       <span class="badge bg-primary-soft text-primary-strong">{{ count }}</span>
     </div>
 
-    <div v-if="bulkSelectableCount > 0 || selectedCount > 0" class="flex flex-col gap-2 border-b border-line bg-hover/30 px-4 py-3">
+    <div v-if="bulkSelectableCount > 0 || selectedCount > 0" class="flex shrink-0 flex-col gap-2 border-b border-line bg-hover/30 px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <label class="flex cursor-pointer items-center gap-2 text-[0.82rem] font-medium">
           <input
@@ -95,7 +95,7 @@ async function askApproveSelected(): Promise<void> {
       </button>
     </div>
 
-    <div>
+    <div class="min-h-0 overflow-y-auto overscroll-contain">
       <ul>
         <li
           v-for="video in videos"
@@ -238,7 +238,7 @@ async function askApproveSelected(): Promise<void> {
             @update:model-value="onOtherStatusChange"
           />
         </div>
-        <ul class="max-h-80 overflow-y-auto">
+        <ul>
           <li v-for="video in otherVideos" :key="video.id">
             <button
               class="flex w-full items-start gap-3 border-b border-line py-3 pr-4 pl-4 text-left transition-colors"

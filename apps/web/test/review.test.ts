@@ -117,4 +117,22 @@ describe('hộp duyệt', () => {
     expect(store.busy).toBe(false);
     expect(store.canApprove).toBe(true);
   });
+
+  it('hiện kết quả lưu trong preview của video được chỉnh sửa', async () => {
+    const store = useReviewStore();
+    const edit = { textLayers: [], audioTracks: [], outputSize: '9:16' as const };
+    api.getVideoDetail.mockResolvedValueOnce(detail('a', 'v1')).mockResolvedValueOnce(detail('a', 'v2'))
+      .mockResolvedValueOnce(detail('b', 'v3'));
+    await store.selectVideo('a');
+
+    api.updateEdit.mockRejectedValueOnce(new Error('Không lưu được')).mockResolvedValueOnce({ versionId: 'v2' });
+    expect(await store.saveEdit(edit)).toBe(false);
+    expect(api.updateEdit).toHaveBeenCalledWith('a', { versionId: 'v1', edit }, { silent: true });
+    expect(store.previewFeedback).toMatchObject({ type: 'error', text: 'Không lưu được' });
+    expect(await store.saveEdit(edit)).toBe(true);
+    expect(store.previewFeedback).toMatchObject({ type: 'success' });
+
+    await store.selectVideo('b');
+    expect(store.previewFeedback).toBeNull();
+  });
 });

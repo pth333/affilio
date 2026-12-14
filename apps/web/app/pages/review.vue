@@ -8,7 +8,7 @@ import { OUTPUT_SIZES, STATUS_LABEL, type OutputSize, type ReviewDecision, type 
 import { EMPTY_EDIT, OUTPUT_SIZE_LABEL, OUTPUT_SIZE_PLATFORM_HINT } from '~/utils/editor';
 import { cloudflareQuotaMessage, shortVoiceLabel, videoErrorMessage, videoFailedStepLabel } from '~/utils/helpers';
 
-definePageMeta({ title: 'Hộp thư duyệt' });
+definePageMeta({ title: 'Hộp thư duyệt', fitViewport: true });
 
 const route = useRoute();
 const router = useRouter();
@@ -43,6 +43,7 @@ const {
   voiceSaving,
   status,
   scenes,
+  previewFeedback,
 } = storeToRefs(store);
 
 const showVersions = ref(false);
@@ -113,10 +114,13 @@ const statusLabel = computed(() => (status.value ? STATUS_LABEL[status.value] : 
 const retrying = computed(() => status.value === 'failed');
 const rendering = computed(() => !!status.value && FINAL_RENDER_STATUSES.includes(status.value));
 const publishable = computed(() => !!status.value && PUBLISHABLE_VIDEO_STATUSES.includes(status.value));
+const showStatusDetails = ref(false);
+const statusDetailsId = useId();
 
 // Không áp dụng quyết định đã mở cho một phiên bản khác do SSE hoặc điều hướng.
 watch([selectedId, () => detail.value?.version?.id, status], () => {
   pendingDecision.value = null;
+  showStatusDetails.value = false;
 });
 const productName = computed(() => detail.value?.product.name ?? '');
 const versionNo = computed(() => detail.value?.version?.versionNo ?? null);
@@ -128,6 +132,55 @@ const activeRender = computed(() => {
 /** Khi bản hiện tại lỗi/chưa có bản dựng: phát tạm bản preview gần nhất của version cũ. */
 const lastPreview = computed(() => (activeRender.value ? null : (detail.value?.lastPreview ?? null)));
 const previewUrl = computed(() => activeRender.value?.url ?? lastPreview.value?.url ?? null);
+const renderError = computed(() => activeRender.value?.error ?? detail.value?.renders?.preview?.error ?? detail.value?.renders?.final?.error);
+const buildingPreview = computed(() => Boolean(detail.value?.version &&
+  store.previewRequestedVersion === detail.value.version.id && !detail.value.renders?.preview?.url));
+const statusDetails = computed(() => {
+  const current = detail.value;
+  if (!current) return [];
+  const lines: string[] = [];
+  if (status.value === 'failed') {
+    const step = current.video.failedStep ? ` ở bước “${videoFailedStepLabel(current.video.failedStep)}”` : '';
+    lines.push(`Video chưa hoàn tất${step}. ${videoErrorMessage(current.video.failedReason)}`);
+    lines.push(canApprove.value ? 'Bấm “Duyệt lại” để render lại bản cuối.' : 'Dùng nút tạo lại ở màn Video để tạo bản mới.');
+  } else if (rendering.value) {
+    lines.push('Video đã duyệt và đang render bản cuối. Trang sẽ tự cập nhật khi video sẵn sàng đăng tải.');
+  } else if (publishable.value) {
+    lines.push(status.value === 'published' ? 'Video đã đăng.' : 'Video đã render xong và sẵn sàng đăng tải.');
+  } else if (store.isProcessing) {
+    lines.push('Worker đang xử lý. Trang sẽ tự cập nhật khi video hoàn tất.');
+  } else if (!canReview.value) {
+    lines.push('Video đang ở chế độ chỉ xem.');
+  }
+  if (lastPreview.value) lines.push(`Đang phát bản dựng gần nhất v${lastPreview.value.versionNo}.`);
+  if (renderError.value) lines.push(`Bản dựng lỗi. ${cloudflareQuotaMessage(renderError.value) ?? renderError.value}`);
+  if (buildingPreview.value) lines.push('Đang dựng preview cho phiên bản này.');
+  if (previewFeedback.value) lines.unshift(previewFeedback.value.text);
+  return lines;
+});
+const statusIndicator = computed(() => {
+  if (status.value === 'failed' || renderError.value || previewFeedback.value?.type === 'error') {
+    return { icon: 'triangle-alert', class: 'text-bad', label: 'Lỗi' } as const;
+  }
+  if (previewFeedback.value?.type === 'success' || publishable.value) {
+    return { icon: 'circle-check', class: 'text-ok', label: 'Thành công' } as const;
+  }
+  if (buildingPreview.value || rendering.value || store.isProcessing) {
+    return { icon: 'rotate-ccw', class: 'animate-spin text-muted', label: 'Đang xử lý' } as const;
+  }
+  return { icon: 'info', class: 'text-muted', label: 'Thông tin' } as const;
+});
+
+function setStatusHover(event: PointerEvent, open: boolean): void {
+  if (event.pointerType === 'mouse') showStatusDetails.value = open;
+}
+
+function closeStatusOnBlur(event: FocusEvent): void {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    showStatusDetails.value = false;
+  }
+}
+
 const sceneTimings = computed(() => activeRender.value?.sceneTimings ?? lastPreview.value?.sceneTimings ?? null);
 const totalSeconds = computed(() =>
   buildSceneTimeline(scenes.value, sceneTimings.value).reduce((sum, item) => sum + item.seconds, 0),
@@ -185,8 +238,8 @@ function askDecision(decision: ReviewDecision): void {
 async function confirmDecision(): Promise<void> {
   const decision = pendingDecision.value;
   if (!decision || busy.value) return;
-  const ok = await store.submitDecision(decision);
-  if (ok) pendingDecision.value = null;
+  await store.submitDecision(decision);
+  pendingDecision.value = null;
 }
 
 /** Đổi tỉ lệ khung: preview đổi ngay, lưu version mới để render dùng đúng kích thước. */
@@ -275,8 +328,9 @@ watch(
 
 <template>
   <PageHeader
+    class="mb-4! shrink-0"
     title="Hộp thư duyệt"
-    :description="`${pendingCount} chờ duyệt${failedCount ? ` · ${failedCount} lỗi cần duyệt lại` : ''}${renderingCount ? ` · ${renderingCount} đang render` : ''}${otherCount ? ` · ${otherCount} video khác` : ''}. Tất cả video đều xem lại được tại đây.`"
+    :description="`${pendingCount} chờ duyệt${failedCount ? ` · ${failedCount} lỗi cần duyệt lại` : ''}${renderingCount ? ` · ${renderingCount} đang render` : ''}${otherCount ? ` · ${otherCount} video khác` : ''}`"
   >
     <template #actions>
       <button class="btn" :disabled="loadingInbox" @click="store.refreshInbox()">
@@ -301,7 +355,7 @@ watch(
     </template>
   </PageHeader>
 
-  <p v-if="inboxState === 'error'" class="card mb-4 p-4 text-bad" role="alert">
+  <p v-if="inboxState === 'error'" class="card mb-4 shrink-0 p-4 text-bad" role="alert">
     Không tải được hộp thư. <button class="btn btn-sm ml-2" @click="store.refreshInbox()">Thử lại</button>
   </p>
   <template v-if="!selectedId && !detail && totalCount === 0 && !otherStatus">
@@ -309,7 +363,7 @@ watch(
     <p v-else-if="inboxState !== 'error'" class="card p-5 text-muted" role="status">Đang tải hộp thư…</p>
   </template>
 
-  <div v-else class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)_460px]">
+  <div v-else class="grid min-h-0 gap-4 xl:flex-1 xl:grid-cols-[minmax(210px,1fr)_minmax(0,2fr)_minmax(300px,1.5fr)] xl:grid-rows-[minmax(0,1fr)]">
     <ReviewInboxList
       :videos="pendingVideos"
       :failed-videos="failedVideos"
@@ -333,55 +387,43 @@ watch(
       @page-change="setInboxPage"
     />
 
-    <section v-if="detail" class="card relative p-5">
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <h2 class="text-[1.15rem] font-bold">{{ productName }}</h2>
-        <StatusBadge v-if="status" :status="status" hide-spinner />
+    <section v-if="detail" class="card flex min-h-0 min-w-0 flex-col p-4" aria-label="Xem trước video">
+      <div class="relative mb-3 flex shrink-0 flex-wrap items-center gap-2" @pointerleave="setStatusHover($event, false)">
+        <h2 class="min-w-0 max-w-full truncate text-[1.05rem] font-bold" :title="productName">{{ productName }}</h2>
+        <div
+          v-if="status && statusDetails.length"
+          @pointerenter="setStatusHover($event, true)"
+          @focusout="closeStatusOnBlur"
+          @keydown.esc.stop="showStatusDetails = false"
+        >
+          <button
+            type="button"
+            class="flex items-center gap-1.5 rounded-full border border-line pr-1.5"
+            :aria-label="`${statusLabel} · ${statusIndicator.label}. Xem chi tiết trạng thái`"
+            :aria-expanded="showStatusDetails"
+            :aria-controls="statusDetailsId"
+            @click="showStatusDetails = true"
+          >
+            <StatusBadge :status="status" hide-spinner />
+            <AppIcon :name="statusIndicator.icon" :class="statusIndicator.class" :size="14" aria-hidden="true" />
+          </button>
+          <div v-show="showStatusDetails" :id="statusDetailsId" class="absolute inset-x-0 top-full z-40 pt-2">
+            <div class="max-h-[45dvh] space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-3 text-sm break-words shadow-lg">
+              <p v-for="line in statusDetails" :key="line">{{ line }}</p>
+              <NuxtLink v-if="publishable" to="/publishing" class="btn btn-sm btn-primary">
+                <AppIcon name="upload" :size="15" />
+                {{ status === 'published' ? 'Xem Đăng tải' : 'Đăng tải video' }}
+              </NuxtLink>
+            </div>
+          </div>
+        </div>
+        <StatusBadge v-else-if="status" :status="status" hide-spinner />
         <span class="badge bg-hover text-muted">v{{ versionNo ?? '-' }}</span>
         <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
       </div>
 
-      <p
-        v-if="rendering"
-        class="mb-4 flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 px-4 py-3 text-[0.9rem] text-primary-strong"
-      >
-        <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Video đã duyệt - đang render bản cuối. Khi render xong, video sẽ sang mục Đăng tải để bạn đăng lên nền tảng -
-        trang tự cập nhật.
-      </p>
-      <div
-        v-else-if="publishable"
-        class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-ok/20 bg-ok-soft/60 px-4 py-3 text-[0.9rem] text-ok"
-      >
-        <AppIcon name="circle-check" :size="16" class="shrink-0" />
-        <p class="min-w-0 flex-1">
-          {{
-            status === 'published'
-              ? 'Video đã đăng. Theo dõi hiệu quả tại mục Đăng tải.'
-              : 'Video đã render xong. Vào mục Đăng tải để đăng video lên nền tảng.'
-          }}
-        </p>
-        <NuxtLink to="/publishing" class="btn btn-sm btn-primary shrink-0">
-          <AppIcon name="upload" :size="15" />
-          {{ status === 'published' ? 'Xem Đăng tải' : 'Đăng tải video' }}
-        </NuxtLink>
-      </div>
-      <p v-else-if="store.isProcessing" class="mb-4 flex items-center gap-2 rounded-lg bg-warn-soft px-4 py-3 text-[0.9rem] text-warn">
-        <AppIcon name="rotate-ccw" :size="16" class="animate-spin" />
-        Worker đang xử lý ({{ statusLabel }}). Video sẽ tự quay lại hộp thư khi xong - trang tự cập nhật.
-      </p>
-      <p v-else-if="status === 'failed'" class="mb-4 rounded-lg bg-bad-soft px-4 py-3 text-[0.9rem] text-bad">
-        <AppIcon name="triangle-alert" :size="16" class="mr-1.5 inline" />
-        Video chưa hoàn tất<span v-if="detail.video.failedStep"> ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”</span>:
-        {{ videoErrorMessage(detail.video.failedReason) }}
-        <span v-if="canApprove"> - bấm “Duyệt lại” để render lại bản cuối.</span>
-        <span v-else> - video chưa có phiên bản để duyệt lại; dùng nút tạo lại ở màn Video để tạo bản mới.</span>
-      </p>
-      <p v-else-if="!canReview" class="mb-4 rounded-lg bg-hover px-4 py-3 text-[0.9rem] text-muted">
-        Video đang ở trạng thái “{{ statusLabel }}” nên chỉ xem được, không sửa hay duyệt.
-      </p>
-
-      <div class="mb-3 flex flex-nowrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
+      <p class="sr-only" aria-live="polite">{{ previewFeedback?.text }}</p>
+      <div class="mb-3 flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-line bg-hover/20 px-3 py-2">
         <AppIcon name="layout-grid" :size="15" class="shrink-0 text-muted" aria-hidden="true" />
         <AppSelect
           :model-value="previewSize"
@@ -419,26 +461,7 @@ watch(
           <AppIcon name="type" :size="15" />
         </button>
       </div>
-      <p
-        v-if="lastPreview"
-        class="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[0.8rem] leading-snug text-amber-800"
-      >
-        Bản hiện tại chưa có bản dựng<span v-if="detail.video.failedStep"> (lỗi ở bước “{{ videoFailedStepLabel(detail.video.failedStep) }}”)</span>
-        - đang phát bản gần nhất v{{ lastPreview.versionNo }}.
-      </p>
-      <p
-        v-if="activeRender?.error"
-        class="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[0.8rem] leading-snug text-red-700"
-      >
-        Bản dựng lỗi: {{ cloudflareQuotaMessage(activeRender.error) ?? activeRender.error }}
-      </p>
-      <p
-        v-if="store.previewRequestedVersion === detail.version?.id && !detail.renders?.preview?.url"
-        class="mb-2 flex items-center gap-1.5 text-[0.78rem] text-muted"
-      >
-        <AppIcon name="rotate-ccw" :size="13" class="animate-spin" /> Đang dựng preview cho bản này…
-      </p>
-      <div class="relative">
+      <div class="relative xl:min-h-0 xl:flex-1">
         <ReviewVideoPreview
           :product-name="productName"
           :scenes="scenes"
@@ -495,12 +518,12 @@ watch(
       </div>
     </section>
 
-    <aside v-if="detail" class="flex flex-col gap-5">
-      <section class="card p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-[1.05rem] font-semibold">Kịch bản &amp; cảnh</h2>
-          <span class="text-[0.78rem] text-muted">{{ scenes.length }} cảnh</span>
-        </div>
+    <aside v-if="detail" class="card flex max-h-[70dvh] min-h-0 min-w-0 flex-col xl:max-h-none">
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <h2 class="text-[1.05rem] font-semibold">Kịch bản &amp; cảnh</h2>
+        <span class="text-[0.78rem] text-muted">{{ scenes.length }} cảnh</span>
+      </div>
+      <div class="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 pb-4">
         <SceneEditorList
           :version-id="detail.version?.id ?? ''"
           :scenes="scenes"
@@ -511,8 +534,8 @@ watch(
           :motion-defaults="detail.sceneMotionDefaults ?? {}"
           @preview="selectScene"
         />
-      </section>
-      <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
+        <ReviewCheckPanel :check="detail.check" :notes="detail.notes" />
+      </div>
     </aside>
 
     <p v-if="!detail && selectedId" class="card p-5 text-muted" role="status">

@@ -30,6 +30,7 @@ const reviseInstruction = ref<Record<string, string>>({});
 const openRevise = ref<Record<string, boolean>>({});
 const promptScene = ref<Scene | null>(null);
 const promptDraft = ref('');
+let failedPrompt: { sceneId: string; text: string } | null = null;
 
 const items = computed(() => buildSceneTimeline(props.scenes));
 
@@ -80,6 +81,7 @@ function resetDrafts(): void {
   motionDraft.value = motions;
   reviseInstruction.value = {};
   openRevise.value = opens;
+  failedPrompt = null;
 }
 
 watch(() => props.versionId, resetDrafts, { immediate: true });
@@ -118,7 +120,7 @@ async function revise(scene: Scene): Promise<void> {
 function openImagePrompt(scene: Scene): void {
   if (!canRegenerateImage(scene)) return;
   promptScene.value = scene;
-  promptDraft.value = scene.visual.prompt ?? '';
+  promptDraft.value = failedPrompt?.sceneId === scene.id ? failedPrompt.text : (scene.visual.prompt ?? '');
 }
 
 async function submitImagePrompt(): Promise<void> {
@@ -126,10 +128,9 @@ async function submitImagePrompt(): Promise<void> {
   const prompt = promptDraft.value.trim();
   if (!scene || prompt.length < 3 || regeneratingSceneId.value) return;
   const ok = await store.regenerateSceneImage(scene, prompt);
-  if (ok) {
-    promptScene.value = null;
-    emit('preview', scene.id);
-  }
+  failedPrompt = ok ? null : { sceneId: scene.id, text: prompt };
+  promptScene.value = null;
+  if (ok) emit('preview', scene.id);
 }
 
 function canRegenerateImage(scene: Scene): boolean {
