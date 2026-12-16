@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   aiImageSize,
+  AiImageQualityError,
   attachCachedRender,
   editScene,
   ensureSceneImages,
+  markVideoImageQualityFailed,
   estimateSceneDuration,
   findTemplate,
   imageKey,
@@ -79,7 +81,7 @@ import {
 import type { AddReviewNoteInput, VideoListQuery } from '#src/schemas.ts';
 import { mediaUrl, primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { requireActiveChannel } from '#src/services/publish.service.ts';
-import { badRequest, conflict, notFound, readListPage, tooManyRequests, type Page } from '#src/shared.ts';
+import { AppError, badRequest, conflict, notFound, readListPage, tooManyRequests, type Page } from '#src/shared.ts';
 
 /**
  * Tầng nghiệp vụ của video. Nhận tham số đã validate từ controller, phối hợp repository với
@@ -898,6 +900,7 @@ export interface GenerateSceneImageParams {  workspaceId: string;
   sceneId: string;
   versionId: string;
   prompt: string;
+  ffmpegBin?: string;
 }
 
 export interface GeneratedSceneImage {
@@ -935,8 +938,14 @@ export async function generateSceneImage(
       workspaceId: params.workspaceId,
       spec: version.spec,
       videoId: params.videoId,
+      sceneId: params.sceneId,
+      ...(params.ffmpegBin ? { ffmpegBin: params.ffmpegBin } : {}),
     });
   } catch (err) {
+    if (err instanceof AiImageQualityError) {
+      await markVideoImageQualityFailed(db, { videoId: params.videoId, versionId: version.id, kind: 'preview', reason: err.message });
+      throw new AppError(422, 'Unprocessable Entity', err.message);
+    }
     const detail = err instanceof Error ? err.message : 'không sinh được ảnh AI';
     if (detail.includes('hạn mức')) throw tooManyRequests(detail);
     throw err;

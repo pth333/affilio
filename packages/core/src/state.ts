@@ -35,7 +35,7 @@ export const VIDEO_TRANSITIONS: Record<VideoStatus, readonly VideoStatus[]> = {
   drafting: ['auto_check', 'failed'],
   auto_check: ['previewing', 'rejected_auto', 'failed'],
   previewing: ['pending_review', 'failed'],
-  pending_review: ['approved', 'rejected', 'needs_changes', 'pending_review'],
+  pending_review: ['approved', 'rejected', 'needs_changes', 'pending_review', 'failed'],
   approved: ['rendering', 'pending_review'],
   rendering: ['ready', 'failed'],
   ready: ['published', 'pending_review'],

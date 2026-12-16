@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { DEFAULT_CF_IMAGE_MODEL } from "#src/config/index.ts";
 import type { Db } from "#src/db/index.ts";
 import { newId } from "#src/db/id.ts";
 import { aiCallLog, quotaUsage, type AiPurpose } from "#src/db/schema.ts";
@@ -224,7 +225,7 @@ const CF_MULTIPART_IMAGE_MODEL = /flux-2/i;
 
 /**
  * Model nhận `width`/`height` để sinh ảnh đúng tỉ lệ. flux-1-schnell không nhận (luôn trả ảnh vuông)
- * nên không gửi kèm để tránh bị từ chối body; render sẽ tự blur-pad cho ảnh lệch tỉ lệ.
+ * nên không gửi kèm để tránh bị từ chối body.
  */
 const CF_SIZED_IMAGE_MODEL = /flux-2|stable-diffusion|sdxl/i;
 
@@ -246,7 +247,7 @@ function imageForm(req: ImageRequest, includeSize: boolean, refField?: string): 
  * Tên field ảnh đầu vào mà Workers AI có thể dùng cho dòng flux-2; dò lần lượt và nhớ field chạy được
  * để các ảnh sau không phải thử lại (tránh tốn 1 request lỗi mỗi lần).
  */
-const CF_REF_FIELDS = ["input_image", "image", "init_image"] as const;
+const CF_REF_FIELDS = ["input_image_0", "input_image", "image", "init_image"] as const;
 const cfRefFieldByModel = new Map<string, string>();
 
 function isMultipartError(err: unknown): boolean {
@@ -557,7 +558,6 @@ export interface ProviderSet {
 }
 
 const DEFAULT_CF_LLM_MODEL = "@cf/meta/llama-3.1-8b-instruct";
-const DEFAULT_CF_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const DEFAULT_CF_DAILY_NEURONS = 10_000;
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 

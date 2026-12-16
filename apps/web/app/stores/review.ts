@@ -593,6 +593,7 @@ export const useReviewStore = defineStore('review', () => {
       return true;
     } catch (err) {
       setPreviewFeedback(videoId, 'error', getErrorMessage(err));
+      if (selectedId.value === videoId) await Promise.all([loadDetail(videoId), loadVersions(videoId), refreshInbox()]);
       return false;
     } finally {
       operation.value = null;

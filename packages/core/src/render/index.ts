@@ -56,6 +56,7 @@ export function renderSpecHash(spec: VideoSpec, preset: RenderPreset): string {
   return sha256(
     stableStringify({
       spec,
+      ...(spec.scenes.some((scene) => scene.visual.type === 'ai_image') ? { aiImagePolicy: 1 } : {}),
       preset: {
         name: preset.name,
         width: preset.width,

@@ -17,14 +17,21 @@ export function readImageSize(bytes: Buffer): ImageSize | null {
   // JPEG: quét marker tới khung SOF (SOF0..SOF15 trừ DHT/JPG/DAC).
   if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) return jpegSize(bytes);
 
-  // WebP: RIFF....WEBP; hỗ trợ VP8X (ảnh mở rộng, chứa sẵn width/height 24-bit).
+  // WebP: VP8X, VP8 nén mất dữ liệu và VP8L nén không mất dữ liệu.
   if (
     bytes.length >= 30 &&
     bytes.toString('ascii', 0, 4) === 'RIFF' &&
-    bytes.toString('ascii', 8, 12) === 'WEBP' &&
-    bytes.toString('ascii', 12, 16) === 'VP8X'
+    bytes.toString('ascii', 8, 12) === 'WEBP'
   ) {
-    return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
+    const chunk = bytes.toString('ascii', 12, 16);
+    if (chunk === 'VP8X') return { width: 1 + bytes.readUIntLE(24, 3), height: 1 + bytes.readUIntLE(27, 3) };
+    if (chunk === 'VP8 ' && bytes.subarray(23, 26).toString('hex') === '9d012a') {
+      return { width: bytes.readUInt16LE(26) & 0x3fff, height: bytes.readUInt16LE(28) & 0x3fff };
+    }
+    if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+      const dimensions = bytes.readUInt32LE(21);
+      return { width: 1 + (dimensions & 0x3fff), height: 1 + ((dimensions >>> 14) & 0x3fff) };
+    }
   }
 
   return null;

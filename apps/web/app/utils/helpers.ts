@@ -207,6 +207,7 @@ export const VIDEO_FAILED_STEP_LABEL: Record<string, string> = {
   queued: 'xếp hàng xử lý',
   drafting: 'viết kịch bản',
   auto_check: 'kiểm tra nội dung',
+  image_quality: 'kiểm tra chất lượng ảnh AI',
   previewing: 'dựng bản xem trước',
   rendering: 'dựng video',
   revising: 'AI sửa cảnh',
@@ -227,6 +228,7 @@ export function cloudflareQuotaMessage(reason: string | null | undefined): strin
  * Chi tiết gốc vẫn nằm trong log/DB để kỹ thuật tra cứu.
  */
 export function videoErrorMessage(reason: string | null | undefined, step?: string | null): string {
+  if (reason && /^Ảnh AI cảnh \d+:/.test(reason)) return reason;
   const quotaMessage = cloudflareQuotaMessage(reason);
   if (quotaMessage) return quotaMessage;
   if (step === 'drafting') return 'AI chưa viết được kịch bản. Bạn có thể thử tạo lại video.';

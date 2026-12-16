@@ -28,7 +28,7 @@ import {
 import { startReviseWorkflow, type TemporalClient } from '#src/temporal/index.ts';
 
 import {
-  BUSY_STATUSES, OUTPUT_SIZE_STATUSES, RESTORABLE_VIDEO_STATUSES, SCENE_IMAGE_STATUSES,
+  BUSY_STATUSES, OUTPUT_SIZE_STATUSES, PREVIEW_STATUSES, RESTORABLE_VIDEO_STATUSES, SCENE_IMAGE_STATUSES,
   canTransition, canReviewVideo, canRunFinalRender, DECISION_STATUS,
 } from '#src/state.ts';
 
@@ -83,6 +83,18 @@ export async function markVideoFailed(db: Executor, videoId: string, step: strin
     to: 'failed',
     ...(versionId !== undefined ? { expectedVersionId: versionId } : {}),
     set: { failedStep: step, failedReason: reason.slice(0, 2000) },
+  });
+}
+
+export async function markVideoImageQualityFailed(db: Executor, input: {
+  videoId: string; versionId: string; kind: 'preview' | 'final'; reason: string;
+}): Promise<void> {
+  await transitionVideo(db, {
+    videoId: input.videoId,
+    expectedVersionId: input.versionId,
+    from: input.kind === 'preview' ? PREVIEW_STATUSES : ['rendering'],
+    to: 'failed',
+    set: { failedStep: 'image_quality', failedReason: input.reason.slice(0, 2000) },
   });
 }
 

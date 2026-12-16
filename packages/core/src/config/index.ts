@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const DEFAULT_CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
+
 /** Chuỗi rỗng trong .env coi như không đặt. */
 const optionalString = z
   .string()
@@ -67,7 +69,7 @@ const envSchema = z.object({
   CF_ACCOUNT_ID: optionalString,
   CF_API_TOKEN: optionalString,
   CF_MODEL: z.string().default('@cf/meta/llama-3.1-8b-instruct'),
-  CF_IMAGE_MODEL: z.string().default('@cf/black-forest-labs/flux-1-schnell'),
+  CF_IMAGE_MODEL: z.string().default(DEFAULT_CF_IMAGE_MODEL),
   CF_DAILY_NEURONS: z.coerce.number().int().min(0).default(10_000),
   CF_WORKER_AI_URL: optionalString,
   /** Tên field ảnh tham chiếu cho flux-2 (bỏ trống = tự dò input_image/image/init_image). */

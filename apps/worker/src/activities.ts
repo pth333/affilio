@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Context } from '@temporalio/activity';
+import { ApplicationFailure, Context } from '@temporalio/activity';
 import {
+  AiImageQualityError,
   and,
   applyScenePatch,
   asset,
@@ -46,6 +47,7 @@ import {
   loadScript,
   markScriptFailed,
   markVideoFailed,
+  markVideoImageQualityFailed,
   newId,
   probeMediaInfo,
   product,
@@ -160,6 +162,18 @@ export function createActivities(deps: WorkerDeps) {
   function activityLog() {
     const info = Context.current().info;
     return deps.logger.child({ workflowId: info.workflowExecution?.workflowId, activity: info.activityType, attempt: info.attempt });
+  }
+
+  async function prepareSceneImages(input: Parameters<typeof ensureSceneImages>[3] & {
+    videoId: string; versionId: string; kind: 'preview' | 'final';
+  }) {
+    try {
+      return await ensureSceneImages(db, storage, providers, { ...input, ffmpegBin });
+    } catch (error) {
+      if (!(error instanceof AiImageQualityError)) throw error;
+      await markVideoImageQualityFailed(db, { ...input, reason: error.message });
+      throw ApplicationFailure.nonRetryable(error.message, error.name);
+    }
   }
 
   /**
@@ -736,10 +750,12 @@ export function createActivities(deps: WorkerDeps) {
       if (!version) return { kind: 'skipped', reason: 'không tìm thấy phiên bản video' };
 
       // Sinh (hoặc dùng lại) ảnh Cloudflare cho các cảnh AI trước khi dựng video.
-      const images = await ensureSceneImages(db, storage, providers, {
+      const images = await prepareSceneImages({
+        kind: 'preview',
         workspaceId: v.workspaceId,
         spec: version.spec,
         videoId,
+        versionId,
         signal: ctx.cancellationSignal,
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho cảnh AI');
@@ -790,10 +806,12 @@ export function createActivities(deps: WorkerDeps) {
       if (!version) return { kind: 'skipped', reason: 'không tìm thấy phiên bản video' };
 
       // Bản cuối dùng lại đúng ảnh đã sinh cho preview (cache theo imageKey, không tốn thêm lượt AI).
-      const images = await ensureSceneImages(db, storage, providers, {
+      const images = await prepareSceneImages({
+        kind: 'final',
         workspaceId: v.workspaceId,
         spec: version.spec,
         videoId,
+        versionId,
         signal: ctx.cancellationSignal,
       });
       log.info({ versionId, generated: images.generated, reused: images.reused }, 'đã chuẩn bị ảnh cho bản cuối');

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { and, asc, eq, type SQL } from 'drizzle-orm';
 import type { Db } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import { asset, product, productImage } from '#src/db/schema.ts';
 import { callProvider, type ProviderSet } from '#src/providers/index.ts';
 import { imageKey } from '#src/render/index.ts';
-import { readImageSize } from '#src/render/image-size.ts';
+import { prepareFluxReference, validateAiImage } from '#src/render/image-quality.ts';
 import type { Storage } from '#src/storage/index.ts';
 import { isStorageObjectMissing } from '#src/storage/index.ts';
 import { aiImageKey } from '#src/storage/keys.ts';
@@ -34,8 +35,7 @@ export async function primaryProductImage(db: Db, productId: string): Promise<Pr
 
 /**
  * Ảnh AI cho các cảnh `ai_image`: sinh bằng provider ảnh (Cloudflare FLUX) rồi lưu Storage + `asset`.
- * Kích thước yêu cầu bám theo tỉ lệ xuất của video; model nào không nhận size sẽ trả ảnh vuông và
- * render tự blur-pad (xem `shouldPadImage`) thay vì cắt mất nội dung.
+ * Kích thước yêu cầu bám theo tỉ lệ xuất; ảnh trả về phải qua policy trước khi dùng.
  */
 export const AI_IMAGE_SIZE = { width: 768, height: 1344, steps: 4 } as const;
 
@@ -68,20 +68,6 @@ export interface SceneImagesResult {
 }
 
 type AssetRow = typeof asset.$inferSelect;
-
-/** Nhận dạng ảnh theo magic bytes: flux-1 trả PNG, dòng flux-2 trả JPEG. */
-function detectImageFormat(bytes: Buffer): { ext: string; mime: string } {
-  if (bytes.length > 3 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return { ext: "png", mime: "image/png" };
-  }
-  if (bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { ext: "jpg", mime: "image/jpeg" };
-  }
-  if (bytes.length > 11 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") {
-    return { ext: "webp", mime: "image/webp" };
-  }
-  return { ext: "png", mime: "image/png" };
-}
 
 async function findAssetBy(db: Db, where: SQL | undefined): Promise<AssetRow | undefined> {
   const [row] = await db.select().from(asset).where(where);
@@ -119,7 +105,8 @@ async function generateImageBytes(
   const referenceNote = params.productName
     ? `Use the exact product from the reference image (${params.productName}): same shape, color, logo and details. Keep it as the main subject; do not replace it with another product.`
     : 'Use the exact product from the reference image: same shape, color, logo and details; keep it as the main subject.';
-  const prompt = params.reference ? `${referenceNote} ${params.prompt}` : params.prompt;
+  const frameNote = `Compose the image for a ${params.size.width} by ${params.size.height} frame.`;
+  const prompt = [frameNote, params.reference ? referenceNote : '', params.prompt].filter(Boolean).join(' ');
   const request = { prompt, ...params.size, ...(params.reference ? { reference: params.reference } : {}) };
   const outcome = await callProvider(
     db,
@@ -145,15 +132,21 @@ async function generateImageBytes(
  * đúng `storage_key` cũ để `cacheKey`, spec và URL media giữ nguyên, rồi cập nhật mime/sha.
  * Nội dung trùng một asset khác thì giữ sha cũ, tránh vi phạm unique `(workspace_id, sha256)`.
  */
-async function rewriteMissingAsset(db: Db, storage: Storage, row: AssetRow, bytes: Buffer): Promise<AssetRow> {
-  const format = detectImageFormat(bytes);
+async function rewriteMissingAsset(
+  db: Db, storage: Storage, row: AssetRow, bytes: Buffer, image: { mime: string; width: number; height: number },
+): Promise<AssetRow> {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   await storage.put(row.storageKey, bytes);
   const shaOwner = await findAssetBy(db, and(eq(asset.workspaceId, row.workspaceId), eq(asset.sha256, sha256)));
   const keepOldSha = Boolean(shaOwner && shaOwner.id !== row.id);
   const [updated] = await db
     .update(asset)
-    .set({ mime: format.mime, lastUsedAt: new Date(), ...(keepOldSha ? {} : { sha256 }) })
+    .set({
+      mime: image.mime,
+      meta: { ...row.meta, w: image.width, h: image.height },
+      lastUsedAt: new Date(),
+      ...(keepOldSha ? {} : { sha256 }),
+    })
     .where(eq(asset.id, row.id))
     .returning();
   return updated ?? row;
@@ -167,23 +160,32 @@ export async function ensureSceneImages(
   db: Db,
   storage: Storage,
   providers: ProviderSet,
-  params: { workspaceId: string; spec: VideoSpec; videoId?: string; signal?: AbortSignal },
+  params: { workspaceId: string; spec: VideoSpec; videoId?: string; sceneId?: string; ffmpegBin?: string; signal?: AbortSignal },
 ): Promise<SceneImagesResult> {
   const { workspaceId, spec } = params;
   const provider = providers.image;
   // Kích thước ảnh yêu cầu bám theo tỉ lệ xuất của video (9:16 mặc định).
-  const size = aiImageSize(spec.edit?.outputSize ?? '9:16');
+  const outputSize = spec.edit?.outputSize ?? '9:16';
+  const size = aiImageSize(outputSize);
   // Ảnh sản phẩm làm tham chiếu cho MỌI cảnh ảnh AI → model giữ đúng mẫu mã thay vì chỉ đọc mô tả.
   const reference = await primaryProductImage(db, spec.product_id);
-  const referenceBytes = reference ? await storage.get(reference.storageKey).catch(() => null) : null;
-  const referenceInput =
-    reference && referenceBytes ? { bytes: referenceBytes, mime: reference.mime } : undefined;
+  let referenceInput: Promise<{ bytes: Buffer; mime: string } | undefined> | undefined;
+  function loadReference() {
+    referenceInput ??= (async () => {
+      if (!reference || !provider.supportsReference()) return undefined;
+      const bytes = await storage.get(reference.storageKey).catch(() => null);
+      if (!bytes) return undefined;
+      return prepareFluxReference({ bytes, mime: reference.mime }, params);
+    })();
+    return referenceInput;
+  }
   const [productRow] = await db.select({ name: product.name }).from(product).where(eq(product.id, spec.product_id));
   const images: SceneImageAsset[] = [];
   let generated = 0;
   let reused = 0;
 
-  for (const scene of spec.scenes) {
+  for (const [index, scene] of spec.scenes.entries()) {
+    if (params.sceneId && scene.id !== params.sceneId) continue;
     // Cảnh ảnh/clip đã có asset: chỉ cần tra đường dẫn. `ai_clip` chưa có provider sinh clip thì để trống.
     if (scene.visual.type === 'image' || scene.visual.type === 'video' || scene.visual.type === 'ai_clip') {
       const assetId = scene.visual.asset_id;
@@ -204,6 +206,9 @@ export async function ensureSceneImages(
     }
 
     const prompt = scene.visual.prompt;
+    const qualityOptions = {
+      scene: index + 1, outputSize, stub: provider.provider === 'stub', ffmpegBin: params.ffmpegBin, signal: params.signal,
+    };
     // Ưu tiên image-to-image khi có ảnh sản phẩm; model không hỗ trợ thì tự fallback text-to-image.
     const requestModel = provider.modelFor(Boolean(reference));
     const cacheKey = imageKey({
@@ -217,6 +222,7 @@ export async function ensureSceneImages(
     if (cached) {
       const ready = await materializeIfPresent(storage, cached.storageKey);
       if (ready) {
+        await validateAiImage(await readFile(ready), qualityOptions);
         reused += 1;
         images.push({ sceneId: scene.id, assetId: cached.id, path: ready });
         continue;
@@ -226,12 +232,13 @@ export async function ensureSceneImages(
         workspaceId,
         prompt,
         size,
-        reference: referenceInput,
+        reference: await loadReference(),
         productName: productRow?.name,
         videoId: params.videoId,
         signal: params.signal,
       });
-      const repaired = await rewriteMissingAsset(db, storage, cached, bytes);
+      const image = await validateAiImage(bytes, qualityOptions);
+      const repaired = await rewriteMissingAsset(db, storage, cached, bytes, image);
       generated += 1;
       images.push({ sceneId: scene.id, assetId: repaired.id, path: await storage.materialize(repaired.storageKey) });
       continue;
@@ -241,16 +248,14 @@ export async function ensureSceneImages(
       workspaceId,
       prompt,
       size,
-      reference: referenceInput,
+      reference: await loadReference(),
       productName: productRow?.name,
       videoId: params.videoId,
       signal: params.signal,
     });
+    const image = await validateAiImage(bytes, qualityOptions);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const format = detectImageFormat(bytes);
-    // Model có thể bỏ qua width/height yêu cầu (flux-1-schnell trả ảnh vuông) → lưu kích thước THẬT.
-    const actual = readImageSize(bytes) ?? { width: size.width, height: size.height };
-    const storageKey = aiImageKey(workspaceId, `${cacheKey}.${format.ext}`);
+    const storageKey = aiImageKey(workspaceId, `${cacheKey}.${image.ext}`);
     await storage.put(storageKey, bytes);
 
     const [inserted] = await db
@@ -261,13 +266,13 @@ export async function ensureSceneImages(
         kind: 'ai_image',
         storageKey,
         sha256,
-        mime: format.mime,
+        mime: image.mime,
         productId: spec.product_id,
         source: 'ai',
         prompt,
         model: requestModel,
         cacheKey,
-        meta: { w: actual.width, h: actual.height },
+        meta: { w: image.width, h: image.height },
         lastUsedAt: new Date(),
       })
       .onConflictDoNothing()

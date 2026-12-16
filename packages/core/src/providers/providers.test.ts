@@ -116,7 +116,7 @@ describe('CloudflareImageGen — ảnh tham chiếu (image-to-image)', () => {
         return {
           ok: false,
           status: 400,
-          json: async () => ({ success: false, errors: [{ message: 'unknown field input_image' }] }),
+          json: async () => ({ success: false, errors: [{ message: 'unknown field input_image_0' }] }),
         };
       }
       return { ok: true, status: 200, json: async () => ({ success: true, result: { image: Buffer.from('ref-png').toString('base64') } }) };
@@ -133,8 +133,8 @@ describe('CloudflareImageGen — ảnh tham chiếu (image-to-image)', () => {
 
     expect(out.value.toString()).toBe('ref-png');
     expect(bodies).toHaveLength(2);
-    expect(bodies[0]?.get('input_image')).toBeInstanceOf(File);
-    expect(bodies[1]?.get('image')).toBeInstanceOf(File);
+    expect(bodies[0]?.get('input_image_0')).toBeInstanceOf(File);
+    expect(bodies[1]?.get('input_image')).toBeInstanceOf(File);
     expect(bodies[1]?.get('prompt')).toBe('earbuds on desk');
     vi.unstubAllGlobals();
   });

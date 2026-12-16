@@ -336,12 +336,13 @@ export const videoController = {
   async regenerateSceneImage(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id, sceneId } = validate(sceneParamsSchema, req.params);
     const body = validate(generateSceneImageSchema, req.body);
-    const { db, storage, providers, session } = req.server.deps;
+    const { db, storage, providers, session, config } = req.server.deps;
     const result = await generateSceneImage(db, storage, providers, {
       workspaceId: session.workspaceId,
       userId: session.userId,
       videoId: id,
       sceneId,
+      ffmpegBin: config.FFMPEG_BIN,
       ...body,
     });
     req.log.info({ videoId: id, sceneId, versionId: result.versionId }, 'người dùng đổi prompt ảnh cảnh');

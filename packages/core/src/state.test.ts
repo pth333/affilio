@@ -17,12 +17,13 @@ describe('quy tắc trạng thái dùng chung', () => {
     }
   });
 
-  it('khôi phục quay về chờ duyệt, lỗi worker chỉ áp dụng khi đang xử lý', () => {
+  it('khôi phục quay về chờ duyệt và preview của phiên bản đang duyệt có thể thất bại', () => {
     for (const status of RESTORABLE_VIDEO_STATUSES) {
       expect(BUSY_STATUSES).not.toContain(status);
       expect(canTransition(status, 'pending_review')).toBe(true);
     }
-    expect(new Set(VIDEO_STATUSES.filter((status) => canTransition(status, 'failed')))).toEqual(new Set(BUSY_STATUSES));
+    expect(new Set(VIDEO_STATUSES.filter((status) => canTransition(status, 'failed'))))
+      .toEqual(new Set([...BUSY_STATUSES, 'pending_review']));
   });
 
   it('quyết định dựng preview nhất quán với trạng thái đã lưu kể cả khi luật thay đổi', () => {

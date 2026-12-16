@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { inspectAiImage } from '#src/render/image-quality.ts';
 import { ASPECT_PAD_TOLERANCE, readImageSize, shouldPadImage } from '#src/render/image-size.ts';
 
 /** PNG tối thiểu: 8 byte signature + IHDR chứa width/height (parser chỉ đọc tới offset 24). */
@@ -55,5 +56,26 @@ describe('shouldPadImage', () => {
   it('lệch dưới ngưỡng thì vẫn cover', () => {
     const almost = { width: 540 + Math.round(540 * ASPECT_PAD_TOLERANCE * 0.5), height: 960 };
     expect(shouldPadImage(almost, { width: 540, height: 960 })).toBe(false);
+  });
+});
+
+describe('policy đầu ra ảnh AI', () => {
+  it('chặn ảnh ngang và ảnh vuông khi video xuất 9:16', () => {
+    const options = { scene: 2, outputSize: '9:16' } as const;
+    expect(() => inspectAiImage(jpegBytes(1344, 768), options)).toThrow('Ảnh AI cảnh 2: Ảnh 1344×768 lệch tỉ lệ khung xuất 9:16');
+    expect(() => inspectAiImage(pngBytes(1024, 1024), options)).toThrow('lệch tỉ lệ khung xuất 9:16');
+  });
+
+  it('chấp nhận kích thước model yêu cầu cho từng tỉ lệ xuất', () => {
+    expect(inspectAiImage(pngBytes(768, 1344), { scene: 1, outputSize: '9:16' })).toMatchObject({ width: 768, height: 1344 });
+    expect(inspectAiImage(jpegBytes(1344, 768), { scene: 1, outputSize: '16:9' }).mime).toBe('image/jpeg');
+    expect(inspectAiImage(pngBytes(1024, 1280), { scene: 1, outputSize: '4:5' }).height).toBe(1280);
+    expect(inspectAiImage(pngBytes(1024, 1024), { scene: 1, outputSize: '1:1' }).width).toBe(1024);
+  });
+
+  it('chặn ảnh quá nhỏ và từ chối tệp không có header ảnh hợp lệ', () => {
+    const options = { scene: 1, outputSize: '9:16' } as const;
+    expect(() => inspectAiImage(pngBytes(360, 640), options)).toThrow('Cạnh ngắn phải có ít nhất 540 px');
+    expect(() => inspectAiImage(Buffer.from('not an image'), options)).toThrow('không đọc được kích thước');
   });
 });

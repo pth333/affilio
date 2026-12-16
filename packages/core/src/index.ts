@@ -11,6 +11,7 @@ export * from '#src/storage/keys.ts';
 export * from '#src/render/index.ts';
 export * from '#src/render/cache.ts';
 export * from '#src/render/image-size.ts';
+export { AiImageQualityError } from '#src/render/image-quality.ts';
 export * from '#src/render/images.ts';
 export * from '#src/video/index.ts';
 export * from '#src/video/batch.ts';
