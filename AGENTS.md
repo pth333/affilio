@@ -1,0 +1,7 @@
+- Tất cả những hàm có khả năng sẽ tái sử dụng trong tương lai hãy viết trong vào 1 file
+- Chỉ được làm trong phạm vi yêu cầu
+- Bộ lọc của các trang lấy từ route query
+- Chỉ cập nhật file TASKS.md khi có chức năng hoặc quy tắc mới của dựa án sau mỗi lần commit git
+- Không đọc file .env
+- Không tự commit hay push: phải hỏi và được đồng ý trước khi chạy `git commit` / `git push`
+- Với những tính năng lạ hoặc phức tạp, hãy tìm hiểu các dự án mã nguồn mở có sẵn trên GitHub trước khi bắt tay vào code. So sánh cách tiếp cận, kiến trúc, giấy phép và ưu nhược điểm của chúng. Chọn giải pháp phù hợp nhất với dự án hiện tại, thay vì phát minh lại bánh xe.
