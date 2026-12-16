@@ -99,13 +99,14 @@ export const scriptController = {
   async createVideo(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id } = validate(idParamsSchema, req.params);
     const body = validate(createVideoFromScriptSchema, req.body);
-    const { db, temporal, session } = req.server.deps;
-    const result = await createVideo(db, temporal, {
+    const { db, temporal, session, storage, config } = req.server.deps;
+    const result = await createVideo(db, temporal, { storage, config }, {
       workspaceId: session.workspaceId,
       userId: session.userId,
       scriptId: id,
       versionId: body.versionId,
       channelId: body.channelId,
+      narration: body.narration,
     });
     req.log.info({ scriptId: id, videoId: result.video.id, workflowId: result.workflowId }, 'đã tạo video từ kịch bản');
     return reply.status(202).send(result);

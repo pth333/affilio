@@ -15,6 +15,7 @@ import {
   type ScriptVersion,
   type TemplateContent,
   type TemporalClient,
+  type Storage,
 } from '@affilio/core';
 import {
   countScriptVideos,
@@ -26,6 +27,7 @@ import {
 import type { Video } from '#src/repositories/video.repository.ts';
 import { primaryImageUrlMap } from '#src/services/product-image.service.ts';
 import { requireActiveChannel } from '#src/services/publish.service.ts';
+import { saveRecordedNarration, type RecordedNarrationUpload } from '#src/services/recorded-narration.service.ts';
 import { resolveTemplate } from '#src/services/video.service.ts';
 import { AppError, conflict, notFound, readListPage, type Page } from '#src/shared.ts';
 import type { ScriptListQuery } from '#src/schemas.ts';
@@ -165,10 +167,15 @@ export async function archive(db: Db, params: ScriptActionParams): Promise<Scrip
 export async function createVideo(
   db: Db,
   temporal: TemporalClient,
-  params: ScriptActionParams & { versionId: string; channelId?: string | undefined },
+  deps: { storage: Storage; config: { FFMPEG_BIN: string; FFPROBE_BIN: string } },
+  params: ScriptActionParams & { versionId: string; channelId?: string | undefined; narration?: RecordedNarrationUpload | undefined },
 ): Promise<{ video: Video; workflowId: string }> {
   await requireActiveChannel(db, params.workspaceId, params.channelId);
-  const result = await createVideoFromScript(db, temporal, params);
+  const { narration, ...input } = params;
+  const result = await createVideoFromScript(db, temporal, {
+    ...input,
+    ...(narration ? { prepareNarration: () => saveRecordedNarration(db, deps, params.workspaceId, narration) } : {}),
+  });
   if (!result.ok) throw scriptError(result);
   return { video: result.video, workflowId: result.workflowId };
 }

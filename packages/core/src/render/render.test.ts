@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { validSpec } from '#src/test/fixtures.ts';
 import { aiImageSize } from '#src/render/images.ts';
-import { buildColorSceneArgs, buildImageSceneArgs, buildVideoSceneArgs, clipSceneDuration, imageKey, motionFilter, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+import { buildColorSceneArgs, buildImageSceneArgs, buildRecordedNarrationArgs, buildVideoSceneArgs, clipSceneDuration, imageKey, motionFilter, recordedSceneDurations, RENDER_PRESETS, renderPreset, renderSpecHash, sceneHash } from '#src/render/index.ts';
+
+describe('render với bản thu lời thoại', () => {
+  it.each([25, 30])('chia cảnh theo tỷ lệ và giữ đủ thời lượng bản thu ở %i fps', (fps) => {
+    const total = 7.123;
+    const durations = recordedSceneDurations([2, 4, 6], total, fps);
+    const frames = durations.map((seconds) => Math.round(seconds * fps));
+    expect(frames.reduce((sum, count) => sum + count, 0)).toBe(Math.ceil(total * fps));
+    expect(frames[0]).toBeLessThan(frames[1] ?? 0);
+    expect(frames[1]).toBeLessThan(frames[2] ?? 0);
+    expect(recordedSceneDurations([1, 3, 2, 1, 1, 2], 1, fps).every((seconds) => seconds >= 0.2)).toBe(true);
+  });
+
+  it('giữ hình đã dựng và chỉ lấy tiếng từ bản thu', () => {
+    const args = buildRecordedNarrationArgs({ input: 'video.mp4', narration: 'voice.m4a', output: 'out.mp4' });
+    const streams = args.flatMap((arg, index) => arg === '-map' ? [args[index + 1]] : []);
+    expect(streams).toEqual(['0:v:0', '1:a:0']);
+    expect(args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 2)).toEqual(['-c:v', 'copy']);
+  });
+});
 
 describe('renderPreset theo tỉ lệ xuất', () => {
   it('đổi kích thước theo tỉ lệ, giữ nguyên codec/fps/crf', () => {

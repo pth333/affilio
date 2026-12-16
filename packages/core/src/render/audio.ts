@@ -51,6 +51,7 @@ export async function ensureSceneAudio(
   },
 ): Promise<SceneAudioResult> {
   const { workspaceId, spec } = params;
+  if (spec.recordedNarration) return { audios: [], generated: 0, reused: 0 };
   const tts = providers.tts;
   const audios: SceneAudio[] = [];
   let generated = 0;

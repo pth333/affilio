@@ -14,6 +14,8 @@ import {
   buildDraftSystemPrompt,
   buildImageSceneArgs,
   buildVideoSceneArgs,
+  buildRecordedNarrationArgs,
+  recordedSceneDurations,
   clipSceneDuration,
   buildMusicMixArgs,
   buildTextBurnArgs,
@@ -212,7 +214,10 @@ export function createActivities(deps: WorkerDeps) {
   }): Promise<{ assetId: string; storageKey: string; durationSec: number }> {
     const { workspaceId, videoId, versionId, spec, images, audios, preset } = params;
     const specHash = renderSpecHash(spec, preset);
-    const estimatedTotal = spec.scenes.reduce((sum, scene) => sum + estimateSceneDuration(scene), 0);
+    const plannedDurations = spec.scenes.map(estimateSceneDuration);
+    const recording = spec.recordedNarration;
+    const recordedDurations = recording ? recordedSceneDurations(plannedDurations, recording.durationSec, preset.fps) : null;
+    const estimatedTotal = (recordedDurations ?? plannedDurations).reduce((sum, seconds) => sum + seconds, 0);
     const reusable = await findReusableRender(db, storage, {
       workspaceId,
       kind: preset.name,
@@ -253,14 +258,14 @@ export function createActivities(deps: WorkerDeps) {
 
         // Cảnh clip: cắt theo thời lượng phân cảnh (scene.duration, không có thì ước lượng từ lời thoại).
         // Cần probe clip trước để biết độ dài thật và có tiếng hay không.
-        const mediaInfo = isVideoScene && image?.path
+        const mediaInfo = !recording && isVideoScene && image?.path
           ? await probeMediaInfo(image.path, { bin: ffprobeBin, ...(params.signal ? { signal: params.signal } : {}) })
           : null;
-        const plannedDuration = scene.duration ?? estimateSceneDuration(scene);
+        const plannedDuration = plannedDurations[index] ?? estimateSceneDuration(scene);
         // Cảnh ảnh: dài bằng giọng đọc thật (nếu có) để khớp tiếng và hình.
-        const durationSec = mediaInfo
+        const durationSec = recordedDurations?.[index] ?? (mediaInfo
           ? clipSceneDuration(plannedDuration, mediaInfo.durationSec)
-          : Math.max(plannedDuration, audio ? audio.durationSec + 0.15 : 0);
+          : Math.max(plannedDuration, audio ? audio.durationSec + 0.15 : 0));
         sceneTimings.push({ sceneId: scene.id, start: total, duration: durationSec });
 
         // Ảnh lệch tỉ lệ khung (vd. AI trả ảnh vuông) sẽ được blur-pad thay vì cắt mất nội dung.
@@ -273,6 +278,7 @@ export function createActivities(deps: WorkerDeps) {
                 durationSec,
                 preset,
                 hasAudio: mediaInfo?.hasAudio ?? false,
+                padVideo: Boolean(recording),
               })
             : image?.path
               ? buildImageSceneArgs({
@@ -303,6 +309,15 @@ export function createActivities(deps: WorkerDeps) {
 
       // Burn chữ vào hình (re-encode một lần) rồi mix nhạc nền với giọng đọc.
       let finalPath = outputPath;
+      if (recording) {
+        const [source] = await db.select({ storageKey: asset.storageKey }).from(asset)
+          .where(and(eq(asset.workspaceId, workspaceId), eq(asset.id, recording.assetId)));
+        if (!source) throw new Error('Không tìm thấy tệp giọng đọc của video');
+        const narration = await storage.materialize(source.storageKey);
+        const narrated = join(dir, 'narrated.mp4');
+        await runStep(buildRecordedNarrationArgs({ input: finalPath, narration, output: narrated }), 'narration');
+        finalPath = narrated;
+      }
       const textFilters = await buildTextFilters({
         layers: spec.edit?.textLayers ?? [],
         width: preset.width,

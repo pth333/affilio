@@ -11,5 +11,5 @@ export const scriptRoutes: FastifyPluginAsync = async (app) => {
   app.put('/:id', scriptController.update);
   app.post('/:id/regenerate', scriptController.regenerate);
   app.post('/:id/archive', scriptController.archive);
-  app.post('/:id/videos', scriptController.createVideo);
+  app.post('/:id/videos', { bodyLimit: 15 * 1024 * 1024 }, scriptController.createVideo);
 };

@@ -95,6 +95,7 @@ export const ASSET_KINDS = [
   'music',
   'mascot_action',
   'tts',
+  'recorded_narration',
   'scene_clip',
   'render',
 ] as const;

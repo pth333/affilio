@@ -9,6 +9,7 @@ type Tab = 'existing' | 'ai';
 
 /** Giới hạn số video tạo một lần để không dồn quá nhiều workflow cùng lúc. */
 const MAX_SCRIPTS = 20;
+const MAX_NARRATION_BYTES = 10 * 1024 * 1024;
 
 const { activeChannels, status: channelStatus, refresh: refreshChannels } = useChannels();
 const filterChannel = useChannelFilter();
@@ -25,11 +26,42 @@ const selectedIds = ref<string[]>([]);
 const expandedProductId = ref<string | null>(null);
 const submitting = ref(false);
 const aiBusy = ref(false);
+const narrationFile = ref<File | null>(null);
+const narrationError = ref('');
+const narrationPreview = ref('');
+
+function narrationFormat(file: File): 'mp3' | 'wav' | 'm4a' | null {
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  return ext === 'mp3' || ext === 'wav' || ext === 'm4a' ? ext : null;
+}
+
+function chooseNarration(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  narrationError.value = !narrationFormat(file) ? 'Chọn tệp MP3, WAV hoặc M4A.'
+    : !file.size || file.size > MAX_NARRATION_BYTES ? 'Tệp lời thoại phải có nội dung và tối đa 10 MB.' : '';
+  if (!narrationError.value) narrationFile.value = file;
+}
+
+function clearNarration(): void {
+  narrationFile.value = null;
+  narrationError.value = '';
+}
+
+watch(narrationFile, (file, _, onCleanup) => {
+  narrationPreview.value = file ? URL.createObjectURL(file) : '';
+  if (narrationPreview.value) {
+    const url = narrationPreview.value;
+    onCleanup(() => URL.revokeObjectURL(url));
+  }
+});
 
 const busy = computed(() => submitting.value || aiBusy.value);
 const selectedChannel = computed(() => activeChannels.value.find((channel) => channel.id === channelId.value));
 const channelUnavailable = computed(() => Boolean(channelId.value && !selectedChannel.value));
-const reachedLimit = computed(() => selectedIds.value.length >= MAX_SCRIPTS);
+const reachedLimit = computed(() => selectedIds.value.length >= (narrationFile.value ? 1 : MAX_SCRIPTS));
 const scriptGroups = computed(() => {
   const query = keyword.value.trim().toLowerCase();
   const groups = new Map<string, { product: ScriptListItemView; scripts: ScriptListItemView[]; selectedCount: number }>();
@@ -66,6 +98,7 @@ async function loadScripts(): Promise<void> {
 watch(
   () => props.open,
   (open) => {
+    clearNarration();
     if (!open) return;
     tab.value = props.preset.productId || props.preset.mode === 'batch' ? 'ai' : 'existing';
     const currentFilter = activeChannels.value.find((channel) => channel.id === filterChannel.value);
@@ -81,23 +114,35 @@ watch(
 async function submit(): Promise<void> {
   const chosen = scripts.value.filter((item) => selectedIds.value.includes(item.id));
   if (chosen.length === 0 || submitting.value || channelUnavailable.value) return;
+  const recording = narrationFile.value;
+  const format = recording && narrationFormat(recording);
+  if (recording && (!format || chosen.length !== 1)) return;
   submitting.value = true;
   try {
+    const narration = recording && format
+      ? { format, base64: (await readFileAsDataUrl(recording)).split(',')[1] ?? '' }
+      : undefined;
     // Tự báo lỗi gộp (silent) thay vì để interceptor bắn từng toast một.
     const results = await Promise.allSettled(
       chosen.map((item) => {
         if (!item.currentVersionId) return Promise.reject(new Error('Kịch bản chưa có phiên bản'));
-        return scriptApi.createVideo(item.id, { versionId: item.currentVersionId, channelId: selectedChannel.value?.id }, { silent: true });
+        return scriptApi.createVideo(item.id, {
+          versionId: item.currentVersionId, channelId: selectedChannel.value?.id, ...(narration ? { narration } : {}),
+        }, { silent: true, ...(narration ? { timeout: 120_000 } : {}) });
       }),
     );
     const failures = results.flatMap((result, index) => {
       if (result.status === 'fulfilled') return [];
+      const error = getErrorMessage(result.reason);
+      if (recording) return [error];
       const item = chosen[index];
-      return [`${item?.productName ?? ''} · ${item?.id.slice(-8) ?? ''}: ${getErrorMessage(result.reason)}`];
+      return [`${item?.productName ?? ''} · ${item?.id.slice(-8) ?? ''}: ${error}`];
     });
     const created = results.length - failures.length;
     if (failures.length === 0) {
       message.success(`Đã tạo ${created} video - AI đang dựng preview, xong sẽ vào Hộp thư duyệt.`);
+    } else if (recording) {
+      narrationError.value = failures.join(' · ');
     } else {
       console.warn('[create-video] một số kịch bản tạo video lỗi', failures);
       message.warning(`Tạo được ${created}/${results.length} video. Lỗi: ${failures.join(' · ')}`);
@@ -109,6 +154,8 @@ async function submit(): Promise<void> {
       // Giữ popup mở để người dùng bỏ chọn kịch bản lỗi; tải lại vì có thể kịch bản vừa đổi phiên bản.
       await loadScripts();
     }
+  } catch (error) {
+    narrationError.value = getErrorMessage(error);
   } finally {
     submitting.value = false;
   }
@@ -274,6 +321,22 @@ function handleAiSubmitted(count: number, batchId?: string): void {
             <NuxtLink to="/scripts" class="font-semibold text-primary hover:underline">tự viết ở mục Kịch bản</NuxtLink>.
           </li>
         </ul>
+
+        <div class="mt-4 space-y-2 border-t border-line pt-4">
+          <label for="video-recorded-narration" class="form-label mb-0">Giọng đọc của tôi <span class="font-normal text-muted">(tuỳ chọn)</span></label>
+          <p id="video-recorded-narration-hint" class="text-[0.82rem] text-muted">
+            Chọn một kịch bản và tải bản thu đọc toàn bộ lời thoại theo thứ tự cảnh. MP3, WAV hoặc M4A, tối đa 10 MB và 3 phút.
+          </p>
+          <input id="video-recorded-narration" type="file" accept=".mp3,.wav,.m4a" aria-describedby="video-recorded-narration-hint"
+            class="block w-full text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:py-2 disabled:opacity-50"
+            :disabled="busy || selectedIds.length > 1" @change="chooseNarration" />
+          <div v-if="narrationFile" class="flex items-center gap-2 text-sm">
+            <span class="min-w-0 flex-1 truncate" :title="narrationFile.name">{{ narrationFile.name }}</span>
+            <button type="button" class="btn btn-sm" :disabled="busy" @click="clearNarration">Bỏ bản thu</button>
+          </div>
+          <audio v-if="narrationPreview" :src="narrationPreview" controls preload="metadata" class="w-full" aria-label="Nghe thử bản thu lời thoại" />
+          <p v-if="narrationError" class="text-sm text-bad" role="alert">{{ narrationError }}</p>
+        </div>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <p class="text-[0.88rem] text-muted">

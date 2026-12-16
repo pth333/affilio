@@ -271,6 +271,29 @@ export function buildConcatArgs({ listPath, output }: { listPath: string; output
   return ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', output];
 }
 
+/** Chia thời lượng bản thu theo nhịp tương đối của kịch bản và làm tròn theo khung hình. */
+export function recordedSceneDurations(planned: number[], durationSec: number, fps: number): number[] {
+  const minFrames = Math.ceil(fps * 0.2);
+  const frames = Math.max(0, Math.ceil(durationSec * fps) - planned.length * minFrames);
+  const total = planned.reduce((sum, seconds) => sum + seconds, 0);
+  let elapsed = 0;
+  let previous = 0;
+  return planned.map((seconds) => {
+    elapsed += seconds;
+    const boundary = Math.round(frames * elapsed / total);
+    const duration = (minFrames + boundary - previous) / fps;
+    previous = boundary;
+    return duration;
+  });
+}
+
+export function buildRecordedNarrationArgs({ input, narration, output }: { input: string; narration: string; output: string }): string[] {
+  return [
+    '-y', '-i', input, '-i', narration, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-af', 'apad', '-shortest', '-movflags', '+faststart', output,
+  ];
+}
+
 export interface MascotOverlayArgs {  scene: string;
   mascotClip: string;
   output: string;
@@ -581,6 +604,7 @@ export interface VideoSceneArgs {
   preset: RenderPreset;
   /** Clip có tiếng riêng không; không có thì chèn track im lặng để mọi clip cùng cấu trúc stream. */
   hasAudio: boolean;
+  padVideo?: boolean;
 }
 
 /** Lỗi giải mã ffmpeg (chuỗi rỗng = sạch) — bắt file render hỏng mà ffprobe vẫn đọc được metadata. */
@@ -630,12 +654,12 @@ export async function validateRenderOutput(
  * Giữ nguyên tiếng của clip (không sinh TTS đè) — đây là đường "ghép video" chính.
  * Mọi clip xuất ra đều có 1 video + 1 audio AAC cùng thông số để concat `-c copy` không lỗi.
  */
-export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudio }: VideoSceneArgs): string[] {
+export function buildVideoSceneArgs({ clip, output, durationSec, preset, hasAudio, padVideo = false }: VideoSceneArgs): string[] {
   const args = ['-y', '-i', clip];
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push(
     '-vf',
-    `scale=${preset.width}:${preset.height}:force_original_aspect_ratio=increase,crop=${preset.width}:${preset.height},fps=${preset.fps},format=yuv420p`,
+    `scale=${preset.width}:${preset.height}:force_original_aspect_ratio=increase,crop=${preset.width}:${preset.height},fps=${preset.fps},format=yuv420p${padVideo ? ',tpad=stop_mode=clone:stop=-1' : ''}`,
   );
   args.push('-t', Math.max(0.2, durationSec).toFixed(3));
   args.push('-c:v', 'libx264', '-preset', preset.x264Preset, '-crf', String(preset.crf), '-r', String(preset.fps));

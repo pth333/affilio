@@ -411,6 +411,7 @@ export async function setVideoVoice(db: Db, input: SetVideoVoiceInput): Promise<
 
     const nextSpec = {
       ...version.spec,
+      recordedNarration: undefined,
       scenes: version.spec.scenes.map((scene) => ({
         ...scene,
         voice: {

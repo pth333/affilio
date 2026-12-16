@@ -69,7 +69,9 @@ function setInboxPage(group: InboxGroup, page: number): void {
 /** Tỉ lệ đang xem; đổi select sẽ cập nhật ngay, lưu khi bấm Lưu chỉnh sửa. */
 const previewSize = ref<OutputSize>('9:16');
 /** Giọng đọc lấy từ spec (nguồn chính); dropdown lấy danh mục từ API `/voices`. */
-const currentVoiceName = computed(() => scenes.value[0]?.voice?.name ?? '');
+const RECORDED_NARRATION = 'recorded-narration';
+const currentVoiceName = computed(() => detail.value?.version?.spec.recordedNarration
+  ? RECORDED_NARRATION : (scenes.value[0]?.voice?.name ?? ''));
 const voiceOptions = computed(() => {
   const catalog = voiceCatalog.value?.voices ?? [];
   const options = catalog.map((voice) => ({
@@ -78,7 +80,9 @@ const voiceOptions = computed(() => {
     description: `${voice.label} · ${voice.language}`,
   }));
   // Giọng đang lưu có thể là giọng cũ/khác provider → vẫn hiện để không bị trống.
-  if (currentVoiceName.value && !options.some((option) => option.value === currentVoiceName.value)) {
+  if (currentVoiceName.value === RECORDED_NARRATION) {
+    options.unshift({ value: RECORDED_NARRATION, label: 'Giọng đọc của tôi', description: 'Bản thu đã tải lên lúc tạo video' });
+  } else if (currentVoiceName.value && !options.some((option) => option.value === currentVoiceName.value)) {
     options.unshift({ value: currentVoiceName.value, label: 'Hiện tại', description: currentVoiceName.value });
   }
   return options;

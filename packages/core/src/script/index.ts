@@ -383,6 +383,7 @@ export interface CreateVideoFromScriptInput {
   scriptId: string;
   versionId: string;
   channelId?: string | undefined;
+  prepareNarration?: () => Promise<NonNullable<VideoSpec['recordedNarration']>>;
 }
 
 /**
@@ -403,6 +404,8 @@ export async function createVideoFromScript(
   const rules = await checkScriptRules(db, { workspaceId: input.workspaceId, productId: s.productId, spec: version.spec });
   if (!rules.every((r) => r.passed)) return fail('invalid', 'kịch bản chưa qua kiểm luật', rules);
 
+  const recordedNarration = await input.prepareNarration?.();
+  const spec = recordedNarration ? { ...version.spec, recordedNarration } : version.spec;
   const created = await db.transaction(async (tx) => {
     const videoId = newId('video');
     const versionId = newId('videoVersion');
@@ -426,8 +429,8 @@ export async function createVideoFromScript(
       id: versionId,
       videoId,
       versionNo: 1,
-      spec: version.spec,
-      specHash: version.specHash,
+      spec,
+      specHash: recordedNarration ? specHash(spec) : version.specHash,
       source: 'from_script',
       authorUserId: input.userId,
       changeSummary: `từ kịch bản ${s.id} (bản ${version.versionNo})`,

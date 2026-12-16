@@ -124,6 +124,7 @@ export const videoSpecSchema = z
     }),
     /** Lớp chữ/nhạc tuỳ chọn, tách khỏi nội dung kịch bản + AI. */
     edit: editSchema.optional(),
+    recordedNarration: z.object({ assetId: z.string().min(1), durationSec: z.number().positive() }).optional(),
     music: z.object({ asset_id: z.string().min(1), volume: z.number().min(0).max(1) }).nullable().optional(),
     scenes: z.array(sceneSchema).min(1).max(20),
   })

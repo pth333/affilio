@@ -41,6 +41,11 @@ export function renderVideoKey(workspaceId: string, videoId: string, fileName: s
   return joinKey('videos', workspaceId, 'renders', videoId, fileName);
 }
 
+/** Lời thoại người dùng thu riêng cho video. */
+export function recordedNarrationKey(workspaceId: string, fileName: string): string {
+  return joinKey('audio', workspaceId, 'recorded-narration', fileName);
+}
+
 /**
  * Khóa layout cũ (`ws/<ws>/ai-images/…`, `ws/<ws>/renders/…`) → khóa layout mới.
  * Dùng cho `pnpm cli storage:push` khi chuyển dữ liệu cũ sang `images/` – `videos/`.

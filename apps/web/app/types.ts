@@ -168,7 +168,7 @@ export interface VideoVersionDetail {
     source: string;
     changeSummary: string | null;
     createdAt: string;
-    spec: { scenes: Scene[]; edit?: VideoEdit | null };
+    spec: { scenes: Scene[]; edit?: VideoEdit | null; recordedNarration?: { assetId: string; durationSec: number } };
   };
   check: VideoDetail['check'];
   isCurrent: boolean;
@@ -191,7 +191,7 @@ export interface VideoDetail {
     id: string;
     versionNo: number;
     source: string;
-    spec: { scenes: Scene[]; edit?: VideoEdit | null };
+    spec: { scenes: Scene[]; edit?: VideoEdit | null; recordedNarration?: { assetId: string; durationSec: number } };
     createdAt: string;
   } | null;
   check: { passed: boolean; rules: { rule: string; passed: boolean; message?: string }[] } | null;

@@ -144,7 +144,14 @@ export const updateScriptSchema = z.object({
 export type UpdateScriptInput = z.infer<typeof updateScriptSchema>;
 
 /** Tạo video từ đúng phiên bản kịch bản người dùng đang xem. */
-export const createVideoFromScriptSchema = z.object({ versionId: idSchema, channelId: idSchema.optional() });
+export const createVideoFromScriptSchema = z.object({
+  versionId: idSchema,
+  channelId: idSchema.optional(),
+  narration: z.object({
+    format: z.enum(['mp3', 'wav', 'm4a']),
+    base64: z.string().min(4).max(4 * Math.ceil((10 * 1024 * 1024) / 3)),
+  }).optional(),
+});
 
 // ───────────────────────── Ảnh sản phẩm ─────────────────────────
 
