@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db, Executor } from '#src/db/index.ts';
+import type { Db, Executor, Tx } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import { asset, product, productImage, video } from '#src/db/schema.ts';
 import {
@@ -30,12 +30,38 @@ export interface RequestDraftParams {
   template?: { id: string; version: number } | undefined;
 }
 
+/** Ghi video chờ xử lý sau khi caller đã kiểm tra sản phẩm trong cùng giao dịch. */
+export async function insertDraftVideo(tx: Tx, params: RequestDraftParams & { batchId?: string }): Promise<Video> {
+  const { workspaceId, productId, userId, template, batchId } = params;
+  const [created] = await tx.insert(video).values({
+    id: newId('video'),
+    workspaceId,
+    productId,
+    channelId: params.channelId ?? null,
+    batchId: batchId ?? null,
+    status: 'queued',
+    createdBy: userId,
+    templateId: template?.id ?? null,
+    templateVersion: template?.version ?? null,
+  }).returning();
+  if (!created) throw new Error('không tạo được video');
+  await writeAudit(tx, {
+    workspaceId,
+    userId,
+    action: 'video.create',
+    targetType: 'video',
+    targetId: created.id,
+    data: { productId, ...(batchId ? { batchId } : {}) },
+  });
+  return created;
+}
+
 /**
  * Tạo video mới cho sản phẩm rồi start workflow viết nháp trên Temporal.
  * Start sau khi commit (worker phải thấy video); start lỗi thì đánh dấu video failed để không treo ở `queued`.
  */
 export async function requestDraft(db: Db, temporal: TemporalClient, params: RequestDraftParams): Promise<DraftOutcome> {
-  const { workspaceId, productId, userId, template } = params;
+  const { workspaceId, productId } = params;
   const created = await db.transaction(async (tx) => {
     const [p] = await tx
       .select({ id: product.id })
@@ -43,29 +69,7 @@ export async function requestDraft(db: Db, temporal: TemporalClient, params: Req
       .where(and(eq(product.id, productId), eq(product.workspaceId, workspaceId), isNull(product.archivedAt)));
     if (!p) return null;
 
-    const [v] = await tx
-      .insert(video)
-      .values({
-        id: newId('video'),
-        workspaceId,
-        productId,
-        channelId: params.channelId ?? null,
-        status: 'queued',
-        createdBy: userId,
-        templateId: template?.id ?? null,
-        templateVersion: template?.version ?? null,
-      })
-      .returning();
-    if (!v) throw new Error('không tạo được video');
-    await writeAudit(tx, {
-      workspaceId,
-      userId,
-      action: 'video.create',
-      targetType: 'video',
-      targetId: v.id,
-      data: { productId },
-    });
-    return v;
+    return insertDraftVideo(tx, params);
   });
   if (!created) return { ok: false, reason: 'product_not_found', message: 'không tìm thấy sản phẩm' };
 

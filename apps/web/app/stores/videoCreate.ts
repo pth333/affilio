@@ -7,7 +7,7 @@ import { ref } from 'vue';
  */
 export const useVideoCreateStore = defineStore('videoCreate', () => {
   const open = ref(false);
-  const preset = ref<{ channelId?: string; productId?: string }>({});
+  const preset = ref<{ channelId?: string; productId?: string; mode?: 'batch' }>({});
   /** Tăng sau mỗi lần tạo thành công để trang đang mở tự tải lại danh sách. */
   const createdCount = ref(0);
 

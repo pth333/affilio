@@ -4,11 +4,12 @@ import type { ScriptTemplate } from '~/types';
 const props = defineProps<{
   fixedTemplate?: Pick<ScriptTemplate, 'id' | 'name'>;
   forVideo?: boolean;
+  forBatch?: boolean;
   channelId?: string;
   productId?: string;
   submitDisabled?: boolean;
 }>();
-const emit = defineEmits<{ cancel: []; submitted: [number]; 'update:busy': [boolean] }>();
+const emit = defineEmits<{ cancel: []; submitted: [count: number, batchId?: string]; 'update:busy': [boolean] }>();
 
 const { products, ensureApiProductId } = useProductLibrary();
 
@@ -20,7 +21,9 @@ const templateId = ref('');
 const loadingTemplates = ref(false);
 const keyword = ref('');
 const selectedIds = ref<string[]>(props.productId ? [props.productId] : []);
+const batchName = ref('');
 const submitting = ref(false);
+let batchRequestId: string | undefined;
 
 watch(submitting, (value) => emit('update:busy', value));
 
@@ -28,6 +31,7 @@ const template = computed(() => props.fixedTemplate ?? templates.value.find((ite
 const selectedProducts = computed(() => products.value.filter((item) => selectedIds.value.includes(item.id)));
 const reachedLimit = computed(() => selectedIds.value.length >= MAX_PRODUCTS);
 const resultLabel = computed(() => props.forVideo ? 'video' : 'kịch bản');
+const isVideoBatch = computed(() => props.forVideo && (props.forBatch || selectedProducts.value.length > 1));
 
 const filteredProducts = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -57,19 +61,23 @@ onMounted(() => {
   if (!props.fixedTemplate) void loadTemplates();
 });
 
-async function requestVideos(productsToCreate: { id: string; name: string }[], formatId: string): Promise<void> {
-  const results = await Promise.allSettled(
-    productsToCreate.map((product) => videoApi.createVideo({ productId: product.id, templateId: formatId, channelId: props.channelId }, { silent: true })),
-  );
-  const failures = results.flatMap((result, index) => {
-    if (result.status === 'fulfilled') return [];
-    return [`${productsToCreate[index]?.name ?? ''} gặp lỗi ${getErrorMessage(result.reason)}`];
-  });
-  const created = results.length - failures.length;
-  if (failures.length) {
-    message.warning(`Đã gửi tạo ${created}/${results.length} video. ${failures.join(' · ')}`);
+async function requestVideos(productIds: string[], templateId: string): Promise<void> {
+  const [productId] = productIds;
+  if (!productId) return;
+  const channelId = props.channelId;
+  if (!isVideoBatch.value) {
+    await videoApi.createVideo({ productId, templateId, channelId });
+    emit('submitted', 1);
+    return;
   }
-  if (created > 0) emit('submitted', created);
+
+  batchRequestId ??= crypto.randomUUID();
+  batchName.value = batchName.value.trim() || `Lô video ${formatDateTime(new Date())}`;
+  const result = await videoBatchApi.create({ requestId: batchRequestId, name: batchName.value, productIds, templateId, channelId });
+  if (result.started) message.success(`Đã gửi lô ${productIds.length} video. Bản xem trước sẽ vào Hộp thư duyệt.`);
+  else message.warning('Đã lưu lô video. Dịch vụ xử lý chưa nhận lô, bạn có thể khởi chạy lại tại màn Lô video.');
+  batchRequestId = undefined;
+  emit('submitted', productIds.length, result.id);
 }
 
 async function submit(): Promise<void> {
@@ -78,7 +86,7 @@ async function submit(): Promise<void> {
   submitting.value = true;
   try {
     if (props.forVideo) {
-      await requestVideos(selectedProducts.value, formatId);
+      await requestVideos(selectedProducts.value.map(({ id }) => id), formatId);
       return;
     }
     const productIds = await Promise.all(selectedProducts.value.map((item) => ensureApiProductId(item)));
@@ -146,6 +154,12 @@ async function submit(): Promise<void> {
       </ul>
     </section>
 
+    <section v-if="isVideoBatch">
+      <label class="form-label" for="video-batch-name">Tên lô video</label>
+      <input id="video-batch-name" v-model="batchName" class="field w-full" maxlength="120"
+        placeholder="Để trống để dùng ngày giờ tạo" :disabled="submitting" />
+    </section>
+
     <section v-if="!props.fixedTemplate">
       <p class="form-label">Định dạng kịch bản</p>
       <p v-if="loadingTemplates" class="text-[0.85rem] text-muted">Đang tải định dạng…</p>
@@ -177,7 +191,7 @@ async function submit(): Promise<void> {
         <button type="button" class="btn btn-primary" :disabled="submitting || selectedProducts.length === 0 || !template || submitDisabled"
           @click="submit">
           <AppIcon name="sparkles" :size="16" :class="submitting ? 'animate-pulse' : ''" />
-          {{ submitting ? 'Đang gửi…' : `${props.forVideo ? 'Tạo video' : 'Gửi AI viết kịch bản'} (${selectedIds.length})` }}
+          {{ submitting ? 'Đang gửi…' : `${isVideoBatch ? 'Tạo lô video' : props.forVideo ? 'Tạo video' : 'Gửi AI viết kịch bản'} (${selectedIds.length})` }}
         </button>
       </div>
     </div>

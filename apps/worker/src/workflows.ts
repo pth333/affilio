@@ -2,11 +2,14 @@
  * Workflow chạy trong sandbox của Temporal: phải deterministic, KHÔNG I/O trực tiếp.
  * Chỉ import giá trị từ '@temporalio/workflow' và '@affilio/core/temporal/shared'; còn lại dùng `import type`.
  */
-import { ActivityFailure, CancellationScope, proxyActivities, sleep, type RetryPolicy } from '@temporalio/workflow';
+import { ActivityFailure, CancellationScope, executeChild, proxyActivities, sleep, type RetryPolicy } from '@temporalio/workflow';
 import {
+  draftWorkflowId,
   TASK_QUEUES,
   type ScriptWriteInput,
   type VideoDraftInput,
+  type VideoDraftBatchInput,
+  type VideoDraftBatchItemResult,
   type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
@@ -102,6 +105,28 @@ export async function videoDraftWorkflow(input: VideoDraftInput): Promise<DraftW
     await failVideo(input.videoId, step, err, previewVersion);
     throw err;
   }
+}
+
+/** Mỗi sản phẩm có workflow nháp riêng và giữ nguyên bước duyệt trước khi render final. */
+export async function videoDraftBatchWorkflow(input: VideoDraftBatchInput): Promise<void> {
+  const videoIds = await local.beginVideoBatch(input);
+  if (!videoIds) return;
+
+  const results = await Promise.all(videoIds.map(async (videoId): Promise<VideoDraftBatchItemResult> => {
+    try {
+      const result = await executeChild(videoDraftWorkflow, {
+        workflowId: draftWorkflowId(videoId),
+        workflowIdReusePolicy: 'ALLOW_DUPLICATE_FAILED_ONLY',
+        args: [{ workspaceId: input.workspaceId, videoId }],
+      });
+      return result.outcome === 'pending_review'
+        ? { videoId, status: 'done' }
+        : { videoId, status: 'failed', reason: 'reason' in result ? result.reason : 'Video chưa qua kiểm tra tự động' };
+    } catch (err) {
+      return { videoId, status: 'failed', reason: failureMessage(err) };
+    }
+  }));
+  await local.completeVideoBatch(input, results);
 }
 
 /** Render bản cuối sau khi duyệt. */

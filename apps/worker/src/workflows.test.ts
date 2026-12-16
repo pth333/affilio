@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
-import { TASK_QUEUES, WORKFLOW_TYPES } from '@affilio/core/temporal/shared';
+import { TASK_QUEUES, WORKFLOW_TYPES, type VideoDraftInput } from '@affilio/core/temporal/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Activities } from '#src/activities.ts';
 import type { DraftResult, MarkFailedInput, MarkScriptFailedInput, RenderResult, ReviseResult, ScriptResult } from '#src/types.ts';
@@ -22,7 +22,7 @@ afterAll(async () => {
 
 interface Mocks {
   draftScript?: () => Promise<ScriptResult>;
-  draftVideo?: () => Promise<DraftResult>;
+  draftVideo?: (input: VideoDraftInput) => Promise<DraftResult>;
   reviseScene?: () => Promise<ReviseResult>;
   renderPreview?: () => Promise<RenderResult>;
   renderFinal?: () => Promise<RenderResult>;
@@ -40,6 +40,8 @@ function fakeActivities(mocks: Mocks) {
   const renderFinal = vi.fn(mocks.renderFinal ?? (async (): Promise<RenderResult> => ({ kind: 'done' })));
   const publishVideo = vi.fn(mocks.publishVideo ?? (async (): Promise<{ kind: 'published' }> => ({ kind: 'published' })));
   const activities: Activities = {
+    beginVideoBatch: vi.fn(async () => []),
+    completeVideoBatch: vi.fn(async () => undefined),
     draftScript,
     draftVideo,
     reviseScene,
@@ -72,6 +74,36 @@ async function runWorkflow(workflowType: string, args: unknown[], activities: Ac
     ),
   );
 }
+
+describe('videoDraftBatchWorkflow', () => {
+  it('dựng preview cho video đạt và ghi riêng kết quả của video bị lỗi', async () => {
+    const input = { workspaceId: INPUT.workspaceId, batchId: 'b_partial' };
+    const m = fakeActivities({
+      draftVideo: async ({ videoId }) => {
+        if (videoId === 'vid_batch_bad') throw new Error('Dịch vụ AI lỗi');
+        return { kind: 'drafted', versionId: 'vv_batch_good', passed: true };
+      },
+    });
+    const begin = vi.fn(async () => ['vid_batch_good', 'vid_batch_bad']);
+    const complete = vi.fn<Activities['completeVideoBatch']>(async () => undefined);
+    await runWorkflow(WORKFLOW_TYPES.draftBatch, [input], {
+      ...m.activities, beginVideoBatch: begin, completeVideoBatch: complete,
+    });
+
+    expect(begin).toHaveBeenCalledWith(input);
+    expect(m.renderPreview).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: input.workspaceId, videoId: 'vid_batch_good', versionId: 'vv_batch_good',
+    });
+    expect(m.renderFinal).not.toHaveBeenCalled();
+    expect(m.markVideoFailed).toHaveBeenCalledExactlyOnceWith({
+      videoId: 'vid_batch_bad', step: 'drafting', reason: 'Dịch vụ AI lỗi',
+    });
+    expect(complete).toHaveBeenCalledExactlyOnceWith(input, [
+      { videoId: 'vid_batch_good', status: 'done' },
+      { videoId: 'vid_batch_bad', status: 'failed', reason: expect.any(String) },
+    ]);
+  }, 60_000);
+});
 
 describe('scriptWriteWorkflow', () => {
   it('AI viết kịch bản → ready, không tạo/dựng video', async () => {

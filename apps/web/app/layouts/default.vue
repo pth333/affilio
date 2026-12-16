@@ -8,10 +8,11 @@ const fitViewport = computed(() => route.meta.fitViewport === true);
 const videoCreate = useVideoCreateStore();
 const reviewStore = useReviewStore();
 
-async function handleVideoCreated(count: number, showVideos = false): Promise<void> {
+async function handleVideoCreated(count: number, showVideos = false, batchId?: string): Promise<void> {
   videoCreate.markCreated(count);
   void reviewStore.refreshInbox();
-  if (showVideos && route.path !== '/videos') await navigateTo('/videos');
+  if (batchId) await navigateTo({ path: '/videos/batches', query: { batch: batchId } });
+  else if (showVideos && route.path !== '/videos') await navigateTo('/videos');
 }
 </script>
 

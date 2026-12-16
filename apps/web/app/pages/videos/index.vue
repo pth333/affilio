@@ -131,6 +131,9 @@ onBeforeUnmount(() => {
     description="Theo dõi video từ lúc chờ viết kịch bản đến khi bản xem trước sẵn sàng. Bản xem trước và video đang render có trong Hộp thư duyệt."
   >
     <template #actions>
+      <NuxtLink to="/videos/batches" class="btn">
+        <AppIcon name="layers" :size="17" /> Lô video
+      </NuxtLink>
       <button class="btn btn-primary" @click="videoCreate.show()">
         <AppIcon name="plus" :size="17" /> Tạo video
       </button>

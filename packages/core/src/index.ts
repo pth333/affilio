@@ -13,6 +13,7 @@ export * from '#src/render/cache.ts';
 export * from '#src/render/image-size.ts';
 export * from '#src/render/images.ts';
 export * from '#src/video/index.ts';
+export * from '#src/video/batch.ts';
 export * from '#src/script/index.ts';
 export * from '#src/publish/index.ts';
 export * from '#src/render/audio.ts';

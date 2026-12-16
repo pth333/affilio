@@ -1,6 +1,7 @@
 import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import {
   draftWorkflowId,
+  draftBatchWorkflowId,
   previewWorkflowId,
   publishWorkflowId,
   renderFinalWorkflowId,
@@ -9,6 +10,7 @@ import {
   TASK_QUEUES,
   WORKFLOW_TYPES,
   type VideoDraftInput,
+  type VideoDraftBatchInput,
   type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
@@ -45,7 +47,7 @@ async function startOnce(
   client: Client,
   workflowType: string,
   workflowId: string,
-  input: VideoDraftInput | VideoRenderFinalInput | VideoReviseInput | ScriptWriteInput | VideoPublishInput,
+  input: VideoDraftInput | VideoDraftBatchInput | VideoRenderFinalInput | VideoReviseInput | ScriptWriteInput | VideoPublishInput,
 ): Promise<StartedWorkflow> {
   try {
     const handle = await client.workflow.start(workflowType, {
@@ -64,6 +66,10 @@ async function startOnce(
 
 export function startDraftWorkflow(client: Client, input: VideoDraftInput): Promise<StartedWorkflow> {
   return startOnce(client, WORKFLOW_TYPES.draft, draftWorkflowId(input.videoId), input);
+}
+
+export function startDraftBatchWorkflow(client: Client, input: VideoDraftBatchInput): Promise<StartedWorkflow> {
+  return startOnce(client, WORKFLOW_TYPES.draftBatch, draftBatchWorkflowId(input.batchId), input);
 }
 
 export function startRenderFinalWorkflow(client: Client, input: VideoRenderFinalInput): Promise<StartedWorkflow> {

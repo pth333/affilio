@@ -1,5 +1,6 @@
 import {
   FACEBOOK_OAUTH_RETURN_PATHS,
+  MAX_VIDEO_BATCH_PRODUCTS,
   MOTIONS,
   OUTPUT_SIZES,
   PLATFORMS,
@@ -81,6 +82,14 @@ export const createVideoSchema = z.object({
   templateId: idSchema.optional(),
 });
 export type CreateVideoInput = z.infer<typeof createVideoSchema>;
+
+export const createVideoBatchSchema = createVideoSchema.omit({ productId: true }).extend({
+  requestId: z.uuid(),
+  name: z.string().trim().min(1).max(120),
+  productIds: z.array(idSchema).min(1).max(MAX_VIDEO_BATCH_PRODUCTS)
+    .refine((ids) => new Set(ids).size === ids.length, 'Mỗi sản phẩm chỉ được chọn một lần'),
+});
+export type CreateVideoBatchInput = z.infer<typeof createVideoBatchSchema>;
 
 /** `versionId` là bản người duyệt đang xem; service từ chối nếu đã có bản mới hơn. */
 export const reviewVideoSchema = z.object({

@@ -18,7 +18,10 @@ async function main(): Promise<void> {
   });
   const providers = createProviders(config);
   const activities = createActivities({ db: handle.db, config, providers, storage: createStorage(config), logger });
-  const { draftScript, draftVideo, reviseScene, renderPreview, renderFinal, publishVideo, markVideoFailed, markScriptFailed } = activities;
+  const {
+    draftScript, draftVideo, reviseScene, renderPreview, renderFinal, publishVideo,
+    markVideoFailed, markScriptFailed, beginVideoBatch, completeVideoBatch,
+  } = activities;
 
   const connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
   const common = { connection, namespace: config.TEMPORAL_NAMESPACE, identity, shutdownGraceTime: SHUTDOWN_GRACE_MS };
@@ -28,7 +31,7 @@ async function main(): Promise<void> {
       ...common,
       taskQueue: TASK_QUEUES.video,
       workflowsPath: fileURLToPath(new URL('./workflows.ts', import.meta.url)),
-      activities: { markVideoFailed, markScriptFailed },
+      activities: { markVideoFailed, markScriptFailed, beginVideoBatch, completeVideoBatch },
     }),
     Worker.create({
       ...common,

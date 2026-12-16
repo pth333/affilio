@@ -6,6 +6,7 @@ import {
   and,
   applyScenePatch,
   asset,
+  beginVideoBatch,
   buildColorSceneArgs,
   buildConcatArgs,
   buildDraftPrompt,
@@ -25,6 +26,7 @@ import {
   channel,
   claimPublication,
   completePublication,
+  completeVideoBatch,
   createPublisher,
   createScriptVersion,
   createVersion,
@@ -68,6 +70,8 @@ import {
   type TemplateContent,
   type ImageSize,
   type VideoDraftInput,
+  type VideoDraftBatchInput,
+  type VideoDraftBatchItemResult,
   type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
@@ -436,6 +440,14 @@ export function createActivities(deps: WorkerDeps) {
   }
 
   return {
+    async beginVideoBatch(input: VideoDraftBatchInput): Promise<string[] | null> {
+      return beginVideoBatch(db, input);
+    },
+
+    async completeVideoBatch(input: VideoDraftBatchInput, results: VideoDraftBatchItemResult[]): Promise<void> {
+      await completeVideoBatch(db, input, results);
+    },
+
     /**
      * AI viết (hoặc viết lại) một kịch bản trong thư viện: writing → ready, ghi `script_version` kèm kết quả kiểm luật.
      * Không tạo video; người dùng xem/sửa rồi bấm "Tạo video" khi muốn.

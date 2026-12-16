@@ -14,6 +14,7 @@ export const TASK_QUEUES = {
 /** Tên workflow type — phải trùng tên hàm export trong apps/worker/src/workflows.ts. */
 export const WORKFLOW_TYPES = {
   draft: 'videoDraftWorkflow',
+  draftBatch: 'videoDraftBatchWorkflow',
   renderFinal: 'videoRenderFinalWorkflow',
   preview: 'videoPreviewWorkflow',
   revise: 'videoReviseWorkflow',
@@ -29,6 +30,19 @@ export interface VideoDraftInput {
    * Có thì activity dùng spec của phiên bản này, không gọi AI và không tạo phiên bản mới.
    */
   versionId?: string;
+}
+
+export const MAX_VIDEO_BATCH_PRODUCTS = 20;
+
+export interface VideoDraftBatchInput {
+  workspaceId: string;
+  batchId: string;
+}
+
+export interface VideoDraftBatchItemResult {
+  videoId: string;
+  status: 'done' | 'failed';
+  reason?: string;
 }
 
 /** AI viết (hoặc viết lại) một kịch bản trong thư viện kịch bản. */
@@ -61,6 +75,10 @@ export interface VideoPublishInput {
 /** Workflow ID cố định theo đối tượng ⇒ start trùng không chạy hai lần (thay idempotency_key của bảng jobs). */
 export function draftWorkflowId(videoId: string): string {
   return `video.draft:${videoId}`;
+}
+
+export function draftBatchWorkflowId(batchId: string): string {
+  return `video.draft_batch:${batchId}`;
 }
 
 export function renderFinalWorkflowId(versionId: string): string {

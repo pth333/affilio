@@ -2,8 +2,8 @@
 import type { ScriptListItemView } from '~/api/script';
 import { PLATFORM_LABEL } from '~/types';
 
-const props = defineProps<{ open: boolean; preset: { channelId?: string; productId?: string } }>();
-const emit = defineEmits<{ close: []; created: [count: number, showVideos?: boolean] }>();
+const props = defineProps<{ open: boolean; preset: { channelId?: string; productId?: string; mode?: 'batch' } }>();
+const emit = defineEmits<{ close: []; created: [count: number, showVideos?: boolean, batchId?: string] }>();
 
 type Tab = 'existing' | 'ai';
 
@@ -67,13 +67,13 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    tab.value = props.preset.productId ? 'ai' : 'existing';
+    tab.value = props.preset.productId || props.preset.mode === 'batch' ? 'ai' : 'existing';
     const currentFilter = activeChannels.value.find((channel) => channel.id === filterChannel.value);
     channelId.value = props.preset.channelId ?? currentFilter?.id ?? '';
     keyword.value = '';
     selectedIds.value = [];
     expandedProductId.value = null;
-    void loadScripts();
+    if (props.preset.mode !== 'batch') void loadScripts();
   },
   { immediate: true },
 );
@@ -114,8 +114,8 @@ async function submit(): Promise<void> {
   }
 }
 
-function handleAiSubmitted(count: number): void {
-  emit('created', count, true);
+function handleAiSubmitted(count: number, batchId?: string): void {
+  emit('created', count, true, batchId);
   emit('close');
 }
 </script>
@@ -126,8 +126,8 @@ function handleAiSubmitted(count: number): void {
     :busy="busy"
     :width="820"
     eyebrow="Video mới"
-    title="Tạo video"
-    description="Chọn kịch bản có sẵn hoặc giao AI viết và dựng bản xem trước. Theo dõi tiến độ ở danh sách Video."
+    :title="preset.mode === 'batch' ? 'Tạo lô video' : 'Tạo video'"
+    :description="preset.mode === 'batch' ? 'Chọn sản phẩm và một định dạng chung để AI viết kịch bản và dựng bản xem trước.' : 'Chọn kịch bản có sẵn hoặc giao AI viết và dựng bản xem trước.'"
     @close="emit('close')"
   >
     <div class="space-y-5">
@@ -157,7 +157,7 @@ function handleAiSubmitted(count: number): void {
         <p v-else-if="channelUnavailable" class="form-hint">Kênh đã chọn không còn hoạt động. Hãy chọn kênh khác.</p>
       </section>
 
-      <div class="flex gap-1 rounded-xl bg-hover p-1" role="tablist">
+      <div v-if="preset.mode !== 'batch'" class="flex gap-1 rounded-xl bg-hover p-1" role="tablist">
         <button
           type="button"
           role="tab"
@@ -294,7 +294,8 @@ function handleAiSubmitted(count: number): void {
       </section>
 
       <!-- AI viết kịch bản mới -->
-      <AiScriptForm v-else-if="open" v-model:busy="aiBusy" for-video :channel-id="selectedChannel?.id" :product-id="preset.productId"
+      <AiScriptForm v-else-if="open" v-model:busy="aiBusy" for-video :for-batch="preset.mode === 'batch'"
+        :channel-id="selectedChannel?.id" :product-id="preset.productId"
         :submit-disabled="channelUnavailable" @cancel="emit('close')" @submitted="handleAiSubmitted" />
     </div>
   </AppModal>
