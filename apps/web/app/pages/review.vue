@@ -388,38 +388,44 @@ watch(
     />
 
     <section v-if="detail" class="card flex min-h-0 min-w-0 flex-col p-4" aria-label="Xem trước video">
-      <div class="relative mb-3 flex shrink-0 flex-wrap items-center gap-2" @pointerleave="setStatusHover($event, false)">
-        <h2 class="min-w-0 max-w-full truncate text-[1.05rem] font-bold" :title="productName">{{ productName }}</h2>
-        <div
-          v-if="status && statusDetails.length"
-          @pointerenter="setStatusHover($event, true)"
-          @focusout="closeStatusOnBlur"
-          @keydown.esc.stop="showStatusDetails = false"
-        >
-          <button
-            type="button"
-            class="flex items-center gap-1.5 rounded-full border border-line pr-1.5"
-            :aria-label="`${statusLabel} · ${statusIndicator.label}. Xem chi tiết trạng thái`"
-            :aria-expanded="showStatusDetails"
-            :aria-controls="statusDetailsId"
-            @click="showStatusDetails = true"
+      <div class="relative mb-3 flex shrink-0 items-start gap-2" @pointerleave="setStatusHover($event, false)">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <h2 class="min-w-0 max-w-full truncate text-[1.05rem] font-bold" :title="productName">{{ productName }}</h2>
+          <div
+            v-if="status && statusDetails.length"
+            @pointerenter="setStatusHover($event, true)"
+            @focusout="closeStatusOnBlur"
+            @keydown.esc.stop="showStatusDetails = false"
           >
-            <StatusBadge :status="status" hide-spinner />
-            <AppIcon :name="statusIndicator.icon" :class="statusIndicator.class" :size="14" aria-hidden="true" />
-          </button>
-          <div v-show="showStatusDetails" :id="statusDetailsId" class="absolute inset-x-0 top-full z-40 pt-2">
-            <div class="max-h-[45dvh] space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-3 text-sm break-words shadow-lg">
-              <p v-for="line in statusDetails" :key="line">{{ line }}</p>
-              <NuxtLink v-if="publishable" to="/publishing" class="btn btn-sm btn-primary">
-                <AppIcon name="upload" :size="15" />
-                {{ status === 'published' ? 'Xem Đăng tải' : 'Đăng tải video' }}
-              </NuxtLink>
+            <button
+              type="button"
+              class="flex items-center gap-1.5 rounded-full border border-line pr-1.5"
+              :aria-label="`${statusLabel} · ${statusIndicator.label}. Xem chi tiết trạng thái`"
+              :aria-expanded="showStatusDetails"
+              :aria-controls="statusDetailsId"
+              @click="showStatusDetails = true"
+            >
+              <StatusBadge :status="status" hide-spinner />
+              <AppIcon :name="statusIndicator.icon" :class="statusIndicator.class" :size="14" aria-hidden="true" />
+            </button>
+            <div v-show="showStatusDetails" :id="statusDetailsId" class="absolute inset-x-0 top-full z-40 pt-2">
+              <div class="max-h-[45dvh] space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-3 text-sm break-words shadow-lg">
+                <p v-for="line in statusDetails" :key="line">{{ line }}</p>
+                <NuxtLink v-if="status === 'published'" to="/publishing" class="btn btn-sm btn-primary">
+                  <AppIcon name="upload" :size="15" aria-hidden="true" />
+                  Xem Đăng tải
+                </NuxtLink>
+              </div>
             </div>
           </div>
+          <StatusBadge v-else-if="status" :status="status" hide-spinner />
+          <span class="badge bg-hover text-muted">v{{ versionNo ?? '-' }}</span>
+          <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
         </div>
-        <StatusBadge v-else-if="status" :status="status" hide-spinner />
-        <span class="badge bg-hover text-muted">v{{ versionNo ?? '-' }}</span>
-        <span class="badge bg-hover text-muted">{{ scenes.length }} cảnh · {{ formatTimecode(totalSeconds) }}</span>
+        <NuxtLink v-if="status === 'ready'" to="/publishing" class="btn btn-sm btn-primary shrink-0">
+          <AppIcon name="upload" :size="15" aria-hidden="true" />
+          Đăng tải
+        </NuxtLink>
       </div>
 
       <p class="sr-only" aria-live="polite">{{ previewFeedback?.text }}</p>
