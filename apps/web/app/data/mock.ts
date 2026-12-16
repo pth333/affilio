@@ -7,8 +7,7 @@ export const MAIN_NAV: NavItem[] = [
   { to: '/products', label: 'Sản phẩm', icon: 'package' },
   { to: '/review', label: 'Hộp thư duyệt', icon: 'inbox', count: 12 },
   { to: '/templates', label: 'Định dạng & mẫu', icon: 'layers' },
-  { to: '/publishing', label: 'Đăng tải', icon: 'chart-no-axes-combined' },
-  { to: '/metrics', label: 'Hiệu quả', icon: 'trending-up' },
+  { to: '/publishing', label: 'Đăng tải & Hiệu quả', icon: 'chart-no-axes-combined' },
   { to: '/scripts', label: 'Kịch bản', icon: 'file-text' },
   { to: '/videos', label: 'Video', icon: 'film' },
 ];

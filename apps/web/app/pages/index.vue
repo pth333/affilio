@@ -107,7 +107,7 @@ onMounted(() => {
           </div>
           <div>
             <p class="text-muted">Video đã đăng</p>
-            <NuxtLink :to="{ path: '/metrics', query: { channel: c.id } }" class="font-semibold text-primary hover:underline">{{ formatNumber(c.published) }}</NuxtLink>
+            <NuxtLink :to="{ path: '/publishing', query: { tab: 'metrics', channel: c.id } }" class="font-semibold text-primary hover:underline">{{ formatNumber(c.published) }}</NuxtLink>
           </div>
           <div>
             <p class="text-muted">Đơn hàng</p>

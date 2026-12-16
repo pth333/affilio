@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
-// Số liệu hiệu quả chưa có nguồn thật nên tab thứ hai là lịch sử đăng, không phải mock cũ.
 import { canPublishToChannel } from '#affilio-state';
 import type { FacebookPageVideo, Platform, PublishChannel, PublishStatus } from '~/types';
 import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
-definePageMeta({ title: 'Đăng tải & hiệu quả' });
+definePageMeta({ title: 'Đăng tải & Hiệu quả' });
 
 const route = useRoute();
 const router = useRouter();
-const tab = computed(() => route.query.tab === 'history' ? 'history' : 'ready');
+const tab = computed(() => {
+  const value = route.query.tab;
+  return value === 'history' || value === 'metrics' ? value : 'ready';
+});
 const queuePage = useRoutePage('queuePage');
 const historyPage = useRoutePage('historyPage');
 const channelPage = useRoutePage('channelPage');
@@ -31,6 +33,11 @@ const { items: channelRows, pagination: channelPagination, loading: channelLoadi
 const publishableChannels = computed(() => channels.value.filter(canPublishToChannel));
 const loadFailed = computed(() => channelOptionsStatus.value === 'error' ||
   (tab.value === 'ready' ? queueFailed.value || channelFailed.value : historyFailed.value));
+const tabs = computed(() => [
+  { id: 'ready', label: 'Sẵn sàng đăng', count: queuePagination.value?.total ?? 0 },
+  { id: 'history', label: 'Lịch sử đăng', count: historyPagination.value?.total ?? 0 },
+  { id: 'metrics', label: 'Hiệu quả' },
+]);
 const submitting = ref<'channels' | 'manual' | null>(null);
 const busy = computed(() => submitting.value !== null);
 
@@ -41,11 +48,8 @@ const captionDraft = ref('');
 const hashtagDraft = ref('');
 const selectedChannelIds = ref<string[]>([]);
 
-function setTab(value: 'ready' | 'history', firstPage = false): void {
-  void router.replace({ query: {
-    ...route.query, tab: value === 'history' ? value : undefined,
-    historyPage: firstPage ? undefined : route.query.historyPage,
-  } });
+function showLatestPublications(): void {
+  void router.replace({ query: { ...route.query, tab: 'history', historyPage: undefined } });
 }
 
 // Chỉ nạp lại bản nháp khi đổi sang video khác — dữ liệu làm mới định kỳ không được xoá lựa chọn đang chỉnh.
@@ -119,7 +123,7 @@ async function publishNow(): Promise<void> {
       }
     }
     message.success(`Đã gửi yêu cầu đăng lên ${sent} kênh. Theo dõi trong Lịch sử đăng.`);
-    setTab('history', true);
+    showLatestPublications();
   } catch {
     if (sent) message.warning(`Đã gửi ${sent}/${channelIds.length} yêu cầu. Kiểm tra Lịch sử đăng trước khi thử lại.`);
   } finally {
@@ -149,7 +153,7 @@ async function recordManual(): Promise<void> {
     manualUrl.value = '';
     manualOpen.value = false;
     message.success('Đã ghi nhận video đã đăng.');
-    setTab('history', true);
+    showLatestPublications();
     await loadAll();
   } catch {
     // interceptor đã hiện lỗi
@@ -245,37 +249,29 @@ function statusClass(status: PublishStatus): string {
 
 <template>
   <PageHeader
-    title="Đăng tải"
-    description="Video đã render xong tự sang đây. Kết nối Facebook bằng OAuth để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận."
+    title="Đăng tải & Hiệu quả"
+    :description="tab === 'metrics'
+      ? 'Theo dõi lượt xem, lượt nhấp, đơn hàng và doanh thu theo số liệu nhập gần nhất của từng bài đăng.'
+      : 'Video đã render xong tự sang đây. Kết nối Facebook bằng OAuth để worker đăng trực tiếp, hoặc đăng tay rồi dán link để ghi nhận.'"
   >
     <template #actions>
-      <button class="btn" @click="loadAll"><AppIcon name="rotate-ccw" :size="16" /> Làm mới</button>
+      <button v-if="tab !== 'metrics'" class="btn" @click="loadAll"><AppIcon name="rotate-ccw" :size="16" /> Làm mới</button>
     </template>
   </PageHeader>
 
-  <p v-if="loadFailed" class="card mb-5 p-4" role="alert">Không tải được dữ liệu đăng tải. <button type="button" class="text-primary underline" @click="loadAll">Thử lại</button></p>
-
   <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-    <div class="tabs w-full sm:w-auto" role="tablist">
-      <button
-        role="tab"
-        class="tab flex-1 text-center sm:flex-none"
-        :class="{ 'tab-active': tab === 'ready' }"
-        :aria-selected="tab === 'ready'"
-        @click="setTab('ready')"
+    <nav class="tabs w-full sm:w-auto" aria-label="Đăng tải và hiệu quả">
+      <NuxtLink
+        v-for="item in tabs"
+        :key="item.id"
+        :to="{ query: { ...route.query, tab: item.id === 'ready' ? undefined : item.id } }"
+        class="tab flex-1 text-center max-sm:px-2 sm:flex-none"
+        :class="{ 'tab-active': tab === item.id }"
+        :aria-current="tab === item.id ? 'page' : undefined"
       >
-        Sẵn sàng đăng <span class="ml-1 text-muted">{{ queuePagination?.total ?? 0 }}</span>
-      </button>
-      <button
-        role="tab"
-        class="tab flex-1 text-center sm:flex-none"
-        :class="{ 'tab-active': tab === 'history' }"
-        :aria-selected="tab === 'history'"
-        @click="setTab('history')"
-      >
-        Lịch sử đăng <span class="ml-1 text-muted">{{ historyPagination?.total ?? 0 }}</span>
-      </button>
-    </div>
+        {{ item.label }} <span v-if="item.count !== undefined" class="ml-1 text-muted">{{ item.count }}</span>
+      </NuxtLink>
+    </nav>
     <label
       v-if="tab === 'ready'"
       class="flex cursor-pointer items-center gap-2 text-[0.85rem] text-muted sm:ml-auto"
@@ -284,6 +280,8 @@ function statusClass(status: PublishStatus): string {
       Chỉ video chưa đăng kênh nào
     </label>
   </div>
+
+  <p v-if="tab !== 'metrics' && loadFailed" class="card mb-5 p-4" role="alert">Không tải được dữ liệu đăng tải. <button type="button" class="text-primary underline" @click="loadAll">Thử lại</button></p>
 
   <div v-if="tab === 'ready'" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
     <p v-if="queueLoading && !current" class="text-muted">Đang tải…</p>
@@ -417,7 +415,7 @@ function statusClass(status: PublishStatus): string {
       </aside>
   </div>
 
-  <template v-else>
+  <template v-else-if="tab === 'history'">
     <section class="card mb-5 p-4 sm:p-5">
       <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0">
@@ -471,7 +469,7 @@ function statusClass(status: PublishStatus): string {
             <span class="text-[0.82rem] text-muted">
               {{ PLATFORM_LABEL[item.platform] }}
               <template v-if="item.channelId && item.channelName">
-                · <NuxtLink :to="{ path: '/metrics', query: { channel: item.channelId } }" class="text-primary hover:underline">{{ item.channelName }}</NuxtLink>
+                · <NuxtLink :to="{ query: { ...route.query, tab: 'metrics', channel: item.channelId, metricsPage: undefined } }" class="text-primary hover:underline">{{ item.channelName }}</NuxtLink>
               </template>
               · {{ formatDateTime(item.postedAt ?? item.createdAt) }}
             </span>
@@ -485,4 +483,5 @@ function statusClass(status: PublishStatus): string {
       <AppPagination :pagination="historyPagination" :disabled="historyLoading || historyFailed" label="Trang lịch sử đăng" @change="historyPage = $event" />
     </section>
   </template>
+  <PublishingMetrics v-else />
 </template>

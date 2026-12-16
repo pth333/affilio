@@ -129,7 +129,7 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
         </div>
         <div>
           <dt class="text-muted">Đã đăng</dt>
-          <dd><NuxtLink :to="{ path: '/metrics', query: { channel: channel.id } }" class="font-semibold text-primary hover:underline">{{ formatNumber(channel.published) }}</NuxtLink></dd>
+          <dd><NuxtLink :to="{ path: '/publishing', query: { tab: 'metrics', channel: channel.id } }" class="font-semibold text-primary hover:underline">{{ formatNumber(channel.published) }}</NuxtLink></dd>
         </div>
       </dl>
 

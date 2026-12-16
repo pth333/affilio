@@ -7,8 +7,9 @@ const route = useRoute();
 // Tiêu đề lấy từ definePageMeta({ title }) của từng trang.
 const pageTitle = computed(() => (typeof route.meta.title === 'string' ? route.meta.title : ''));
 const { channels, activeChannels } = useChannels();
-const selectedChannel = useChannelFilter();
-const showChannelFilter = computed(() => ['/', '/channels', '/videos', '/metrics'].includes(route.path));
+const onMetricsTab = computed(() => route.path === '/publishing' && route.query.tab === 'metrics');
+const selectedChannel = useChannelFilter(() => onMetricsTab.value ? 'metricsPage' : 'page');
+const showChannelFilter = computed(() => onMetricsTab.value || ['/', '/channels', '/videos'].includes(route.path));
 const channelSelectOptions = computed(() => {
   const items = route.path === '/' ? activeChannels.value
     : route.path === '/channels' ? channels.value.filter((channel) => Boolean(channel.archivedAt) === (route.query.tab === 'archived'))

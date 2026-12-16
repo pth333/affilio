@@ -1,4 +1,5 @@
 import type { ChannelOverviewParams } from '~/api/publish';
+import type { MaybeRefOrGetter } from 'vue';
 
 export function useChannels() {
   const request = useAsyncData('publish-channels', (_app, { signal }) => channelApi.list({ signal, silent: true }));
@@ -18,14 +19,14 @@ export function useChannelOverview(key: string, query: () => ChannelOverviewPara
   return { ...request, channels: computed(() => request.data.value?.items ?? []) };
 }
 
-export function useChannelFilter() {
+export function useChannelFilter(pageKey: MaybeRefOrGetter<string> = 'page') {
   const route = useRoute();
   const router = useRouter();
 
   return computed({
     get: () => typeof route.query.channel === 'string' && route.query.channel.length <= 64 ? route.query.channel : '',
     set: (channel: string) => {
-      void router.replace({ query: { ...route.query, channel: channel || undefined, page: undefined } });
+      void router.replace({ query: { ...route.query, channel: channel || undefined, [toValue(pageKey)]: undefined } });
     },
   });
 }
