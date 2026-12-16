@@ -205,7 +205,7 @@ async function sceneImageUrls(
   db: Db,
   workspaceId: string,
   spec: VideoSpec | undefined,
-  imageModel: string,
+  imageProvider: ProviderSet['image'],
 ): Promise<Record<string, string>> {
   const scenes = spec?.scenes ?? [];
   if (scenes.length === 0) return {};
@@ -214,6 +214,7 @@ async function sceneImageUrls(
   // Ảnh AI dùng ảnh chính của sản phẩm làm tham chiếu → khoá cache phải gồm đúng asset đó.
   const reference = spec ? await primaryProductImage(db, spec.product_id) : null;
   const referenceKey = reference ? { reference: reference.assetId } : {};
+  const imageModel = imageProvider.modelFor(Boolean(reference));
 
   const assetIds = [
     ...new Set(
@@ -323,7 +324,7 @@ async function lastDonePreview(
 export interface GetVideoDetailParams {
   workspaceId: string;
   videoId: string;
-  imageModel: string;
+  imageProvider: ProviderSet['image'];
   /** Có storage thì có thể tái tạo sceneTimings cho bản render cũ. */
   storage?: Storage;
   ffprobeBin?: string;
@@ -355,7 +356,7 @@ export async function getVideoDetail(db: Db, params: GetVideoDetailParams): Prom
   const fallback = renderTimingFallback(params, spec);
   const [imageUrls, sceneImages, sceneVideos, sceneMotionDefaults, renders, lastPreview] = await Promise.all([
     primaryImageUrlMap(db, [found.product.id]),
-    sceneImageUrls(db, params.workspaceId, spec, params.imageModel),
+    sceneImageUrls(db, params.workspaceId, spec, params.imageProvider),
     sceneVideoUrls(db, params.workspaceId, spec),
     sceneDefaultMotions(db, params.workspaceId, spec),
     bundle.version
@@ -941,7 +942,7 @@ export async function generateSceneImage(
     throw err;
   }
 
-  const sceneImages = await sceneImageUrls(db, params.workspaceId, version.spec, providers.image.model);
+  const sceneImages = await sceneImageUrls(db, params.workspaceId, version.spec, providers.image);
   return {
     versionId: result.versionId,
     versionNo: result.versionNo,
@@ -984,7 +985,7 @@ export interface VideoVersionDetail {
 /** Chi tiết một version (spec + kiểm tra) để xem trong tab lịch sử. */
 export async function getVersionDetail(
   db: Db,
-  params: { workspaceId: string; videoId: string; versionId: string; imageModel: string },
+  params: { workspaceId: string; videoId: string; versionId: string; imageProvider: ProviderSet['image'] },
 ): Promise<VideoVersionDetail> {
   const found = await findVideoWithProduct(db, { workspaceId: params.workspaceId, videoId: params.videoId });
   if (!found) throw notFound('Không tìm thấy video');
@@ -995,7 +996,7 @@ export async function getVersionDetail(
     version,
     check: bundle.check,
     isCurrent: found.video.currentVersionId === version.id,
-    sceneImages: await sceneImageUrls(db, params.workspaceId, version.spec, params.imageModel),
+    sceneImages: await sceneImageUrls(db, params.workspaceId, version.spec, params.imageProvider),
   };
 }
 

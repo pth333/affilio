@@ -78,7 +78,7 @@ export const videoController = {
     const detail = await getVideoDetail(db, {
       workspaceId: session.workspaceId,
       videoId: id,
-      imageModel: providers.image.model,
+      imageProvider: providers.image,
       storage,
       ffprobeBin: config.FFPROBE_BIN,
       ttsProvider: providers.tts.provider,
@@ -108,7 +108,7 @@ export const videoController = {
       workspaceId: session.workspaceId,
       videoId: id,
       versionId,
-      imageModel: providers.image.model,
+      imageProvider: providers.image,
     });
     return reply.status(200).send(result);
   },
