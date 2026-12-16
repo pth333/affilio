@@ -12,6 +12,7 @@ interface WatchedApproval {
   timeout: ReturnType<typeof setTimeout>;
   revision: number;
   shouldNotify: () => boolean;
+  onSettled: Set<(status: VideoStatus | null) => void>;
 }
 
 const WATCH_TIMEOUT_MS = 45 * 60_000;
@@ -19,7 +20,7 @@ const TERMINAL_STATUSES: readonly VideoStatus[] = ['pending_review', 'rejected',
 const watched = new Map<string, WatchedApproval>();
 let source: EventSource | null = null;
 
-function unwatch(item: WatchedApproval): void {
+function unwatch(item: WatchedApproval, status: VideoStatus | null): void {
   if (watched.get(item.videoId) !== item) return;
   clearTimeout(item.timeout);
   watched.delete(item.videoId);
@@ -27,6 +28,7 @@ function unwatch(item: WatchedApproval): void {
     source?.close();
     source = null;
   }
+  for (const callback of item.onSettled) callback(status);
 }
 
 async function detailOf(videoId: string) {
@@ -51,7 +53,7 @@ async function sync(item: WatchedApproval, status?: VideoStatus): Promise<void> 
   } else if (!TERMINAL_STATUSES.includes(current)) {
     return;
   }
-  unwatch(item);
+  unwatch(item, current);
 }
 
 function ensureSource(): void {
@@ -75,16 +77,28 @@ function ensureSource(): void {
 }
 
 export function useApprovalWatch() {
-  function watchApproval(videoId: string, productName: string, shouldNotify = () => true): void {
-    if (!videoId || watched.has(videoId)) return;
+  function watchApproval(
+    videoId: string,
+    productName: string,
+    shouldNotify = () => true,
+    onSettled?: (status: VideoStatus | null) => void,
+  ): () => void {
+    if (!videoId) return () => undefined;
+    const existing = watched.get(videoId);
+    if (existing) {
+      if (onSettled) existing.onSettled.add(onSettled);
+      return () => { if (onSettled) existing.onSettled.delete(onSettled); };
+    }
     const item: WatchedApproval = {
       videoId, productName, revision: 0, shouldNotify,
-      timeout: setTimeout(() => unwatch(item), WATCH_TIMEOUT_MS),
+      onSettled: new Set(onSettled ? [onSettled] : []),
+      timeout: setTimeout(() => unwatch(item, null), WATCH_TIMEOUT_MS),
     };
     watched.set(videoId, item);
     ensureSource();
     // Nếu dùng lại kết nối đang mở thì sẽ không có sự kiện open cho video mới.
     if (source?.readyState === EventSource.OPEN) void sync(item);
+    return () => { if (onSettled) item.onSettled.delete(onSettled); };
   }
 
   return { watchApproval };

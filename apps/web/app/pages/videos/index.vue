@@ -37,7 +37,24 @@ const { items, pagination, loading, failed: loadFailed, refresh: loadVideos } = 
   videoApi.getVideos({
     page, limit: 30, group: 'library', status: statusVideo.value || undefined, channelId: channelFilter.value || undefined,
   }, { silent }), [statusVideo, channelFilter]);
-const retryingId = ref<string | null>(null);
+const listView = computed(() => JSON.stringify([page.value, statusVideo.value, channelFilter.value]));
+interface VideoRetry {
+  row: VideoListItemView;
+  index: number;
+  view: string;
+  targetId: string;
+  unsubscribe?: () => void;
+}
+const retries = reactive(new Map<string, VideoRetry>());
+
+const displayedItems = computed(() => {
+  const pending = [...retries.values()].filter((retry) => retry.view === listView.value);
+  if (!pending.length) return items.value;
+  const pendingIds = new Set(pending.flatMap(({ row, targetId }) => [row.id, targetId]));
+  const rows = items.value.filter(({ id }) => !pendingIds.has(id));
+  for (const { row, index } of pending.sort((a, b) => a.index - b.index)) rows.splice(index, 0, row);
+  return rows;
+});
 
 const { watchApproval } = useApprovalWatch();
 const reviewStore = useReviewStore();
@@ -75,27 +92,42 @@ function handleVideoCreated(): void {
  * - Chưa có phiên bản (lỗi ở bước viết kịch bản) → tạo video mới từ cùng sản phẩm.
  */
 async function retryVideo(item: VideoListItemView): Promise<void> {
-  if (retryingId.value) return;
-  retryingId.value = item.id;
+  if (retries.has(item.id)) return;
+  const retry = reactive<VideoRetry>({
+    row: item,
+    index: displayedItems.value.findIndex(({ id }) => id === item.id),
+    view: listView.value,
+    targetId: item.id,
+  });
+  retries.set(item.id, retry);
+
   try {
     if (item.currentVersionId) {
       await videoApi.submitReview(item.id, { versionId: item.currentVersionId, decision: 'approve' });
-      watchApproval(item.id, item.productName);
-      message.success(`Đã gửi tạo lại video cho “${item.productName}” - đang render lại bản cuối.`);
+      message.success(`Đã gửi tạo lại video cho “${item.productName}”.`);
     } else {
       const created = await videoApi.createVideo({ productId: item.productId, templateId: item.templateId ?? undefined, channelId: item.channelId ?? undefined });
-      watchApproval(created.video.id, item.productName);
-      message.success(`Đã tạo video mới cho “${item.productName}” - AI đang viết kịch bản.`);
+      retry.targetId = created.video.id;
+      message.success(`Đã gửi tạo lại video cho “${item.productName}”. AI đang chuẩn bị bản xem trước.`);
     }
-    // Bỏ lọc để thấy video vừa tạo/đang render; nếu đang xem tất cả thì tải lại tại chỗ.
-    if (statusVideo.value === '') await loadVideos(true);
-    else applyStatus('');
-    await reviewStore.refreshInbox();
   } catch {
-    // Interceptor đã báo lỗi. Không ghi đè trạng thái lấy từ API.
-  } finally {
-    retryingId.value = null;
+    // Interceptor đã báo lỗi. Giữ video và mở lại nút thử.
+    retries.delete(item.id);
+    return;
   }
+
+  retry.unsubscribe = watchApproval(retry.targetId, item.productName, undefined, (status) => {
+    if (status === 'pending_review') message.success(`Video “${item.productName}” đã có bản xem trước trong Hộp thư duyệt.`);
+    if (status === 'rejected_auto' || status === 'rejected') message.warning(`Video “${item.productName}” chưa qua bước duyệt.`);
+    if (status === null) message.warning(`Video “${item.productName}” chưa có kết quả. Xem trạng thái mới nhất trong Hộp thư duyệt.`);
+    // Tải trạng thái cuối khi hàng tạm vẫn còn để tránh hiện lại dữ liệu lỗi đã cũ.
+    void loadVideos(true).finally(() => retries.delete(item.id));
+  });
+  if (!retries.has(item.id)) {
+    retry.unsubscribe();
+    return;
+  }
+  void reviewStore.refreshInbox();
 }
 
 // Popup tạo video dùng chung toàn app: khi tạo xong thì tải lại/bỏ lọc để thấy video mới.
@@ -122,6 +154,8 @@ useRealtimeEvents((event) => {
 
 onBeforeUnmount(() => {
   if (refreshTimer) clearTimeout(refreshTimer);
+  for (const retry of retries.values()) retry.unsubscribe?.();
+  retries.clear();
 });
 </script>
 
@@ -166,8 +200,8 @@ onBeforeUnmount(() => {
     </div>
 
     <UTable
-      v-if="!loadFailed || items.length"
-      :data="items"
+      v-if="!loadFailed || displayedItems.length"
+      :data="displayedItems"
       :columns="columns"
       :ui="TABLE_UI"
       :loading="loading"
@@ -187,7 +221,7 @@ onBeforeUnmount(() => {
             </NuxtLink>
             <div v-if="row.original.channelName" class="text-[0.8rem] text-muted">Kênh · {{ row.original.channelName }}</div>
             <div class="text-[0.8rem] text-muted">{{ row.original.id }}</div>
-            <div v-if="row.original.failedReason" class="text-[0.85rem] text-bad">
+            <div v-if="row.original.failedReason && !retries.has(row.original.id)" class="text-[0.85rem] text-bad">
               {{ videoErrorMessage(row.original.failedReason, row.original.failedStep) }}
             </div>
           </div>
@@ -205,8 +239,8 @@ onBeforeUnmount(() => {
       </template>
 
       <template #status-cell="{ row }">
-        <span v-if="retryingId === row.original.id" class="inline-flex items-center gap-1.5 text-[0.82rem] text-muted">
-          <AppIcon name="rotate-ccw" :size="13" class="animate-spin" />
+        <span v-if="retries.has(row.original.id)" role="status" class="inline-flex items-center gap-1.5 text-[0.82rem] text-muted">
+          <AppIcon name="rotate-ccw" :size="13" class="motion-safe:animate-spin" />
           Đang tạo lại…
         </span>
         <StatusBadge v-else :status="row.original.status" />
@@ -224,13 +258,13 @@ onBeforeUnmount(() => {
             class="icon-btn size-8 text-warn hover:bg-warn-soft disabled:opacity-40"
             :title="row.original.currentVersionId ? 'Tạo lại video' : 'Tạo video mới từ sản phẩm này'"
             :aria-label="row.original.currentVersionId ? 'Tạo lại video' : 'Tạo video mới từ sản phẩm này'"
-            :disabled="retryingId !== null"
+            :disabled="retries.has(row.original.id)"
             @click="retryVideo(row.original)"
           >
             <AppIcon
               name="rotate-ccw"
               :size="17"
-              :class="retryingId === row.original.id ? 'animate-spin' : ''"
+              :class="retries.has(row.original.id) ? 'motion-safe:animate-spin' : ''"
             />
           </button>
           <NuxtLink

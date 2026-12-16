@@ -35,13 +35,15 @@ afterEach(() => {
 it('kết quả API chậm không ghi đè sự kiện SSE mới hơn hoặc báo hai lần', async () => {
   const pending = Promise.withResolvers<unknown>();
   mocks.detail.mockReturnValueOnce(pending.promise);
-  useApprovalWatch().watchApproval('a', 'A');
+  const settled = vi.fn();
+  useApprovalWatch().watchApproval('a', 'A', undefined, settled);
   FakeSource.latest.video('a', 'failed');
   FakeSource.latest.video('a', 'ready');
   pending.resolve({ video: { status: 'failed' } });
   await vi.advanceTimersByTimeAsync(0);
   expect(mocks.success).toHaveBeenCalledOnce();
   expect(mocks.error).not.toHaveBeenCalled();
+  expect(settled).toHaveBeenCalledExactlyOnceWith('ready');
   expect(FakeSource.latest.close).toHaveBeenCalledOnce();
 });
 
@@ -76,7 +78,25 @@ it('đồng bộ khi thêm vào kết nối đang mở, không bỏ theo dõi sa
 });
 
 it('tự đóng kết nối sau 45 phút ngay cả khi không có sự kiện', () => {
-  useApprovalWatch().watchApproval('a', 'A');
+  const settled = vi.fn();
+  useApprovalWatch().watchApproval('a', 'A', undefined, settled);
   vi.advanceTimersByTime(45 * 60_000);
+  expect(settled).toHaveBeenCalledExactlyOnceWith(null);
   expect(FakeSource.latest.close).toHaveBeenCalledOnce();
+});
+
+it('cho hàng đang tạo lại nhận kết quả từ kết nối đang theo dõi cùng video', () => {
+  const { watchApproval } = useApprovalWatch();
+  const settled = vi.fn();
+  const removed = vi.fn();
+  watchApproval('a', 'A');
+  watchApproval('a', 'A', undefined, settled);
+  const unsubscribe = watchApproval('a', 'A', undefined, removed);
+  unsubscribe();
+
+  FakeSource.latest.video('a', 'rendering');
+  expect(settled).not.toHaveBeenCalled();
+  FakeSource.latest.video('a', 'pending_review');
+  expect(settled).toHaveBeenCalledExactlyOnceWith('pending_review');
+  expect(removed).not.toHaveBeenCalled();
 });
