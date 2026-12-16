@@ -57,6 +57,13 @@
       "when": 1797073994329,
       "tag": "0007_nebulous_susan_delgado",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797429963372,
+      "tag": "0008_remove_jobs_and_scene_cache",
+      "breakpoints": true
     }
   ]
 }

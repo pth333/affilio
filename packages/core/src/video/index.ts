@@ -5,7 +5,6 @@ import {
   auditLog,
   batchItem,
   experimentVariant,
-  jobs,
   publication,
   review,
   video,
@@ -216,9 +215,8 @@ async function deleteRejectedVideo(tx: Tx, videoId: string): Promise<void> {
     .where(eq(experimentVariant.videoId, videoId))
     .limit(1);
   if (published || inExperiment) return;
-  // Hai bảng cũ (hàng đợi Postgres, lô video) còn tham chiếu video: bỏ liên kết trước khi xoá.
+  // Bỏ liên kết với lô trước khi xoá video.
   await tx.update(batchItem).set({ videoId: null }).where(eq(batchItem.videoId, videoId));
-  await tx.update(jobs).set({ videoId: null }).where(eq(jobs.videoId, videoId));
   await tx.delete(video).where(eq(video.id, videoId));
 }
 

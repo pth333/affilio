@@ -176,22 +176,6 @@ export const productImage = pgTable(
   ],
 );
 
-export const sceneCache = pgTable(
-  'scene_cache',
-  {
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspace.id),
-    sceneHash: text('scene_hash').notNull(),
-    assetId: text('asset_id')
-      .notNull()
-      .references(() => asset.id),
-    presetVersion: integer('preset_version').notNull(),
-    lastUsedAt: tsz('last_used_at').defaultNow().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.sceneHash] })],
-);
-
 // ───────────────────────── Lô (khai báo trước video vì video tham chiếu) ─────────────────────────
 
 export const batch = pgTable(
@@ -466,45 +450,6 @@ export const batchItem = pgTable(
       .default('queued'),
   },
   (t) => [primaryKey({ columns: [t.batchId, t.productId] })],
-);
-
-/**
- * @deprecated Hàng đợi Postgres cũ — luồng xử lý đã chuyển sang Temporal (packages/core/src/temporal).
- * Giữ bảng để không mất lịch sử; xoá bằng migration riêng khi đã chắc không cần.
- */
-export const JOB_QUEUES = ['llm', 'render'] as const;
-export type JobQueue = (typeof JOB_QUEUES)[number];
-export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number];
-
-export const jobs = pgTable(
-  'jobs',
-  {
-    id: text('id').primaryKey(),
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspace.id),
-    queue: text('queue', { enum: JOB_QUEUES }).notNull(),
-    type: text('type').notNull(),
-    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
-    status: text('status', { enum: JOB_STATUSES }).notNull().default('queued'),
-    priority: integer('priority').notNull().default(0),
-    attempts: integer('attempts').notNull().default(0),
-    maxAttempts: integer('max_attempts').notNull().default(3),
-    runAfter: tsz('run_after').defaultNow().notNull(),
-    lockedBy: text('locked_by'),
-    lockedUntil: tsz('locked_until'),
-    idempotencyKey: text('idempotency_key').unique(),
-    lastError: text('last_error'),
-    videoId: text('video_id').references(() => video.id),
-    batchId: text('batch_id').references(() => batch.id),
-    createdAt: createdAt(),
-    finishedAt: tsz('finished_at'),
-  },
-  (t) => [
-    index('jobs_claim_idx').on(t.queue, t.priority, t.runAfter).where(sql`status = 'queued'`),
-    index('jobs_status_locked_idx').on(t.status, t.lockedUntil),
-  ],
 );
 
 // ───────────────────────── AI và chi phí ─────────────────────────
