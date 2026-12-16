@@ -17,7 +17,11 @@ const channelOptions = computed(() => [
   { value: '', label: 'Không gán kênh' },
   ...activeChannels.value.map((channel) => ({ value: channel.id, label: channel.name, description: PLATFORM_LABEL[channel.platform] })),
 ]);
-const channelId = ref('');
+const channelChoice = ref<string | null>(null);
+const channelId = computed({
+  get: () => channelChoice.value ?? activeChannels.value.find((channel) => channel.id === filterChannel.value)?.id ?? '',
+  set: (id: string) => { channelChoice.value = id; },
+});
 const tab = ref<Tab>('existing');
 const scripts = ref<ScriptListItemView[]>([]);
 const loadingScripts = ref(false);
@@ -101,8 +105,8 @@ watch(
     clearNarration();
     if (!open) return;
     tab.value = props.preset.productId || props.preset.mode === 'batch' ? 'ai' : 'existing';
-    const currentFilter = activeChannels.value.find((channel) => channel.id === filterChannel.value);
-    channelId.value = props.preset.channelId ?? currentFilter?.id ?? '';
+    channelChoice.value = props.preset.channelId ?? null;
+    void refreshChannels({ dedupe: 'defer' });
     keyword.value = '';
     selectedIds.value = [];
     expandedProductId.value = null;
@@ -181,17 +185,15 @@ function handleAiSubmitted(count: number, batchId?: string): void {
       <!-- Kênh đăng video -->
       <section>
         <label class="form-label" for="video-channel">Kênh sáng tạo</label>
-        <div class="relative">
-          <AppSelect
-            button-id="video-channel"
-            v-model="channelId"
-            :options="channelOptions"
-            :disabled="busy"
-            class="w-full"
-            button-class="h-11 font-medium"
-          />
-          <AppIcon name="chevron-down" :size="16" class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
-        </div>
+        <AppSelect
+          v-model="channelId"
+          button-id="video-channel"
+          aria-label="Kênh sáng tạo"
+          :options="channelOptions"
+          :disabled="busy"
+          class="w-full"
+          button-class="h-11 font-medium"
+        />
         <p v-if="selectedChannel" class="form-hint flex flex-wrap items-center gap-x-2 gap-y-1">
           <AppIcon name="layers" :size="14" class="text-primary" />
           <span>{{ [selectedChannel.account, selectedChannel.category, selectedChannel.series, selectedChannel.tone].filter(Boolean).join(' · ') || PLATFORM_LABEL[selectedChannel.platform] }}</span>
@@ -202,6 +204,7 @@ function handleAiSubmitted(count: number, batchId?: string): void {
         </p>
         <p v-else-if="channelStatus !== 'success'" class="form-hint" role="status">Đang tải kênh…</p>
         <p v-else-if="channelUnavailable" class="form-hint">Kênh đã chọn không còn hoạt động. Hãy chọn kênh khác.</p>
+        <p v-else-if="activeChannels.length === 0" class="form-hint">Chưa có kênh đang hoạt động.</p>
       </section>
 
       <div v-if="preset.mode !== 'batch'" class="flex gap-1 rounded-xl bg-hover p-1" role="tablist">
