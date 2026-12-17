@@ -1,6 +1,6 @@
 import type { ChannelRow, Publisher } from '#src/publish/index.ts';
 
-export const FB_GRAPH_VERSION = 'v23.0';
+export const FB_GRAPH_VERSION = 'v27.0';
 
 export interface FacebookCredentials {
   pageId?: string;
