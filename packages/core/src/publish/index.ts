@@ -344,16 +344,19 @@ export async function createPublication(db: Db, input: CreatePublicationInput): 
 export interface PublicationForWorker {
   publication: PublicationRow;
   channel: ChannelRow | null;
+  affiliateUrl: string | null;
   /** Khóa mp4 final của đúng phiên bản đã đăng. */
   videoStorageKey: string | null;
 }
 
-/** Nạp dữ liệu worker cần: bản ghi đăng + kênh + khóa tệp mp4 final. */
+/** Nạp bản ghi đăng, kênh, link affiliate và khóa tệp mp4 final cho worker. */
 export async function loadPublicationForWorker(db: Db, publicationId: string): Promise<PublicationForWorker | null> {
   const [row] = await db
-    .select({ publication, channel })
+    .select({ publication, channel, affiliateUrl: product.affiliateUrl })
     .from(publication)
     .leftJoin(channel, eq(channel.id, publication.channelId))
+    .leftJoin(video, and(eq(video.id, publication.videoId), eq(video.workspaceId, publication.workspaceId)))
+    .leftJoin(product, and(eq(product.id, video.productId), eq(product.workspaceId, publication.workspaceId)))
     .where(eq(publication.id, publicationId));
   if (!row) return null;
   const [final] = await db
@@ -367,7 +370,7 @@ export async function loadPublicationForWorker(db: Db, publicationId: string): P
         eq(render.status, 'done'),
       ),
     );
-  return { publication: row.publication, channel: row.channel ?? null, videoStorageKey: final?.storageKey ?? null };
+  return { ...row, videoStorageKey: final?.storageKey ?? null };
 }
 
 /** Chuyển queued/uploading/failed → uploading để worker bắt đầu (gọi lại được khi Temporal retry). */

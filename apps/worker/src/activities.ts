@@ -884,6 +884,16 @@ export function createActivities(deps: WorkerDeps) {
         const completed = await completePublication(db, { publicationId, externalId: result.externalId, url: result.url });
         if (!completed) return { kind: 'skipped', reason: 'lượt đăng đã được xác nhận' };
         log.info({ publicationId, platform: loaded.publication.platform, url: result.url }, 'đã đăng video lên kênh');
+        const affiliateUrl = loaded.affiliateUrl?.trim();
+        if (publisher.comment && affiliateUrl) {
+          await publisher.comment({
+            externalId: result.externalId,
+            message: affiliateUrl,
+            signal: ctx.cancellationSignal,
+          }).catch((err: unknown) => {
+            log.warn({ publicationId, externalId: result.externalId, err }, 'đăng bình luận link affiliate lỗi');
+          });
+        }
         return { kind: 'published' };
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);

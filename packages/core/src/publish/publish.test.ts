@@ -90,6 +90,38 @@ describe('createPublisher', () => {
     vi.unstubAllGlobals();
   });
 
+  it('dùng token của Page để bình luận link vào đúng video Facebook', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 'comment_1' }));
+    vi.stubGlobal('fetch', fetchImpl);
+    const publisher = createPublisher(channelRow({
+      platform: 'facebook',
+      credentials: { pageId: 'page_1', accessToken: 'tok_1', graphVersion: 'v26.0' },
+    }));
+    const link = 'https://shop.example/item?affiliate=test&id=123';
+    const signal = new AbortController().signal;
+
+    expect(publisher.comment).toBeDefined();
+    await expect(publisher.comment?.({ externalId: 'video_1', message: link, signal })).resolves.toBe('comment_1');
+
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe('https://graph.facebook.com/v26.0/video_1/comments');
+    expect(init).toMatchObject({ method: 'POST', headers: { authorization: 'Bearer tok_1' }, signal });
+    expect((init?.body as URLSearchParams).get('message')).toBe(link);
+  });
+
+  it('báo lỗi của Facebook khi Page không đăng được bình luận', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({ error: { message: 'Requires pages_manage_engagement' } }, { status: 403 }),
+    ));
+    const publisher = createPublisher(channelRow({
+      platform: 'facebook',
+      credentials: { pageId: 'page_1', accessToken: 'tok_1' },
+    }));
+
+    await expect(publisher.comment?.({ externalId: 'video_1', message: 'https://shop.example/item' }))
+      .rejects.toThrow('Requires pages_manage_engagement');
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });

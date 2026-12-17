@@ -20,4 +20,5 @@ export interface PublishResult {
 
 export interface Publisher {
   publish(request: PublishRequest): Promise<PublishResult>;
+  comment?(request: { externalId: string; message: string; signal?: AbortSignal | undefined }): Promise<string>;
 }

@@ -1,3 +1,4 @@
+import { postFacebookVideoComment } from '#src/publish/platforms/facebook/comments.ts';
 import { FB_GRAPH_VERSION } from '#src/publish/platforms/facebook/constants.ts';
 import { readFacebookPageCredentials } from '#src/publish/platforms/facebook/credentials.ts';
 import type { ChannelRow, Publisher } from '#src/publish/types.ts';
@@ -27,6 +28,9 @@ export function createFacebookPublisher(channel: ChannelRow): Publisher {
         throw new Error(`Facebook lỗi ${res.status}: ${json?.error?.message ?? 'không rõ lý do'}`);
       }
       return { externalId: json.id, url: `https://www.facebook.com/${json.id}` };
+    },
+    comment({ externalId, message, signal }) {
+      return postFacebookVideoComment({ videoId: externalId, message, accessToken, version, signal });
     },
   };
 }

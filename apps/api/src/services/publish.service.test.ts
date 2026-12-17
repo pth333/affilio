@@ -23,6 +23,11 @@ describe('Facebook OAuth callback', () => {
     WEB_APP_URL: 'https://affilio.example',
   };
 
+  it('xin quyền bình luận khi kết nối Facebook với scope mặc định', () => {
+    const { url } = facebookOAuthStart(config, { workspaceId: 'workspace-1', userId: 'user-1' });
+    expect(new URL(url).searchParams.get('scope')?.split(',')).toContain('pages_manage_engagement');
+  });
+
   it.each(['/channels', '/publishing', undefined] as const)('quay về đúng trang khi returnTo là %s', async (returnTo) => {
     const settings = { ...config, WEB_APP_URL: 'https://affilio.example/publishing' };
     const session = { workspaceId: 'workspace-1', userId: 'user-1' };
