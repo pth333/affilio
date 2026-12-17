@@ -10,7 +10,7 @@ describe('Facebook OAuth callback', () => {
     FB_APP_SECRET: 'test-secret',
     FB_OAUTH_REDIRECT: 'https://affilio.example/api/channels/facebook/oauth/callback',
     FB_OAUTH_SCOPES: '',
-    FB_GRAPH_VERSION: 'v23.0',
+    FB_GRAPH_VERSION: 'v27.0',
     CREDENTIALS_KEY: undefined,
     WEB_APP_URL: 'https://affilio.example',
   };

@@ -10,7 +10,7 @@ import {
   verifyOAuthState,
 } from '#src/publish/index.ts';
 
-const config = { appId: 'app_1', appSecret: 'secret_1', redirectUri: 'http://localhost:3100/cb', graphVersion: 'v23.0' };
+const config = { appId: 'app_1', appSecret: 'secret_1', redirectUri: 'http://localhost:3100/cb', graphVersion: 'v27.0' };
 
 describe('OAuth state', () => {
   it('ký rồi verify đúng workspace', () => {
@@ -39,7 +39,7 @@ describe('Facebook OAuth API', () => {
       state: 'state_1',
       scopes: ['pages_show_list', 'pages_manage_posts'],
     });
-    expect(url).toContain('facebook.com/v23.0/dialog/oauth');
+    expect(url).toContain('facebook.com/v27.0/dialog/oauth');
     expect(url).toContain('client_id=app_1');
     expect(url).toContain('state=state_1');
     expect(url).toContain('scope=pages_show_list%2Cpages_manage_posts');
