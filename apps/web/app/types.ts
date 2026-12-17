@@ -430,7 +430,6 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   shopee: 'Shopee Video',
 };
 
-/** Kênh đã nối để đăng video: `stub` = chưa có API thật (chạy thử), `oauth` = đã có token nền tảng. */
 export interface ChannelProfile {
   category: string | null;
   series: string | null;
@@ -443,7 +442,6 @@ export interface PublishChannel extends ChannelProfile {
   platform: Platform;
   name: string;
   account: string | null;
-  mode: 'stub' | 'oauth';
   status: ChannelStatus;
   archivedAt: string | null;
   lastUsedAt: string | null;

@@ -60,12 +60,12 @@ export const publishController = {
     return reply.send(await editChannel(db, session.workspaceId, id, body));
   },
 
-  /** Nối kênh mới; dán accessToken khi đã có app OAuth, bỏ trống thì tạo kênh stub để chạy thử. */
+  /** Nối kênh mới bằng token của nền tảng. */
   async connectChannel(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { db, config, session } = req.server.deps;
     const body = validate(connectChannelSchema, req.body);
     const channel = await connectChannel(db, session.workspaceId, body, { credentialsKey: config.CREDENTIALS_KEY });
-    req.log.info({ channelId: channel.id, platform: channel.platform, mode: channel.mode }, 'đã nối kênh');
+    req.log.info({ channelId: channel.id, platform: channel.platform }, 'đã nối kênh');
     return reply.status(201).send(channel);
   },
 

@@ -285,13 +285,12 @@ export const templateListQuerySchema = numberedPageQuerySchema.extend({ tab: z.e
 
 // ───────────────────────── Đăng tải ─────────────────────────
 
-/** Nối một kênh: chưa có OAuth thì tạo kênh `stub` để chạy thử toàn bộ luồng đăng. */
+/** Nối kênh thủ công bằng token của nền tảng. */
 export const connectChannelSchema = z.object({
   platform: z.enum(PLATFORMS),
   name: z.string().trim().min(1).max(80),
   account: z.string().trim().max(80).optional(),
-  /** Dán token của nền tảng khi đã có app OAuth; bỏ trống = kênh stub. */
-  accessToken: z.string().trim().min(1).max(4000).optional(),
+  accessToken: z.string().trim().min(1).max(4000),
   refreshToken: z.string().trim().min(1).max(4000).optional(),
 });
 export type ConnectChannelInput = z.infer<typeof connectChannelSchema>;

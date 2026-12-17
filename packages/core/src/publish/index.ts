@@ -1,4 +1,4 @@
-import { PUBLICATION_EVENTS, PUBLISHABLE_VIDEO_STATUSES, canPublishToChannel } from '#src/state.ts';
+import { PUBLICATION_EVENTS, PUBLISHABLE_VIDEO_STATUSES, canPublishToChannel, supportsDirectPublishing } from '#src/state.ts';
 import {
   and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { pageBounds, type Db, type Executor } from '#src/db/index.ts';
@@ -19,9 +19,6 @@ import {
   usesAi, type VideoSpec } from '#src/spec/schema.ts';
 import { createFacebookPublisher } from '#src/publish/facebook.ts';
 import { notifyRealtime } from '#src/events/index.ts';
-import { createShopeePublisher } from '#src/publish/shopee.ts';
-import { createTiktokPublisher } from '#src/publish/tiktok.ts';
-import { createYoutubePublisher } from '#src/publish/youtube.ts';
 import { decryptCredentials, parseCredentialsKey } from '#src/publish/credentials.ts';
 import {
   transitionVideo } from '#src/video/index.ts';
@@ -34,8 +31,7 @@ export * from '#src/publish/facebook.ts';
  * Xuất bản: hàng đợi video đã render xong, kênh đã nối, và bản ghi `publication`.
  *
  * Luồng: video `ready` → tạo `publication` (queued) → worker lấy mp4 final từ Storage, gọi
- * publisher của kênh → `published` + video chuyển `published`. Chưa có adapter nền tảng thật thì
- * dùng `StubPublisher` (kênh mode `stub`) để toàn bộ luồng chạy được khi dev.
+ * publisher của kênh → `published` + video chuyển `published`.
  */
 
 export type ChannelRow = typeof channel.$inferSelect;
@@ -81,9 +77,7 @@ export interface CreateChannelInput {
   platform: Platform;
   name: string;
   account?: string | null;
-  /** `stub` = chưa có API thật; `oauth` = đã dán token nền tảng. */
-  mode?: 'stub' | 'oauth';
-  credentials?: Record<string, unknown>;
+  credentials: Record<string, unknown>;
 }
 
 export async function listChannels(db: Db, workspaceId: string): Promise<ChannelRow[]> {
@@ -141,16 +135,14 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
       platform: input.platform,
       name: input.name,
       account: input.account ?? null,
-      mode: input.mode ?? 'stub',
-      credentials: input.credentials ?? {},
+      credentials: input.credentials,
       status: 'connected',
     })
     .onConflictDoUpdate({
       target: [channel.workspaceId, channel.platform, channel.name],
       set: {
         account: input.account ?? null,
-        mode: input.mode ?? 'stub',
-        credentials: input.credentials ?? {},
+        credentials: input.credentials,
         status: 'connected',
       },
     })
@@ -188,38 +180,14 @@ export interface Publisher {
   publish(request: PublishRequest): Promise<PublishResult>;
 }
 
-/** Adapter giả lập: chạy được toàn bộ luồng khi chưa có credential nền tảng thật. */
-const stubPublisher: Publisher = {
-  async publish(request) {
-    return {
-      externalId: `stub_${newId('publication').slice(-12)}`,
-      url: `https://stub.affilio.local/${request.platform}/stub`,
-    };
-  },
-};
-
-/** Adapter thật của từng nền tảng; thêm platform mới = thêm file + đăng ký ở đây. */
-const ADAPTERS: Record<Platform, (channel: ChannelRow) => Publisher> = {
-  facebook: createFacebookPublisher,
-  tiktok: createTiktokPublisher,
-  youtube: createYoutubePublisher,
-  shopee: createShopeePublisher,
-};
-
-/**
- * Publisher theo kênh: stub thì dùng adapter giả lập cho mọi platform; mode oauth thì
- * chọn adapter thật theo `platform`. Credential lưu trong DB có thể đã mã hoá — giải mã
- * bằng `credentialsKey` (env `CREDENTIALS_KEY`) trước khi đưa cho adapter.
- */
+/** Chọn adapter theo kênh và giải mã credential bằng `credentialsKey` nếu cần. */
 export function createPublisher(row: ChannelRow, options: { credentialsKey?: string | undefined } = {}): Publisher {
-  if (row.mode === 'stub') return stubPublisher;
-  const channel: ChannelRow = {
+  if (!supportsDirectPublishing(row.platform)) throw new Error(`đăng trực tiếp lên ${row.platform} chưa hỗ trợ`);
+  if (!canPublishToChannel(row)) throw new Error(`kênh "${row.name}" không còn khả dụng để đăng trực tiếp`);
+  return createFacebookPublisher({
     ...row,
     credentials: decryptCredentials(row.credentials, parseCredentialsKey(options.credentialsKey)),
-  };
-  const factory = ADAPTERS[channel.platform];
-  if (!factory) throw new Error(`chưa có adapter cho nền tảng ${channel.platform}`);
-  return factory(channel);
+  });
 }
 
 // ───────────────────────── Hàng đợi đăng ─────────────────────────
@@ -373,6 +341,9 @@ export async function createPublication(db: Db, input: CreatePublicationInput): 
     if (!canPublishToChannel(ch)) return { ok: false, reason: 'invalid', message: `kênh "${ch.name}" đang ${ch.status}` };
     if (platform && platform !== ch.platform) {
       return { ok: false, reason: 'channel_mismatch', message: `kênh "${ch.name}" là ${ch.platform}, không phải ${platform}` };
+    }
+    if (!supportsDirectPublishing(ch.platform)) {
+      return { ok: false, reason: 'invalid', message: `đăng trực tiếp lên ${ch.platform} chưa hỗ trợ` };
     }
     platform = ch.platform;
     account = ch.account;

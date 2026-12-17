@@ -29,14 +29,15 @@ async function connectFacebook(): Promise<void> {
 
 async function connect(): Promise<void> {
   const channelName = name.value.trim();
-  if (!channelName || busy.value) return;
+  const token = accessToken.value.trim();
+  if (!channelName || !token || busy.value) return;
   busy.value = true;
   try {
     const channel = await channelApi.connect({
       platform: platform.value,
       name: channelName,
       account: account.value.trim() || undefined,
-      accessToken: accessToken.value.trim() || undefined,
+      accessToken: token,
     });
     name.value = '';
     account.value = '';
@@ -74,11 +75,11 @@ async function connect(): Promise<void> {
           <input v-model="account" class="field w-full" placeholder="@tentaikhoan" maxlength="80" :disabled="busy" />
         </label>
         <label>
-          <span class="form-label">Access token (tùy chọn)</span>
-          <input v-model="accessToken" class="field w-full" type="password" autocomplete="off" maxlength="4000" :disabled="busy" />
+          <span class="form-label">Access token</span>
+          <input v-model="accessToken" class="field w-full" type="password" autocomplete="off" maxlength="4000" required :disabled="busy" />
         </label>
-        <p class="text-[0.78rem] text-muted">Để trống token để tạo kênh chạy thử. Hiện hỗ trợ đăng trực tiếp lên Facebook.</p>
-        <button type="submit" class="btn w-full" :disabled="busy || !name.trim()">
+        <p class="text-[0.78rem] text-muted">Hiện hỗ trợ đăng trực tiếp lên Facebook.</p>
+        <button type="submit" class="btn w-full" :disabled="busy || !name.trim() || !accessToken.trim()">
           <AppIcon name="plus" :size="16" /> {{ busy && !startingFacebook ? 'Đang kết nối…' : 'Thêm kênh' }}
         </button>
       </form>

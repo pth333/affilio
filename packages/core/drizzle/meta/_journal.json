@@ -64,6 +64,13 @@
       "when": 1797429963372,
       "tag": "0008_remove_jobs_and_scene_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797518895970,
+      "tag": "0009_remove_stub_publishers",
+      "breakpoints": true
     }
   ]
 }

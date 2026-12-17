@@ -6,7 +6,7 @@ import { loadConfig } from '#src/config/index.ts';
 import { createDb } from '#src/db/index.ts';
 import { ensureDefaultWorkspace } from '#src/db/seed.ts';
 import { newId } from '#src/db/id.ts';
-import { asset, channel, metricSnapshot, product, publication, render, video, videoVersion } from '#src/db/schema.ts';
+import { asset, metricSnapshot, product, publication, render, video, videoVersion } from '#src/db/schema.ts';
 import { runFfmpeg } from '#src/render/index.ts';
 import { SPEC_SCHEMA_VERSION, validateSpec, type VideoSpec } from '#src/spec/index.ts';
 import { specHash } from '#src/spec/hash.ts';
@@ -15,7 +15,7 @@ import { createStorage } from '#src/storage/index.ts';
 
 /**
  * Seed dữ liệu demo cho màn **Đăng tải** (khi AI hết neuron, chưa có video ready):
- * 2 video `ready` có mp4 final thật trong Storage + 1 kênh stub + 1 lần đăng kèm số liệu.
+ * Tạo hai video `ready` có MP4 bản final trong Storage.
  * Chạy: `pnpm seed:publish` (idempotent — chạy lại không nhân đôi).
  * Xoá: `pnpm seed:publish --clean`.
  */
@@ -135,29 +135,6 @@ async function ensureDemoProduct(name: string, category: string, price: number):
   return row.id;
 }
 
-async function ensureChannel(): Promise<string> {
-  const [existing] = await db
-    .select({ id: channel.id })
-    .from(channel)
-    .where(and(eq(channel.workspaceId, ctx.workspaceId), eq(channel.name, 'Page demo (stub)')));
-  if (existing) return existing.id;
-  const [row] = await db
-    .insert(channel)
-    .values({
-      id: newId('channel'),
-      workspaceId: ctx.workspaceId,
-      platform: 'facebook',
-      name: 'Page demo (stub)',
-      account: '@demo-page',
-      mode: 'stub',
-      credentials: {},
-      status: 'connected',
-    })
-    .returning({ id: channel.id });
-  if (!row) throw new Error('không tạo được kênh demo');
-  return row.id;
-}
-
 /** Video `ready` + version + mp4 final + dòng render; trả id video. */
 async function ensureReadyVideo(prod: (typeof DEMO_PRODUCTS)[number]): Promise<string> {
   const productId = await ensureDemoProduct(prod.name, prod.category, prod.price);
@@ -237,65 +214,6 @@ async function ensureReadyVideo(prod: (typeof DEMO_PRODUCTS)[number]): Promise<s
   }
 }
 
-/** Một lần đăng + số liệu cho video demo để test trang Hiệu quả. */
-async function ensureDemoPublication(videoId: string, channelId: string): Promise<void> {
-  const [existing] = await db
-    .select({ id: publication.id })
-    .from(publication)
-    .where(and(eq(publication.workspaceId, ctx.workspaceId), eq(publication.videoId, videoId)))
-    .limit(1);
-  if (existing) return;
-
-  const [version] = await db
-    .select({ id: videoVersion.id })
-    .from(videoVersion)
-    .where(eq(videoVersion.videoId, videoId))
-    .limit(1);
-  if (!version) throw new Error('video demo thiếu version');
-
-  const publicationId = newId('publication');
-  const postedAt = new Date();
-  await db.insert(publication).values({
-    id: publicationId,
-    workspaceId: ctx.workspaceId,
-    videoId,
-    videoVersionId: version.id,
-    channelId,
-    platform: 'facebook',
-    account: '@demo-page',
-    status: 'published',
-    caption: 'Video demo — kiểm tra luồng đăng tải và số liệu hiệu quả.',
-    url: 'https://www.facebook.com/demo-seed-video',
-    externalId: 'demo_seed_video',
-    postedAt,
-    aiLabelOn: true,
-  });
-  await db.insert(metricSnapshot).values([
-    {
-      id: newId('metric'),
-      publicationId,
-      checkpoint: '24h',
-      takenAt: new Date(postedAt.getTime() + 24 * 3600_000),
-      views: 12_400,
-      clicks: 640,
-      orders: 23,
-      revenue: 2_760_000,
-      completionRate: 0.42,
-    },
-    {
-      id: newId('metric'),
-      publicationId,
-      checkpoint: '7d',
-      takenAt: new Date(postedAt.getTime() + 7 * 24 * 3600_000),
-      views: 48_900,
-      clicks: 2_180,
-      orders: 74,
-      revenue: 8_930_000,
-      completionRate: 0.38,
-    },
-  ]);
-}
-
 async function cleanDemo(): Promise<void> {
   const products = await db
     .select({ id: product.id })
@@ -336,7 +254,6 @@ async function cleanDemo(): Promise<void> {
     await db.delete(video).where(inArray(video.id, videoIds));
   }
   await db.delete(product).where(inArray(product.id, productIds));
-  await db.delete(channel).where(and(eq(channel.workspaceId, ctx.workspaceId), eq(channel.name, 'Page demo (stub)')));
   console.log(`đã xoá ${productIds.length} sản phẩm demo, ${videoIds.length} video demo và dữ liệu liên quan`);
 }
 
@@ -349,15 +266,12 @@ try {
   if (clean) {
     await cleanDemo();
   } else {
-    const channelId = await ensureChannel();
     const created: string[] = [];
     for (const prod of DEMO_PRODUCTS) created.push(await ensureReadyVideo(prod));
-    await ensureDemoPublication(created[1]!, channelId);
     console.log('Seed màn Đăng tải xong:');
     console.log(`- workspace: ${ctx.workspaceId}`);
-    console.log(`- kênh stub: "Page demo (stub)"`);
     for (const [index, id] of created.entries()) {
-      console.log(`- video ${index + 1}: ${id} (${index === 0 ? 'ready — chưa đăng' : 'ready — đã có 1 lần đăng + số liệu'})`);
+      console.log(`- video ${index + 1}: ${id}`);
     }
     console.log('Mở http://localhost:3001/publishing để test; xoá bằng: pnpm seed:publish --clean');
   }

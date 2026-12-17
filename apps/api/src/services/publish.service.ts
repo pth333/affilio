@@ -61,7 +61,6 @@ function toChannelView(row: ChannelRow): ChannelView {
     platform: row.platform,
     name: row.name,
     account: row.account,
-    mode: row.mode,
     status: row.status,
     category: row.category,
     series: row.series,
@@ -144,8 +143,7 @@ export async function connectChannel(
   input: ConnectChannelInput,
   options: { credentialsKey?: string | undefined } = {},
 ): Promise<ChannelView> {
-  const credentials: Record<string, unknown> = {};
-  if (input.accessToken) credentials.accessToken = input.accessToken;
+  const credentials: Record<string, unknown> = { accessToken: input.accessToken };
   if (input.refreshToken) credentials.refreshToken = input.refreshToken;
   const key = parseCredentialsKey(options.credentialsKey);
   const row = await createChannel(db, {
@@ -153,10 +151,8 @@ export async function connectChannel(
     platform: input.platform,
     name: input.name,
     account: input.account ?? null,
-    // Có token nghĩa là người dùng đã có app OAuth; chưa có thì tạo kênh stub để chạy thử luồng đăng.
-    mode: input.accessToken ? 'oauth' : 'stub',
     // Token nền tảng phải mã hoá khi có CREDENTIALS_KEY (khuyến nghị bật ở production).
-    credentials: key && input.accessToken ? { ...encryptCredentials(credentials, key) } : credentials,
+    credentials: key ? { ...encryptCredentials(credentials, key) } : credentials,
   });
   return toChannelView(row);
 }
@@ -261,7 +257,6 @@ export async function facebookOAuthCallback(
         platform: 'facebook',
         name: page.name,
         account: page.id,
-        mode: 'oauth',
         credentials: key ? { ...encryptCredentials(credentials, key) } : credentials,
       });
     }
@@ -389,7 +384,7 @@ export async function getFacebookPageVideos(
   const channel = await findChannel(db, params.workspaceId, params.channelId);
   if (!channel) throw notFound('Không tìm thấy kênh');
   if (channel.platform !== 'facebook') throw badRequest('Chỉ kênh Facebook mới có danh sách video trên Page');
-  if (channel.mode !== 'oauth') throw conflict('Kênh Facebook chưa kết nối OAuth nên không đọc được video trên Page');
+  if (channel.status !== 'connected') throw conflict('Kênh Facebook cần kết nối lại để đọc video trên Page');
   const decrypted = {
     ...channel,
     credentials: decryptCredentials(channel.credentials, parseCredentialsKey(config.CREDENTIALS_KEY)),

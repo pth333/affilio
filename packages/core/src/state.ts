@@ -107,6 +107,10 @@ export function canPublishToChannel(channel: { status: ChannelStatus; archivedAt
   return channel.status === 'connected' && !channel.archivedAt;
 }
 
+export function supportsDirectPublishing(platform: string): boolean {
+  return platform === 'facebook';
+}
+
 /** Temporal có thể nhận lại việc sau lỗi. Chỉ xác nhận thủ công được sửa link đã đăng. */
 export const PUBLICATION_EVENTS = {
   claim: { from: ['queued', 'uploading', 'failed'], to: 'uploading' },

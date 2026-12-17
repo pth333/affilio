@@ -33,9 +33,8 @@ export const channelApi = {
     http.get<{ items: FacebookPageVideo[]; nextCursor: string | null; previousCursor: string | null }>(
       `${CHANNELS}/${encodeURIComponent(channelId)}/facebook-videos`, { ...config, params }),
 
-  /** accessToken bỏ trống = kênh stub (chạy thử luồng đăng khi chưa có app OAuth). */
   connect: (
-    body: { platform: Platform; name: string; account?: string; accessToken?: string },
+    body: { platform: Platform; name: string; account?: string; accessToken: string },
     config?: AxiosRequestConfig,
   ) => http.post<PublishChannel>(CHANNELS, body, config),
   remove: (id: string, config?: AxiosRequestConfig) => http.delete<unknown>(`${CHANNELS}/${encodeURIComponent(id)}`, config),

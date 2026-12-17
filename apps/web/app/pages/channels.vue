@@ -109,7 +109,7 @@ const statusLabel = { connected: 'Đã kết nối', expired: 'Hết hạn', dis
             {{ PLATFORM_LABEL[channel.platform] }}<template v-if="channel.account"> · {{ channel.account }}</template>
           </p>
         </div>
-        <span class="badge shrink-0 bg-hover text-muted">{{ channel.status === 'connected' && channel.mode === 'stub' ? 'Chạy thử' : statusLabel[channel.status] }}</span>
+        <span class="badge shrink-0 bg-hover text-muted">{{ statusLabel[channel.status] }}</span>
       </div>
 
       <dl class="mt-4 grid gap-2 rounded-lg bg-surface-2 p-3.5 text-[0.88rem] ring-1 ring-line">

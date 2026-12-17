@@ -1,8 +1,16 @@
 import { signOAuthState, type Db } from '@affilio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectChannelSchema } from '#src/schemas.ts';
 import { facebookOAuthCallback, facebookOAuthCancel, facebookOAuthStart } from '#src/services/publish.service.ts';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('chỉ chấp nhận kết nối kênh thủ công khi có access token', () => {
+  const channel = { platform: 'facebook', name: 'Page mẫu' };
+  expect(connectChannelSchema.safeParse(channel).success).toBe(false);
+  expect(connectChannelSchema.safeParse({ ...channel, accessToken: '  ' }).success).toBe(false);
+  expect(connectChannelSchema.parse({ ...channel, accessToken: ' token ' }).accessToken).toBe('token');
+});
 
 describe('Facebook OAuth callback', () => {
   const config = {

@@ -870,9 +870,9 @@ export function createActivities(deps: WorkerDeps) {
       if (!claimed) return { kind: 'skipped', reason: 'bản ghi đăng đang được xử lý ở nơi khác' };
 
       try {
+        const publisher = createPublisher(loaded.channel, { credentialsKey: deps.config.CREDENTIALS_KEY });
         // Publisher cần nội dung tệp: materialize để chắc chắn tệp có trên đĩa (R2 thì tải về cache).
         const bytes = await readFile(await storage.materialize(loaded.videoStorageKey));
-        const publisher = createPublisher(loaded.channel, { credentialsKey: deps.config.CREDENTIALS_KEY });
         const result = await publisher.publish({
           platform: loaded.publication.platform,
           channel: loaded.channel,

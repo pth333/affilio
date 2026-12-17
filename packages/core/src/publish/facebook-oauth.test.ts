@@ -76,7 +76,6 @@ describe('video trên Page Facebook', () => {
     platform: 'facebook' as const,
     name: 'Page 1',
     account: null,
-    mode: 'oauth' as const,
     credentials: { pageId: 'p_1', accessToken: 'page-token' },
     status: 'connected' as const,
     archivedAt: null,

@@ -506,8 +506,6 @@ export const quotaUsage = pgTable(
 export const PLATFORMS = ['tiktok', 'facebook', 'youtube', 'shopee'] as const;
 
 /** Kênh đã nối với nền tảng: mỗi kênh giữ thông tin tài khoản + credential để worker đăng video. */
-export const CHANNEL_MODES = ['stub', 'oauth'] as const;
-
 export const channel = pgTable(
   'channel',
   {
@@ -520,8 +518,6 @@ export const channel = pgTable(
     name: text('name').notNull(),
     /** Handle/tên tài khoản trên nền tảng (vd. @shopcua.ban). */
     account: text('account'),
-    /** `stub` = chưa nối API thật (demo/kiểm thử); `oauth` = đã có token nền tảng. */
-    mode: text('mode', { enum: CHANNEL_MODES }).notNull().default('stub'),
     /** Token OAuth/refresh token — KHÔNG trả ra API, chỉ worker dùng. */
     credentials: jsonb('credentials').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status', { enum: CHANNEL_STATUSES }).notNull().default('connected'),

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Trang đăng tải: video đã render xong (status ready) → chọn kênh → worker upload → lịch sử.
-import { canPublishToChannel } from '#affilio-state';
+import { canPublishToChannel, supportsDirectPublishing } from '#affilio-state';
 import type { FacebookPageVideo, Platform, PublishChannel, PublishStatus } from '~/types';
 import { PLATFORMS, PLATFORM_LABEL, PUBLISH_STATUS_LABEL } from '~/types';
 
@@ -30,7 +30,8 @@ const { items: history, pagination: historyPagination, loading: historyLoading, 
   useServerPage(historyPage, (page) => publicationApi.list({ page, limit: 20 }, { silent: true }));
 const { items: channelRows, pagination: channelPagination, loading: channelLoading, failed: channelFailed, refresh: refreshChannelPage } =
   useServerPage(channelPage, (page) => channelApi.getPage({ page, limit: 10 }, { silent: true }));
-const publishableChannels = computed(() => channels.value.filter(canPublishToChannel));
+const publishableChannels = computed(() => channels.value.filter((channel) =>
+  supportsDirectPublishing(channel.platform) && canPublishToChannel(channel)));
 const loadFailed = computed(() => channelOptionsStatus.value === 'error' ||
   (tab.value === 'ready' ? queueFailed.value || channelFailed.value : historyFailed.value));
 const tabs = computed(() => [
@@ -165,7 +166,7 @@ async function recordManual(): Promise<void> {
 useFacebookConnectionResult((connected) => { if (connected) void onChannelConnected(); });
 
 // ── Video trên Page Facebook (tab Lịch sử đăng)
-const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.mode === 'oauth' && c.status === 'connected'));
+const facebookChannels = computed(() => channels.value.filter((c) => c.platform === 'facebook' && c.status === 'connected'));
 const pageChannelOptions = computed(() => facebookChannels.value.map((c) => ({ value: c.id, label: c.name, description: c.archivedAt ? 'Đã lưu trữ' : undefined })));
 const pageChannelId = computed({
   get: () => facebookChannels.value.find((channel) => channel.id === route.query.page)?.id ?? facebookChannels.value[0]?.id ?? '',
@@ -360,7 +361,6 @@ function statusClass(status: PublishStatus): string {
             >
               <input v-model="selectedChannelIds" :disabled="busy" type="checkbox" :value="channel.id" class="size-4 accent-(--primary)" />
               <span>{{ PLATFORM_LABEL[channel.platform] }} · {{ channel.name }}</span>
-              <span v-if="channel.mode === 'stub'" class="badge bg-hover text-muted">stub</span>
             </label>
           </div>
           <p v-else class="text-[0.85rem] text-muted">Chưa có kênh hoạt động để đăng trực tiếp.</p>
@@ -404,8 +404,8 @@ function statusClass(status: PublishStatus): string {
                 <span class="text-muted"> · {{ PLATFORM_LABEL[channel.platform] }}</span>
                 <span v-if="channel.account" class="text-muted"> · {{ channel.account }}</span>
               </span>
-              <span class="badge" :class="channel.mode === 'stub' ? 'bg-hover text-muted' : 'bg-ok/12 text-ok'">
-                {{ channel.archivedAt ? 'Đã lưu trữ' : channel.status === 'expired' ? 'Hết hạn' : channel.status === 'disabled' ? 'Đã tắt' : channel.mode === 'stub' ? 'Chạy thử' : 'OAuth' }}
+              <span class="badge" :class="channel.status === 'connected' && !channel.archivedAt ? 'bg-ok/12 text-ok' : 'bg-hover text-muted'">
+                {{ channel.archivedAt ? 'Đã lưu trữ' : channel.status === 'expired' ? 'Hết hạn' : channel.status === 'disabled' ? 'Đã tắt' : 'Đã kết nối' }}
               </span>
               <button class="icon-btn size-7" aria-label="Bỏ kết nối" @click="removeChannel(channel)"><AppIcon name="x" :size="14" /></button>
             </li>

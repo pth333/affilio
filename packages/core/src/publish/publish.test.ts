@@ -10,7 +10,6 @@ function channelRow(overrides: Partial<ChannelRow>): ChannelRow {
     platform: 'tiktok',
     name: 'TikTok chính',
     account: '@shop',
-    mode: 'stub',
     credentials: {},
     status: 'connected',
     archivedAt: null,
@@ -39,25 +38,23 @@ describe('buildPublishDraft', () => {
 });
 
 describe('createPublisher', () => {
-  it('kênh stub chạy được và trả URL giả lập', async () => {
-    const publisher = createPublisher(channelRow({ mode: 'stub' }));
-    const result = await publisher.publish({
-      platform: 'tiktok',
-      channel: channelRow({ mode: 'stub' }),
-      fileName: 'vid_1.mp4',
-      bytes: Buffer.from('x'),
-      caption: 'xin chào',
+  it('chặn đăng qua kênh Facebook đã tắt dù kênh còn token', () => {
+    const channel = channelRow({
+      platform: 'facebook',
+      status: 'disabled',
+      credentials: { pageId: 'page_1', accessToken: 'tok_1' },
     });
-    expect(result.externalId).toMatch(/^stub_/);
-    expect(result.url).toContain('/tiktok/');
+    expect(() => createPublisher(channel)).toThrow('không còn khả dụng để đăng trực tiếp');
   });
 
-  it('kênh oauth của platform chưa có adapter thì báo rõ chưa hỗ trợ', () => {
-    expect(() => createPublisher(channelRow({ mode: 'oauth', platform: 'tiktok' }))).toThrow(/chưa hỗ trợ/);
+  it.each(['tiktok', 'youtube', 'shopee'] as const)('báo rõ chưa hỗ trợ đăng trực tiếp lên %s', (platform) => {
+    expect(() => createPublisher(channelRow({ platform }))).toThrow(
+      `đăng trực tiếp lên ${platform} chưa hỗ trợ`,
+    );
   });
 
   it('facebook thiếu pageId/accessToken thì báo thiếu credential', () => {
-    expect(() => createPublisher(channelRow({ mode: 'oauth', platform: 'facebook', credentials: {} }))).toThrow(
+    expect(() => createPublisher(channelRow({ platform: 'facebook' }))).toThrow(
       /thiếu credential/,
     );
   });
@@ -70,7 +67,6 @@ describe('createPublisher', () => {
     });
 
     const channel = channelRow({
-      mode: 'oauth',
       platform: 'facebook',
       account: null,
       credentials: { pageId: 'page_1', accessToken: 'tok_1' },
