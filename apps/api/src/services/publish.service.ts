@@ -299,6 +299,7 @@ function throwPublicationError(reason: PublicationFailure, message: string): nev
       throw notFound(message);
     case 'not_ready':
     case 'no_render':
+    case 'in_progress':
       throw conflict(message);
     default:
       throw badRequest(message);

@@ -59,12 +59,14 @@ describe('createPublisher', () => {
     );
   });
 
-  it('facebook có credential thì gọi Graph API và trả id/url bài đăng', async () => {
-    const calls: { url: string; init: RequestInit }[] = [];
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      calls.push({ url, init });
-      return { ok: true, status: 200, json: async () => ({ id: '1234567890' }) };
-    });
+  it('upload qua nhiều chunk và lưu ID trước khi gọi finish', async () => {
+    const videoId = '1234567890';
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ video_id: videoId, upload_session_id: 'session_1', start_offset: '0', end_offset: '5' }))
+      .mockResolvedValueOnce(Response.json({ start_offset: '5', end_offset: '11' }))
+      .mockResolvedValueOnce(Response.json({ start_offset: '11', end_offset: '11' }))
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    vi.stubGlobal('fetch', fetchImpl);
 
     const channel = channelRow({
       platform: 'facebook',
@@ -77,17 +79,37 @@ describe('createPublisher', () => {
       fileName: 'vid_1.mp4',
       bytes: Buffer.from('video-bytes'),
       caption: 'caption thử',
+      beforeFinish: async (id) => {
+        expect(id).toBe(videoId);
+        expect(fetchImpl).toHaveBeenCalledTimes(3);
+        return true;
+      },
     });
 
     expect(result).toEqual({ externalId: '1234567890', url: 'https://www.facebook.com/1234567890' });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toContain('graph-video.facebook.com');
-    expect(calls[0]?.url).toContain('/page_1/videos');
-    expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe('Bearer tok_1');
-    const body = calls[0]?.init.body as FormData;
-    expect(body.get('source')).toBeInstanceOf(File);
-    expect(body.get('description')).toBe('caption thử');
-    vi.unstubAllGlobals();
+    const calls = fetchImpl.mock.calls;
+    expect(calls[0]?.[0]).toBe('https://graph-video.facebook.com/v27.0/page_1/videos');
+    expect(calls[0]?.[1]?.headers).toEqual({ authorization: 'Bearer tok_1' });
+    const forms = calls.map(([, init]) => init?.body as FormData);
+    expect(forms.map((form) => form.get('upload_phase'))).toEqual(['start', 'transfer', 'transfer', 'finish']);
+    expect(forms[0]?.get('file_size')).toBe('11');
+    expect(await (forms[1]?.get('video_file_chunk') as File).text()).toBe('video');
+    expect(await (forms[2]?.get('video_file_chunk') as File).text()).toBe('-bytes');
+    expect(forms[3]?.get('upload_session_id')).toBe('session_1');
+    expect(forms[3]?.get('description')).toBe('caption thử');
+  });
+
+  it('bỏ qua finish nếu bản ghi đã giữ một ID Facebook khác', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+      video_id: 'video_2', upload_session_id: 'session_2', skip_upload: true,
+    }));
+    vi.stubGlobal('fetch', fetchImpl);
+    const channel = channelRow({ platform: 'facebook', credentials: { pageId: 'page_1', accessToken: 'tok_1' } });
+    await expect(createPublisher(channel).publish({
+      platform: 'facebook', channel, fileName: 'video.mp4', bytes: Buffer.from('x'), caption: '',
+      beforeFinish: async () => false,
+    })).resolves.toBeNull();
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it('dùng token của Page để bình luận link vào đúng video Facebook', async () => {

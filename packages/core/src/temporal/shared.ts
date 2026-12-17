@@ -11,6 +11,13 @@ export const TASK_QUEUES = {
   publish: 'affilio-publish',
 } as const;
 
+export const PUBLISH_ACTIVITY_RETRY = {
+  initialInterval: 30_000,
+  backoffCoefficient: 2,
+  maximumInterval: 30 * 60_000,
+  maximumAttempts: 3,
+} as const;
+
 /** Tên workflow type — phải trùng tên hàm export trong apps/worker/src/workflows.ts. */
 export const WORKFLOW_TYPES = {
   draft: 'videoDraftWorkflow',

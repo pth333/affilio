@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { FB_DEFAULT_SCOPES, FB_GRAPH_VERSION } from '#src/publish/platforms/facebook/constants.ts';
+import { FB_DEFAULT_SCOPES, FB_GRAPH_VERSION } from '#src/config/index.ts';
 
 /**
  * Luồng OAuth Facebook: dựng URL đăng nhập, ký/kiểm `state`, đổi code lấy token,

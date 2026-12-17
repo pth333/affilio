@@ -27,10 +27,7 @@ import {
   PREVIEW_STATUSES,
   checkHardRules,
   channel,
-  claimPublication,
-  completePublication,
   completeVideoBatch,
-  createPublisher,
   createScriptVersion,
   createVersion,
   deriveFfprobeBin,
@@ -41,9 +38,7 @@ import {
   estimateSceneDuration,
   narrationSeconds,
   extractJson,
-  failPublication,
   findReusableRender,
-  loadPublicationForWorker,
   loadScript,
   markScriptFailed,
   markVideoFailed,
@@ -76,12 +71,12 @@ import {
   type VideoDraftInput,
   type VideoDraftBatchInput,
   type VideoDraftBatchItemResult,
-  type VideoPublishInput,
   type VideoRenderFinalInput,
   type VideoReviseInput,
   type VideoSpec,
 } from '@affilio/core';
 import { z } from 'zod';
+import { createPublishActivity } from '#src/publish.ts';
 import type {
   DraftResult,
   MarkFailedInput,
@@ -848,60 +843,7 @@ export function createActivities(deps: WorkerDeps) {
       activityLog().error({ scriptId, reason }, 'AI viết kịch bản thất bại');
     },
 
-    /**
-     * Đăng mp4 bản final lên kênh đã nối. Idempotent: claim lại được khi Temporal thử lại,
-     * lỗi thì ghi `failed` kèm lý do (để UI thấy) rồi ném để Temporal retry.
-     */
-    async publishVideo({ workspaceId, publicationId }: VideoPublishInput): Promise<{ kind: 'published' } | { kind: 'skipped'; reason: string }> {
-      const ctx = Context.current();
-      const log = activityLog();
-      const loaded = await loadPublicationForWorker(db, publicationId);
-      if (!loaded) return { kind: 'skipped', reason: 'bản ghi đăng không còn tồn tại' };
-      if (loaded.publication.workspaceId !== workspaceId) return { kind: 'skipped', reason: 'bản ghi đăng thuộc workspace khác' };
-      if (loaded.publication.status === 'published') return { kind: 'skipped', reason: 'video này đã đăng rồi' };
-      if (!loaded.channel) return { kind: 'skipped', reason: 'bản ghi đăng không gắn kênh (đăng tay)' };
-      if (!loaded.videoStorageKey) {
-        const reason = 'không tìm thấy mp4 bản final';
-        await failPublication(db, { publicationId, error: reason });
-        return { kind: 'skipped', reason };
-      }
-
-      const claimed = await claimPublication(db, publicationId);
-      if (!claimed) return { kind: 'skipped', reason: 'bản ghi đăng đang được xử lý ở nơi khác' };
-
-      try {
-        const publisher = createPublisher(loaded.channel, { credentialsKey: deps.config.CREDENTIALS_KEY });
-        // Publisher cần nội dung tệp: materialize để chắc chắn tệp có trên đĩa (R2 thì tải về cache).
-        const bytes = await readFile(await storage.materialize(loaded.videoStorageKey));
-        const result = await publisher.publish({
-          platform: loaded.publication.platform,
-          channel: loaded.channel,
-          fileName: `${loaded.publication.videoId}.mp4`,
-          bytes,
-          caption: loaded.publication.caption ?? '',
-          signal: ctx.cancellationSignal,
-        });
-        const completed = await completePublication(db, { publicationId, externalId: result.externalId, url: result.url });
-        if (!completed) return { kind: 'skipped', reason: 'lượt đăng đã được xác nhận' };
-        log.info({ publicationId, platform: loaded.publication.platform, url: result.url }, 'đã đăng video lên kênh');
-        const affiliateUrl = loaded.affiliateUrl?.trim();
-        if (publisher.comment && affiliateUrl) {
-          await publisher.comment({
-            externalId: result.externalId,
-            message: affiliateUrl,
-            signal: ctx.cancellationSignal,
-          }).catch((err: unknown) => {
-            log.warn({ publicationId, externalId: result.externalId, err }, 'đăng bình luận link affiliate lỗi');
-          });
-        }
-        return { kind: 'published' };
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        await failPublication(db, { publicationId, error: reason });
-        log.warn({ publicationId, err }, 'đăng video lỗi');
-        throw err;
-      }
-    },
+    publishVideo: createPublishActivity(deps, activityLog),
 
     async markVideoFailed({ videoId, step, reason, versionId }: MarkFailedInput): Promise<void> {
       await markVideoFailed(db, videoId, step, reason, versionId);

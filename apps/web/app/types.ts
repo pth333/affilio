@@ -464,6 +464,7 @@ export interface ChannelOverview extends PublishChannel {
 export const PUBLISH_STATUS_LABEL: Record<PublishStatus, string> = {
   queued: 'Chờ đăng',
   uploading: 'Đang đăng',
+  needs_confirmation: 'Chờ xác nhận',
   published: 'Đã đăng',
   failed: 'Lỗi',
 };

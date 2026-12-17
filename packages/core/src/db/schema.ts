@@ -558,6 +558,8 @@ export const publication = pgTable(
     url: text('url'),
     /** ID bài đăng do nền tảng trả về (video id TikTok, post id Facebook…). */
     externalId: text('external_id'),
+    uploadSessionId: text('upload_session_id'),
+    finishRetryAt: tsz('finish_retry_at'),
     error: text('error'),
     postedAt: tsz('posted_at'),
     aiLabelOn: boolean('ai_label_on').notNull().default(false),

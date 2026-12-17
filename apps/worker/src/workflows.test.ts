@@ -26,7 +26,7 @@ interface Mocks {
   reviseScene?: () => Promise<ReviseResult>;
   renderPreview?: () => Promise<RenderResult>;
   renderFinal?: () => Promise<RenderResult>;
-  publishVideo?: () => Promise<{ kind: 'published' } | { kind: 'skipped'; reason: string }>;
+  publishVideo?: Activities['publishVideo'];
 }
 
 /** Activity giả; time-skipping nên backoff retry thật (30s·2^n) không làm test chậm. */
@@ -74,6 +74,32 @@ async function runWorkflow(workflowType: string, args: unknown[], activities: Ac
     ),
   );
 }
+
+describe('videoPublishWorkflow', () => {
+  it('kiểm tra lại cùng lượt đăng khi activity trả về pending', async () => {
+    const publishVideo = vi.fn<Activities['publishVideo']>()
+      .mockResolvedValueOnce({ kind: 'pending' })
+      .mockResolvedValueOnce({ kind: 'published' });
+    const input = { workspaceId: 'ws_1', publicationId: 'pub_1' };
+    const m = fakeActivities({ publishVideo });
+    const result = await runWorkflow(WORKFLOW_TYPES.publish, [input], m.activities);
+    expect(result).toEqual({ outcome: 'published' });
+    expect(publishVideo.mock.calls).toEqual([[input], [input]]);
+  }, 60_000);
+
+  it('Temporal đợi đủ thời gian Meta yêu cầu trước khi gọi lại activity', async () => {
+    const delay = 19 * 60_000;
+    const publishVideo = vi.fn<Activities['publishVideo']>()
+      .mockResolvedValueOnce({ kind: 'rate_limited', retryAfterMs: delay })
+      .mockResolvedValueOnce({ kind: 'published' });
+    const m = fakeActivities({ publishVideo });
+    const input = { workspaceId: 'ws_1', publicationId: 'pub_1' };
+    const before = await env.currentTimeMs();
+    await expect(runWorkflow(WORKFLOW_TYPES.publish, [input], m.activities)).resolves.toEqual({ outcome: 'published' });
+    expect(await env.currentTimeMs() - before).toBeGreaterThanOrEqual(delay);
+    expect(publishVideo.mock.calls).toEqual([[input], [input, 1]]);
+  }, 60_000);
+});
 
 describe('videoDraftBatchWorkflow', () => {
   it('dựng preview cho video đạt và ghi riêng kết quả của video bị lỗi', async () => {

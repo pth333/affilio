@@ -5,6 +5,7 @@
 import { ActivityFailure, CancellationScope, executeChild, proxyActivities, sleep, type RetryPolicy } from '@temporalio/workflow';
 import {
   draftWorkflowId,
+  PUBLISH_ACTIVITY_RETRY,
   TASK_QUEUES,
   type ScriptWriteInput,
   type VideoDraftInput,
@@ -30,7 +31,7 @@ const render = proxyActivities<Activities>({
 /** Chạy trên task queue của workflow; chỉ ghi DB nên thử nhiều lần. */
 const local = proxyActivities<Activities>({ startToCloseTimeout: '30s', retry: { maximumAttempts: 10 } });
 /** Upload mp4 lên nền tảng: có thể lâu, tách queue riêng để không chặn render. */
-const publish = proxyActivities<Activities>({ taskQueue: TASK_QUEUES.publish, startToCloseTimeout: '10m', heartbeatTimeout: '2m', retry: RETRY });
+const publish = proxyActivities<Activities>({ taskQueue: TASK_QUEUES.publish, startToCloseTimeout: '10m', heartbeatTimeout: '2m', retry: PUBLISH_ACTIVITY_RETRY });
 
 export type DraftWorkflowResult =
   | { outcome: 'skipped'; reason: string }
@@ -178,13 +179,29 @@ export async function videoReviseWorkflow(input: VideoReviseInput): Promise<Revi
   }
 }
 
-export type PublishWorkflowResult = { outcome: 'published' } | { outcome: 'skipped'; reason: string };
+export type PublishWorkflowResult = { outcome: 'published' } | { outcome: 'needs_confirmation' } | { outcome: 'skipped'; reason: string };
 
 /**
  * Đăng một video đã render xong lên kênh đã nối. Lỗi upload không đánh dấu video `failed`
  * (video vẫn `ready` để đăng lại); trạng thái lỗi nằm ở bản ghi `publication`.
  */
 export async function videoPublishWorkflow(input: VideoPublishInput): Promise<PublishWorkflowResult> {
-  const result = await publish.publishVideo(input);
-  return result.kind === 'published' ? { outcome: 'published' } : { outcome: 'skipped', reason: result.reason };
+  let result = await publish.publishVideo(input);
+  const checkDelays = ['10s', '30s', '1m', '2m', '2m'] as const;
+  let checks = 0;
+  let rateLimitRetries = 0;
+  while (result.kind === 'pending' || result.kind === 'rate_limited') {
+    if (result.kind === 'rate_limited') {
+      if (rateLimitRetries >= PUBLISH_ACTIVITY_RETRY.maximumAttempts - 1) break;
+      await sleep(result.retryAfterMs);
+      rateLimitRetries++;
+    } else {
+      const delay = checkDelays[checks++];
+      if (!delay) break;
+      await sleep(delay);
+    }
+    result = rateLimitRetries ? await publish.publishVideo(input, rateLimitRetries) : await publish.publishVideo(input);
+  }
+  if (result.kind === 'skipped') return { outcome: 'skipped', reason: result.reason };
+  return { outcome: result.kind === 'published' ? 'published' : 'needs_confirmation' };
 }

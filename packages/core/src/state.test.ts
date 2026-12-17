@@ -65,12 +65,16 @@ describe('quy tắc trạng thái dùng chung', () => {
   });
 
   it('cho phép retry và xác nhận tay, kết quả worker muộn không thể ghi đè bài đã đăng', () => {
-    const { claim, complete, confirm, fail } = PUBLICATION_EVENTS;
+    const { claim, complete, confirm, fail, reject, uncertain } = PUBLICATION_EVENTS;
     expect(claim.from).toContain(fail.to);
-    expect(claim.from).toContain(claim.to);
+    expect(claim.from).not.toContain(claim.to);
+    expect(claim.from).not.toContain(uncertain.to);
+    expect(fail.from).not.toContain(claim.to);
     expect(complete.from).toContain(claim.to);
+    expect(complete.from).toContain(uncertain.to);
+    expect(reject.from).toContain(uncertain.to);
     expect(confirm.from).toContain('queued');
     expect(confirm.from).toContain('published');
-    for (const worker of [claim, complete, fail]) expect(worker.from).not.toContain('published');
+    for (const worker of [claim, complete, fail, reject, uncertain]) expect(worker.from).not.toContain('published');
   });
 });

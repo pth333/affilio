@@ -163,6 +163,31 @@ async function recordManual(): Promise<void> {
   }
 }
 
+const confirmationId = ref<string | null>(null);
+const confirmationUrl = ref('');
+const confirming = ref(false);
+
+function openConfirmation(id: string): void {
+  confirmationId.value = id;
+  confirmationUrl.value = '';
+}
+
+async function confirmExistingPublication(): Promise<void> {
+  const url = confirmationUrl.value.trim();
+  if (!confirmationId.value || confirming.value || !/^https?:\/\/\S+$/.test(url)) return;
+  confirming.value = true;
+  try {
+    await publicationApi.confirm(confirmationId.value, url);
+    confirmationId.value = null;
+    message.success('Đã ghi nhận video đã đăng.');
+    await Promise.all([refreshHistory(), refreshQueue()]);
+  } catch {
+    // interceptor đã hiện lỗi
+  } finally {
+    confirming.value = false;
+  }
+}
+
 useFacebookConnectionResult((connected) => { if (connected) void onChannelConnected(); });
 
 // ── Video trên Page Facebook (tab Lịch sử đăng)
@@ -241,6 +266,7 @@ function statusClass(status: PublishStatus): string {
     case 'failed':
       return 'bg-bad/12 text-bad';
     case 'uploading':
+    case 'needs_confirmation':
       return 'bg-warn/15 text-warn';
     default:
       return 'bg-hover text-muted';
@@ -478,6 +504,14 @@ function statusClass(status: PublishStatus): string {
           <a v-if="item.url" class="btn btn-sm self-start sm:self-auto" :href="externalUrl(item.url) ?? undefined" target="_blank" rel="noreferrer">
             <AppIcon name="arrow-up-right" :size="14" /> Mở bài đăng
           </a>
+          <template v-if="item.status === 'needs_confirmation'">
+            <form v-if="confirmationId === item.id" class="flex w-full flex-wrap items-center gap-2" @submit.prevent="confirmExistingPublication">
+              <input v-model="confirmationUrl" class="input min-w-0 flex-1" type="url" aria-label="Link video đã đăng trên Facebook" placeholder="Link video đã đăng trên Facebook" required />
+              <button class="btn btn-sm" type="submit" :disabled="confirming">Xác nhận</button>
+              <button class="btn btn-sm" type="button" :disabled="confirming" @click="confirmationId = null">Hủy</button>
+            </form>
+            <button v-else class="btn btn-sm self-start" type="button" :disabled="confirming" @click="openConfirmation(item.id)">Xác nhận bài đã đăng</button>
+          </template>
         </li>
       </ul>
       <AppPagination :pagination="historyPagination" :disabled="historyLoading || historyFailed" label="Trang lịch sử đăng" @change="historyPage = $event" />

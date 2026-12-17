@@ -27,7 +27,7 @@ export const CHANNEL_STATUSES = ['connected', 'expired', 'disabled'] as const;
 
 export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
 
-export const PUBLISH_STATUSES = ['queued', 'uploading', 'published', 'failed'] as const;
+export const PUBLISH_STATUSES = ['queued', 'uploading', 'needs_confirmation', 'published', 'failed'] as const;
 export type PublishStatus = (typeof PUBLISH_STATUSES)[number];
 
 export const VIDEO_TRANSITIONS: Record<VideoStatus, readonly VideoStatus[]> = {
@@ -113,8 +113,10 @@ export function supportsDirectPublishing(platform: string): boolean {
 
 /** Temporal có thể nhận lại việc sau lỗi. Chỉ xác nhận thủ công được sửa link đã đăng. */
 export const PUBLICATION_EVENTS = {
-  claim: { from: ['queued', 'uploading', 'failed'], to: 'uploading' },
-  complete: { from: ['queued', 'uploading', 'failed'], to: 'published' },
+  claim: { from: ['queued', 'failed'], to: 'uploading' },
+  uncertain: { from: ['uploading'], to: 'needs_confirmation' },
+  complete: { from: ['uploading', 'needs_confirmation'], to: 'published' },
   confirm: { from: PUBLISH_STATUSES, to: 'published' },
-  fail: { from: ['queued', 'uploading', 'failed'], to: 'failed' },
+  fail: { from: ['queued', 'failed'], to: 'failed' },
+  reject: { from: ['uploading', 'needs_confirmation'], to: 'failed' },
 } as const satisfies Record<string, { from: readonly PublishStatus[]; to: PublishStatus }>;

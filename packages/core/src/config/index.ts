@@ -1,7 +1,11 @@
 import { z } from 'zod';
-import { FB_DEFAULT_SCOPES, FB_GRAPH_VERSION } from '#src/publish/platforms/facebook/constants.ts';
 
 export const DEFAULT_CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
+
+export const FB_GRAPH_VERSION = 'v27.0';
+export const FB_DEFAULT_SCOPES = [
+  'pages_show_list', 'pages_manage_posts', 'pages_read_engagement', 'pages_manage_engagement',
+] as const;
 
 /** Chuỗi rỗng trong .env coi như không đặt. */
 const optionalString = z
