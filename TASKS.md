@@ -151,13 +151,13 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Prompt ảnh AI nhấn mạnh giữ đúng sản phẩm tham chiếu (tên/màu/logo/chi tiết) và chỉ tả bối cảnh/góc chụp.
 
 #### Xuất bản theo nền tảng
-- [x] `createPublisher` chọn adapter theo nền tảng khi `mode=oauth`; các kênh ở chế độ stub dùng adapter mô phỏng.
-- [x] Facebook adapter thật (Meta Graph API): upload Page video bằng multipart `source` + `description`, credential `pageId` + Page access token trong `channel.credentials`; TikTok/YouTube/Shopee báo "chưa hỗ trợ" rõ ràng.
+- [x] Kết nối kênh thủ công yêu cầu access token. Migration `0009` vô hiệu hóa kênh giả lập cũ và dừng các lượt đăng đang chờ hoặc đang thử lại qua các kênh đó.
+- [x] Đăng trực tiếp hỗ trợ Facebook Page qua Meta Graph API. `createPublisher` dùng Page ID và Page access token để gửi multipart gồm `source` và `description`. Có thể ghi nhận bài đăng thủ công theo nền tảng.
 - [x] Màn Kênh quản lý kết nối và lưu trữ kênh. Màn **Đăng tải & Hiệu quả** gộp video sẵn sàng, lịch sử đăng, video Facebook Page và số liệu nhập tay; `/metrics` chuyển sang `/publishing?tab=metrics`.
 
 #### Facebook OAuth (đăng Page)
 - [x] Config: `FB_APP_ID`, `FB_APP_SECRET`, `FB_OAUTH_REDIRECT`, `FB_OAUTH_SCOPES`, `FB_GRAPH_VERSION`, `WEB_APP_URL`, `CREDENTIALS_KEY` (AES-256-GCM).
-- [x] API: `GET /api/channels/facebook/oauth/start` (state ký HMAC theo workspace, TTL 10 phút) và `GET /api/channels/facebook/oauth/callback` (đổi code → lấy Page + Page token → lưu mỗi Page thành kênh mode `oauth`, credential mã hoá). Mặc định callback quay về `/channels`.
+- [x] API `GET /api/channels/facebook/oauth/start` tạo state ký HMAC theo workspace, TTL 10 phút. Callback `GET /api/channels/facebook/oauth/callback` đổi code, lấy Page và Page token, lưu kênh với credential mã hóa khi đã cấu hình khóa, rồi quay về `/channels` theo mặc định.
 - [x] UI Kênh và Đăng tải hỗ trợ kết nối Facebook và báo kết quả sau khi OAuth chuyển hướng về app.
 - [x] `createPublisher` giải mã credential (`CREDENTIALS_KEY`) trước khi gọi adapter; plaintext cũ vẫn đọc được.
 - [x] Callback Facebook chuyển hướng bằng mã lỗi cố định. Chi tiết SQL và token nằm ngoài URL và toast. API ghi mã lỗi PostgreSQL khi có.
