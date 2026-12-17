@@ -17,15 +17,19 @@ import {
 } from '#src/db/schema.ts';
 import {
   usesAi, type VideoSpec } from '#src/spec/schema.ts';
-import { createFacebookPublisher } from '#src/publish/facebook.ts';
 import { notifyRealtime } from '#src/events/index.ts';
-import { decryptCredentials, parseCredentialsKey } from '#src/publish/credentials.ts';
+import type { ChannelRow, Platform } from '#src/publish/types.ts';
 import {
   transitionVideo } from '#src/video/index.ts';
 
 export * from '#src/publish/credentials.ts';
-export * from '#src/publish/facebook-oauth.ts';
-export * from '#src/publish/facebook.ts';
+export { createPublisher } from '#src/publish/publisher.ts';
+export type { ChannelRow, Platform, Publisher, PublishRequest, PublishResult } from '#src/publish/types.ts';
+export * from '#src/publish/platforms/facebook/constants.ts';
+export type { FacebookCredentials } from '#src/publish/platforms/facebook/credentials.ts';
+export * from '#src/publish/platforms/facebook/oauth.ts';
+export * from '#src/publish/platforms/facebook/publisher.ts';
+export * from '#src/publish/platforms/facebook/videos.ts';
 
 /**
  * Xuất bản: hàng đợi video đã render xong, kênh đã nối, và bản ghi `publication`.
@@ -34,9 +38,7 @@ export * from '#src/publish/facebook.ts';
  * publisher của kênh → `published` + video chuyển `published`.
  */
 
-export type ChannelRow = typeof channel.$inferSelect;
 export type PublicationRow = typeof publication.$inferSelect;
-export type Platform = ChannelRow['platform'];
 
 // ───────────────────────── Nội dung đăng ─────────────────────────
 
@@ -157,37 +159,6 @@ export async function deleteChannel(db: Db, { workspaceId, channelId }: { worksp
     .where(and(eq(channel.id, channelId), eq(channel.workspaceId, workspaceId)))
     .returning({ id: channel.id });
   return rows.length > 0;
-}
-
-// ───────────────────────── Publisher (mỗi platform một adapter trong publish/) ─────────────────────────
-
-export interface PublishRequest {
-  platform: Platform;
-  channel: ChannelRow;
-  fileName: string;
-  bytes: Buffer;
-  caption: string;
-  signal?: AbortSignal | undefined;
-}
-
-export interface PublishResult {
-  /** ID bài đăng do nền tảng trả về. */
-  externalId: string;
-  url: string;
-}
-
-export interface Publisher {
-  publish(request: PublishRequest): Promise<PublishResult>;
-}
-
-/** Chọn adapter theo kênh và giải mã credential bằng `credentialsKey` nếu cần. */
-export function createPublisher(row: ChannelRow, options: { credentialsKey?: string | undefined } = {}): Publisher {
-  if (!supportsDirectPublishing(row.platform)) throw new Error(`đăng trực tiếp lên ${row.platform} chưa hỗ trợ`);
-  if (!canPublishToChannel(row)) throw new Error(`kênh "${row.name}" không còn khả dụng để đăng trực tiếp`);
-  return createFacebookPublisher({
-    ...row,
-    credentials: decryptCredentials(row.credentials, parseCredentialsKey(options.credentialsKey)),
-  });
 }
 
 // ───────────────────────── Hàng đợi đăng ─────────────────────────

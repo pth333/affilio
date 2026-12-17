@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FB_DEFAULT_SCOPES, FB_GRAPH_VERSION } from '#src/publish/platforms/facebook/constants.ts';
 
 export const DEFAULT_CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 
@@ -81,8 +82,8 @@ const envSchema = z.object({
   FB_OAUTH_REDIRECT: z.string().default('http://localhost:3100/api/channels/facebook/oauth/callback'),
   FB_OAUTH_SCOPES: z
     .string()
-    .default('pages_show_list,pages_manage_posts,pages_read_engagement'),
-  FB_GRAPH_VERSION: z.string().default('v27.0'),
+    .default(FB_DEFAULT_SCOPES.join(',')),
+  FB_GRAPH_VERSION: z.string().default(FB_GRAPH_VERSION),
   /** Key AES-256-GCM mã hoá credential kênh (base64/hex 32 byte). Bỏ trống = lưu plaintext (dev). */
   CREDENTIALS_KEY: optionalString,
   /** URL web để redirect về sau khi OAuth xong. */

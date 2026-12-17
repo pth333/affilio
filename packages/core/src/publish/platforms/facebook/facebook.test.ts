@@ -2,13 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildFacebookOAuthUrl,
   exchangeFacebookCode,
-  fetchFacebookVideoPage,
-  listFacebookPageVideos,
   listFacebookPages,
   signOAuthState,
-  toFacebookUrl,
   verifyOAuthState,
-} from '#src/publish/index.ts';
+} from '#src/publish/platforms/facebook/oauth.ts';
+import { fetchFacebookVideoPage, listFacebookPageVideos, toFacebookUrl } from '#src/publish/platforms/facebook/videos.ts';
 
 const config = { appId: 'app_1', appSecret: 'secret_1', redirectUri: 'http://localhost:3100/cb', graphVersion: 'v27.0' };
 

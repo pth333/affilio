@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { FB_GRAPH_VERSION } from '#src/publish/facebook.ts';
+import { FB_DEFAULT_SCOPES, FB_GRAPH_VERSION } from '#src/publish/platforms/facebook/constants.ts';
 
 /**
  * Luồng OAuth Facebook: dựng URL đăng nhập, ký/kiểm `state`, đổi code lấy token,
@@ -7,7 +7,6 @@ import { FB_GRAPH_VERSION } from '#src/publish/facebook.ts';
  */
 
 export const FB_OAUTH_DIALOG = `https://www.facebook.com/${FB_GRAPH_VERSION}/dialog/oauth`;
-export const FB_DEFAULT_SCOPES = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'] as const;
 export const FACEBOOK_OAUTH_RETURN_PATHS = ['/channels', '/publishing'] as const;
 export type FacebookOAuthReturnPath = (typeof FACEBOOK_OAUTH_RETURN_PATHS)[number];
 const STATE_TTL_MS = 10 * 60 * 1000;
