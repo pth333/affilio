@@ -68,6 +68,13 @@
     {
       "idx": 9,
       "version": "7",
+      "when": 1797518895969,
+      "tag": "0008a_preserve_facebook_page_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
       "when": 1797518895970,
       "tag": "0009_remove_stub_publishers",
       "breakpoints": true
