@@ -472,6 +472,8 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 | Xuất bản | Có upload thật cho Facebook Page và luồng xác nhận thủ công. Số liệu hiệu quả nhập tay |
 | Thử nghiệm, hook template | Có bảng dữ liệu; chưa có luồng hoàn chỉnh trên web/API |
 
+Kênh Facebook được nhận diện bằng Page ID trong từng workspace. Khi Facebook báo giới hạn theo Page, các lượt đăng lên cùng Page dùng chung thời điểm được gọi lại. Thời gian chờ này không tiêu hao lượt thử của các bài đang xếp hàng.
+
 ## 12. Checklist khi thêm một tính năng
 
 1. Xác định tầng cần sửa: schema → core domain → API (route/controller/service/repository) → worker (workflow/activity) → web (api module/type/composable/page).

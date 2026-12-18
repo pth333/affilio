@@ -530,10 +530,16 @@ export const channel = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex('channel_ws_platform_name_uq').on(t.workspaceId, t.platform, t.name),
+    uniqueIndex('channel_ws_platform_name_uq').on(t.workspaceId, t.platform, t.name).where(sql`platform <> 'facebook'`),
+    uniqueIndex('channel_ws_facebook_page_uq').on(t.workspaceId, t.account).where(sql`platform = 'facebook'`),
     index('channel_ws_platform_idx').on(t.workspaceId, t.platform),
   ],
 );
+
+export const facebookPageCooldown = pgTable('facebook_page_cooldown', {
+  pageId: text('page_id').primaryKey(),
+  retryAt: tsz('retry_at').notNull(),
+});
 
 export const publication = pgTable(
   'publication',

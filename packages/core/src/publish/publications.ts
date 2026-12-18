@@ -97,8 +97,10 @@ export async function updateChannel(
   return row ?? null;
 }
 
-/** Tạo kênh; trùng `(platform, name)` thì cập nhật tài khoản/credential (nối lại token). */
+/** Facebook dùng Page ID để nối lại đúng kênh kể cả khi Page đổi tên. */
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRow> {
+  const facebook = input.platform === 'facebook';
+  if (facebook && !input.account?.trim()) throw new Error('Kênh Facebook cần Page ID');
   const [row] = await db
     .insert(channel)
     .values({
@@ -111,8 +113,10 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
       status: 'connected',
     })
     .onConflictDoUpdate({
-      target: [channel.workspaceId, channel.platform, channel.name],
+      target: facebook ? [channel.workspaceId, channel.account] : [channel.workspaceId, channel.platform, channel.name],
+      targetWhere: facebook ? sql`platform = 'facebook'` : sql`platform <> 'facebook'`,
       set: {
+        name: input.name,
         account: input.account ?? null,
         credentials: input.credentials,
         status: 'connected',

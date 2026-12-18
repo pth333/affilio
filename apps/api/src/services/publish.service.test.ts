@@ -6,7 +6,8 @@ import { facebookOAuthCallback, facebookOAuthCancel, facebookOAuthStart } from '
 afterEach(() => vi.unstubAllGlobals());
 
 it('chỉ chấp nhận kết nối kênh thủ công khi có access token', () => {
-  const channel = { platform: 'facebook', name: 'Page mẫu' };
+  const channel = { platform: 'facebook', name: 'Page mẫu', account: '123' };
+  expect(connectChannelSchema.safeParse({ ...channel, account: '', accessToken: 'token' }).success).toBe(false);
   expect(connectChannelSchema.safeParse(channel).success).toBe(false);
   expect(connectChannelSchema.safeParse({ ...channel, accessToken: '  ' }).success).toBe(false);
   expect(connectChannelSchema.parse({ ...channel, accessToken: ' token ' }).accessToken).toBe('token');

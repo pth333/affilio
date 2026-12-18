@@ -190,8 +190,10 @@ export async function videoPublishWorkflow(input: VideoPublishInput): Promise<Pu
   const checkDelays = ['10s', '30s', '1m', '2m', '2m'] as const;
   let checks = 0;
   let rateLimitRetries = 0;
-  while (result.kind === 'pending' || result.kind === 'rate_limited') {
-    if (result.kind === 'rate_limited') {
+  while (result.kind === 'pending' || result.kind === 'rate_limited' || result.kind === 'page_cooldown') {
+    if (result.kind === 'page_cooldown') {
+      await sleep(result.retryAfterMs);
+    } else if (result.kind === 'rate_limited') {
       if (rateLimitRetries >= PUBLISH_ACTIVITY_RETRY.maximumAttempts - 1) break;
       await sleep(result.retryAfterMs);
       rateLimitRetries++;

@@ -110,13 +110,14 @@ export function createFacebookPublisher(channel: ChannelRow): Publisher {
     return finishUpload({ externalId: videoId, uploadSessionId: sessionId, caption, signal });
   };
   return {
+    facebookPageId: pageId,
     publish,
     finishUpload,
     checkPublished(externalId, signal) {
       return checkFacebookVideoPublished(externalId, { pageId, accessToken, version, signal });
     },
     comment({ externalId, message, signal }) {
-      return postFacebookVideoComment({ videoId: externalId, message, accessToken, version, signal });
+      return postFacebookVideoComment({ videoId: externalId, pageId, message, accessToken, version, signal });
     },
   };
 }
@@ -229,9 +230,10 @@ export async function checkFacebookVideoPublished(
 }
 
 async function postFacebookVideoComment({
-  videoId, message, accessToken, version, signal,
+  videoId, pageId, message, accessToken, version, signal,
 }: {
   videoId: string;
+  pageId: string;
   message: string;
   accessToken: string;
   version: string;
@@ -243,9 +245,10 @@ async function postFacebookVideoComment({
     body: new URLSearchParams({ message }),
     ...(signal ? { signal } : {}),
   });
-  const json = (await res.json().catch(() => null)) as { id?: string; error?: { message?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { id?: string; error?: { message?: string; code?: number } } | null;
   if (!res.ok || !json?.id) {
-    throw new Error(`Facebook lỗi ${res.status} khi đăng bình luận: ${json?.error?.message ?? 'không nhận được ID bình luận'}`);
+    const message = `Facebook lỗi ${res.status} khi đăng bình luận: ${json?.error?.message ?? 'không nhận được ID bình luận'}`;
+    throw readFacebookRateLimit(res, pageId, json?.error?.code, message) ?? new Error(message);
   }
   return json.id;
 }
@@ -299,5 +302,6 @@ function readFacebookRateLimit(
   const finishRejected = isFinishRequest && (
     (code === PAGE_RATE_LIMIT_CODE && response.status < 500) || (response.status === 429 && usageDelay !== undefined)
   );
-  return new PublishRateLimitError(message, delay, finishRejected);
+  const limitedPageId = code === PAGE_RATE_LIMIT_CODE || usageDelay !== undefined ? pageId : undefined;
+  return new PublishRateLimitError(message, delay, finishRejected, limitedPageId);
 }

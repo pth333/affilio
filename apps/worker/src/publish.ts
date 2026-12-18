@@ -5,6 +5,8 @@ import {
   claimPublication,
   completePublication,
   createPublisher,
+  getPageCooldown,
+  extendPageCooldown,
   deferPublicationFinish,
   failPublication,
   PublishRejectedError,
@@ -21,6 +23,7 @@ import type { WorkerDeps } from '#src/types.ts';
 type PublishActivityResult =
   | { kind: 'published' }
   | { kind: 'pending' }
+  | { kind: 'page_cooldown'; retryAfterMs: number }
   | { kind: 'rate_limited'; retryAfterMs: number }
   | { kind: 'skipped'; reason: string };
 
@@ -57,6 +60,10 @@ export function createPublishActivity(
     const heartbeat = setInterval(() => ctx.heartbeat(), 30_000);
     try {
       const publisher = createPublisher(loaded.channel, { credentialsKey: config.CREDENTIALS_KEY });
+      if (publisher.facebookPageId) {
+        const remaining = await getPageCooldown(db, publisher.facebookPageId);
+        if (remaining > 0) return { kind: 'page_cooldown', retryAfterMs: remaining };
+      }
       let result: PublishResult | null;
       if (externalId && finishRetryAt && uploadSessionId && publisher.finishUpload) {
         const resumed = await resumePublicationFinish(db, publicationId, externalId, finishRetryAt);
@@ -100,7 +107,10 @@ export function createPublishActivity(
           externalId: result.externalId,
           message: affiliateUrl,
           signal: ctx.cancellationSignal,
-        }).catch((err: unknown) => {
+        }).catch(async (err: unknown) => {
+          if (err instanceof PublishRateLimitError && err.limitedPageId) {
+            await extendPageCooldown(db, err.limitedPageId, err.retryAfterMs ?? PUBLISH_ACTIVITY_RETRY.initialInterval);
+          }
           log.warn({ publicationId, externalId: result.externalId, err }, 'đăng bình luận link affiliate lỗi');
         });
       }
@@ -126,6 +136,7 @@ async function handlePublishError(
   if (err instanceof PublishRateLimitError) {
     const { initialInterval, backoffCoefficient, maximumInterval, maximumAttempts } = PUBLISH_ACTIVITY_RETRY;
     const delay = err.retryAfterMs ?? Math.min(maximumInterval, initialInterval * backoffCoefficient ** rateLimitRetries);
+    if (err.limitedPageId) await extendPageCooldown(db, err.limitedPageId, delay);
     if (rateLimitRetries >= maximumAttempts - 1) {
       if (!externalId || err.finishRejected) {
         await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });

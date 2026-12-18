@@ -4,5 +4,6 @@ export * from '#src/publish/publications.ts';
 export * from '#src/publish/metrics.ts';
 export * from '#src/publish/publisher.ts';
 export * from '#src/publish/registry.ts';
+export * from '#src/publish/page-cooldown.ts';
 export * from '#src/publish/platforms/facebook/oauth.ts';
 export * from '#src/publish/platforms/facebook/videos.ts';

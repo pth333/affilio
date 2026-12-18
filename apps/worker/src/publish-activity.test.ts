@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import {
   awaitPublicationConfirmation, claimPublication, completePublication, createLogger, createPublisher,
-  deferPublicationFinish, failPublication, loadConfig, loadPublicationForWorker, type PublicationForWorker, resumePublicationFinish,
+  deferPublicationFinish, extendPageCooldown, getPageCooldown, failPublication, loadConfig, loadPublicationForWorker, type PublicationForWorker, resumePublicationFinish,
 } from '@affilio/core';
 import type * as Core from '@affilio/core';
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -18,6 +18,8 @@ vi.mock('@affilio/core', async (importOriginal) => {
     claimPublication: vi.fn(),
     completePublication: vi.fn(),
     deferPublicationFinish: vi.fn(),
+    getPageCooldown: vi.fn(async () => 0),
+    extendPageCooldown: vi.fn(),
     failPublication: vi.fn(),
     loadPublicationForWorker: vi.fn(),
     resumePublicationFinish: vi.fn(),
@@ -105,6 +107,16 @@ describe('adapter chỉ hỗ trợ đăng video', () => {
 });
 
 describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
+  it('lượt đăng mới chờ cooldown của Page trước khi đọc file hoặc gọi Graph API', async () => {
+    const { run, materialize } = setup();
+    vi.mocked(getPageCooldown).mockResolvedValueOnce(90_000);
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', fetchImpl);
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: 90_000 });
+    expect(getPageCooldown).toHaveBeenCalledWith(expect.anything(), 'page_1');
+    expect(materialize).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
   it('dùng mục pages theo khóa business nếu header không có ID Page', async () => {
     const { run, loaded } = setup();
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: { code: 80001 } }, {
@@ -116,6 +128,7 @@ describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
     vi.stubGlobal('fetch', fetchImpl);
 
     await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: 180_000 });
+    expect(extendPageCooldown).toHaveBeenCalledWith(expect.anything(), 'page_1', 180_000);
     expect(loaded.publication.status).toBe('queued');
     expect(claimPublication).not.toHaveBeenCalled();
   });

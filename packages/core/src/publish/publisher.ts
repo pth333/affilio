@@ -19,6 +19,7 @@ export interface PublishResult {
 }
 
 export interface Publisher {
+  facebookPageId?: string;
   /** Dùng cùng externalId cho beforeFinish và kết quả để tránh đăng trùng. */
   publish(request: PublishRequest): Promise<PublishResult | null>;
   finishUpload?(request: { externalId: string; uploadSessionId: string; caption: string; signal?: AbortSignal | undefined }): Promise<PublishResult>;
@@ -35,6 +36,7 @@ export class PublishRateLimitError extends Error {
     readonly retryAfterMs?: number,
     /** Chỉ bật khi có thể gọi lại finish an toàn trên cùng phiên upload. */
     readonly finishRejected = false,
+    readonly limitedPageId?: string,
   ) {
     super(message);
   }

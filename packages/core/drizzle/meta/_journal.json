@@ -85,6 +85,13 @@
       "when": 1797520915424,
       "tag": "0010_facebook_publish_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797572727703,
+      "tag": "0011_facebook_page_identity",
+      "breakpoints": true
     }
   ]
 }

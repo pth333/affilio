@@ -292,6 +292,8 @@ export const connectChannelSchema = z.object({
   account: z.string().trim().max(80).optional(),
   accessToken: z.string().trim().min(1).max(4000),
   refreshToken: z.string().trim().min(1).max(4000).optional(),
+}).refine((input) => input.platform !== 'facebook' || !!input.account, {
+  path: ['account'], message: 'Kênh Facebook cần Page ID',
 });
 export type ConnectChannelInput = z.infer<typeof connectChannelSchema>;
 

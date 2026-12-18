@@ -90,6 +90,7 @@ describe('videoPublishWorkflow', () => {
   it('Temporal đợi đủ thời gian Meta yêu cầu trước khi gọi lại activity', async () => {
     const delay = 19 * 60_000;
     const publishVideo = vi.fn<Activities['publishVideo']>()
+      .mockResolvedValueOnce({ kind: 'page_cooldown', retryAfterMs: delay })
       .mockResolvedValueOnce({ kind: 'rate_limited', retryAfterMs: delay })
       .mockResolvedValueOnce({ kind: 'published' });
     const m = fakeActivities({ publishVideo });
@@ -97,7 +98,7 @@ describe('videoPublishWorkflow', () => {
     const before = await env.currentTimeMs();
     await expect(runWorkflow(WORKFLOW_TYPES.publish, [input], m.activities)).resolves.toEqual({ outcome: 'published' });
     expect(await env.currentTimeMs() - before).toBeGreaterThanOrEqual(delay);
-    expect(publishVideo.mock.calls).toEqual([[input], [input, 1]]);
+    expect(publishVideo.mock.calls).toEqual([[input], [input], [input, 1]]);
   }, 60_000);
 });
 
