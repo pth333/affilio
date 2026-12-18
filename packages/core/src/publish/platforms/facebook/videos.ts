@@ -302,6 +302,5 @@ function readFacebookRateLimit(
   const finishRejected = isFinishRequest && (
     (code === PAGE_RATE_LIMIT_CODE && response.status < 500) || (response.status === 429 && usageDelay !== undefined)
   );
-  const limitedPageId = code === PAGE_RATE_LIMIT_CODE || usageDelay !== undefined ? pageId : undefined;
-  return new PublishRateLimitError(message, delay, finishRejected, limitedPageId);
+  return new PublishRateLimitError(message, pageId, delay, finishRejected);
 }

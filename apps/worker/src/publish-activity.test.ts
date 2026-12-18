@@ -32,7 +32,7 @@ function setup(status: PublicationForWorker['publication']['status'] = 'queued')
   const loaded: PublicationForWorker = {
     publication: {
       id: input.publicationId, workspaceId: input.workspaceId, videoId: 'vid_1', videoVersionId: 'vv_1', channelId: 'chn_1',
-      platform: 'facebook', status, externalId: null, uploadSessionId: null, finishRetryAt: null,
+      platform: 'facebook', status, externalId: null, uploadSessionId: null, finishRetryPending: false,
       aiLabelOn: false, caption: null, account: 'page_1',
       createdAt: new Date(), postedAt: null, error: null, url: null,
     },
@@ -59,11 +59,11 @@ function setup(status: PublicationForWorker['publication']['status'] = 'queued')
     loaded.publication.status = 'uploading';
     return loaded.publication;
   });
-  vi.mocked(deferPublicationFinish).mockImplementation(async (_db, _id, _externalId, retryAt) => {
-    loaded.publication.finishRetryAt = retryAt;
+  vi.mocked(deferPublicationFinish).mockImplementation(async () => {
+    loaded.publication.finishRetryPending = true;
   });
   vi.mocked(resumePublicationFinish).mockImplementation(async () => {
-    loaded.publication.finishRetryAt = null;
+    loaded.publication.finishRetryPending = false;
     return loaded.publication;
   });
   vi.mocked(awaitPublicationConfirmation).mockImplementation(async () => {
@@ -127,7 +127,7 @@ describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
     }));
     vi.stubGlobal('fetch', fetchImpl);
 
-    await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: 180_000 });
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: 180_000 });
     expect(extendPageCooldown).toHaveBeenCalledWith(expect.anything(), 'page_1', 180_000);
     expect(loaded.publication.status).toBe('queued');
     expect(claimPublication).not.toHaveBeenCalled();
@@ -151,10 +151,11 @@ describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
     vi.stubGlobal('fetch', fetchImpl);
 
     const delay = 19 * 60_000;
-    await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: delay });
-    expect(loaded.publication.finishRetryAt).toEqual(new Date(now.getTime() + delay));
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: delay });
+    expect(loaded.publication.finishRetryPending).toBe(true);
+    vi.mocked(getPageCooldown).mockResolvedValueOnce(1000);
     vi.setSystemTime(now.getTime() + delay - 1000);
-    await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: 1000 });
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: 1000 });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(now.getTime() + delay);
@@ -173,7 +174,7 @@ describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
     }));
     vi.stubGlobal('fetch', fetchImpl);
 
-    await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: 45_000 });
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: 45_000 });
     expect(fetchImpl.mock.calls[0]?.[1]?.method).toBeUndefined();
     expect(deferPublicationFinish).not.toHaveBeenCalled();
     expect(claimPublication).not.toHaveBeenCalled();
@@ -187,7 +188,7 @@ describe('xử lý giới hạn Graph API khi đăng Facebook', () => {
       .mockResolvedValueOnce(Response.json({ id: '1234567890', published: true, status: { video_status: 'ready' } }));
     vi.stubGlobal('fetch', fetchImpl);
 
-    await expect(run()).resolves.toEqual({ kind: 'rate_limited', retryAfterMs: 30_000 });
+    await expect(run()).resolves.toEqual({ kind: 'page_cooldown', retryAfterMs: 30_000 });
     await expect(run()).resolves.toEqual({ kind: 'published' });
     expect(fetchImpl.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['POST', 'POST', 'GET']);
     expect(deferPublicationFinish).not.toHaveBeenCalled();

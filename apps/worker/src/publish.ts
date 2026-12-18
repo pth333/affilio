@@ -31,7 +31,7 @@ export function createPublishActivity(
   { db, storage, config }: Pick<WorkerDeps, 'db' | 'storage' | 'config'>,
   activityLog: () => Logger,
 ) {
-  return async function publishVideo({ workspaceId, publicationId }: VideoPublishInput, rateLimitRetries = 0): Promise<PublishActivityResult> {
+  return async function publishVideo({ workspaceId, publicationId }: VideoPublishInput, _legacyRetryCount?: number): Promise<PublishActivityResult> {
     const ctx = Context.current();
     const log = activityLog();
     const loaded = await loadPublicationForWorker(db, publicationId);
@@ -52,9 +52,7 @@ export function createPublishActivity(
       return { kind: 'skipped', reason: 'bản ghi đăng không gắn kênh' };
     }
 
-    const { finishRetryAt, uploadSessionId } = loaded.publication;
-    const waitMs = finishRetryAt ? finishRetryAt.getTime() - Date.now() : 0;
-    if (waitMs > 0) return { kind: 'rate_limited', retryAfterMs: waitMs };
+    const { finishRetryPending, uploadSessionId } = loaded.publication;
 
     ctx.heartbeat();
     const heartbeat = setInterval(() => ctx.heartbeat(), 30_000);
@@ -65,8 +63,8 @@ export function createPublishActivity(
         if (remaining > 0) return { kind: 'page_cooldown', retryAfterMs: remaining };
       }
       let result: PublishResult | null;
-      if (externalId && finishRetryAt && uploadSessionId && publisher.finishUpload) {
-        const resumed = await resumePublicationFinish(db, publicationId, externalId, finishRetryAt);
+      if (externalId && finishRetryPending && uploadSessionId && publisher.finishUpload) {
+        const resumed = await resumePublicationFinish(db, publicationId, externalId);
         if (!resumed) return { kind: 'pending' };
         result = await publisher.finishUpload({
           externalId, uploadSessionId, caption: loaded.publication.caption ?? '', signal: ctx.cancellationSignal,
@@ -108,7 +106,7 @@ export function createPublishActivity(
           message: affiliateUrl,
           signal: ctx.cancellationSignal,
         }).catch(async (err: unknown) => {
-          if (err instanceof PublishRateLimitError && err.limitedPageId) {
+          if (err instanceof PublishRateLimitError) {
             await extendPageCooldown(db, err.limitedPageId, err.retryAfterMs ?? PUBLISH_ACTIVITY_RETRY.initialInterval);
           }
           log.warn({ publicationId, externalId: result.externalId, err }, 'đăng bình luận link affiliate lỗi');
@@ -116,7 +114,7 @@ export function createPublishActivity(
       }
       return { kind: 'published' };
     } catch (err) {
-      return await handlePublishError(err, { db, log, publicationId, externalId, rateLimitRetries });
+      return await handlePublishError(err, { db, log, publicationId, externalId });
     } finally {
       clearInterval(heartbeat);
     }
@@ -125,33 +123,23 @@ export function createPublishActivity(
 
 async function handlePublishError(
   err: unknown,
-  { db, log, publicationId, externalId, rateLimitRetries }: {
+  { db, log, publicationId, externalId }: {
     db: WorkerDeps['db'];
     log: Logger;
     publicationId: string;
     externalId: string | null;
-    rateLimitRetries: number;
   },
 ): Promise<PublishActivityResult> {
   if (err instanceof PublishRateLimitError) {
-    const { initialInterval, backoffCoefficient, maximumInterval, maximumAttempts } = PUBLISH_ACTIVITY_RETRY;
-    const delay = err.retryAfterMs ?? Math.min(maximumInterval, initialInterval * backoffCoefficient ** rateLimitRetries);
-    if (err.limitedPageId) await extendPageCooldown(db, err.limitedPageId, delay);
-    if (rateLimitRetries >= maximumAttempts - 1) {
-      if (!externalId || err.finishRejected) {
-        await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });
-      } else {
-        await awaitPublicationConfirmation(db, publicationId);
-      }
-      return { kind: 'skipped', reason: err.message };
-    }
+    const delay = err.retryAfterMs ?? PUBLISH_ACTIVITY_RETRY.initialInterval;
+    await extendPageCooldown(db, err.limitedPageId, delay);
     if (externalId && err.finishRejected) {
-      await deferPublicationFinish(db, publicationId, externalId, new Date(Date.now() + delay));
+      await deferPublicationFinish(db, publicationId, externalId);
     } else if (externalId) {
       await awaitPublicationConfirmation(db, publicationId);
     }
     log.warn({ publicationId, externalId, delay }, 'Nền tảng giới hạn lượt gọi, chờ trước khi thử lại');
-    return { kind: 'rate_limited', retryAfterMs: delay };
+    return { kind: 'page_cooldown', retryAfterMs: delay };
   }
   if (err instanceof PublishRejectedError) {
     await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });

@@ -472,7 +472,7 @@ Ctrl+C chỉ dừng 3 service của app; hạ tầng Docker vẫn chạy (`make 
 | Xuất bản | Có upload thật cho Facebook Page và luồng xác nhận thủ công. Số liệu hiệu quả nhập tay |
 | Thử nghiệm, hook template | Có bảng dữ liệu; chưa có luồng hoàn chỉnh trên web/API |
 
-Kênh Facebook được nhận diện bằng Page ID trong từng workspace. Khi Facebook báo giới hạn theo Page, các lượt đăng lên cùng Page dùng chung thời điểm được gọi lại. Thời gian chờ này không tiêu hao lượt thử của các bài đang xếp hàng.
+Kênh Facebook được nhận diện bằng Page ID trong từng workspace. Các lượt đăng lên cùng Page dùng chung mốc thử lại trong `facebook_page_cooldown.retry_at`. Cờ `publication.finish_retry_pending` cho biết worker có thể gọi lại bước `finish` trên phiên upload cũ.
 
 ## 12. Checklist khi thêm một tính năng
 

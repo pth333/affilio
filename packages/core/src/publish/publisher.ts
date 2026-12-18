@@ -33,10 +33,10 @@ export class PublishRejectedError extends Error {}
 export class PublishRateLimitError extends Error {
   constructor(
     message: string,
+    readonly limitedPageId: string,
     readonly retryAfterMs?: number,
     /** Chỉ bật khi có thể gọi lại finish an toàn trên cùng phiên upload. */
     readonly finishRejected = false,
-    readonly limitedPageId?: string,
   ) {
     super(message);
   }

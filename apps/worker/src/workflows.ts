@@ -194,6 +194,7 @@ export async function videoPublishWorkflow(input: VideoPublishInput): Promise<Pu
     if (result.kind === 'page_cooldown') {
       await sleep(result.retryAfterMs);
     } else if (result.kind === 'rate_limited') {
+      // Chỉ để Temporal phát lại lịch sử do worker cũ ghi. Worker mới trả page_cooldown.
       if (rateLimitRetries >= PUBLISH_ACTIVITY_RETRY.maximumAttempts - 1) break;
       await sleep(result.retryAfterMs);
       rateLimitRetries++;

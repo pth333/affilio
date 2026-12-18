@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { pageBounds, type Db, type Executor } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import { asset, channel, product, publication, render, video, videoVersion, type PublishStatus } from '#src/db/schema.ts';
@@ -361,7 +361,7 @@ export async function loadPublicationForWorker(db: Db, publicationId: string): P
 export async function claimPublication(db: Db, publicationId: string, externalId: string, uploadSessionId: string | null): Promise<PublicationRow | null> {
   const [row] = await db
     .update(publication)
-    .set({ status: PUBLICATION_EVENTS.claim.to, externalId, uploadSessionId, finishRetryAt: null, error: null })
+    .set({ status: PUBLICATION_EVENTS.claim.to, externalId, uploadSessionId, finishRetryPending: false, error: null })
     .where(and(eq(publication.id, publicationId), inArray(publication.status, PUBLICATION_EVENTS.claim.from), isNull(publication.externalId)))
     .returning();
   if (row) {
@@ -372,28 +372,28 @@ export async function claimPublication(db: Db, publicationId: string, externalId
   return row ?? null;
 }
 
-/** Chỉ ghi mốc thử lại khi nền tảng đã từ chối rõ ràng vì giới hạn lượt gọi. */
+/** Chỉ cho phép gọi lại finish khi nền tảng đã từ chối rõ ràng vì giới hạn lượt gọi. */
 export async function deferPublicationFinish(
-  db: Db, publicationId: string, externalId: string, retryAt: Date,
+  db: Db, publicationId: string, externalId: string,
 ): Promise<void> {
   const [row] = await db.update(publication)
-    .set({ finishRetryAt: retryAt, error: 'Nền tảng đang giới hạn lượt gọi. Hệ thống sẽ tự thử đăng lại.' })
+    .set({ finishRetryPending: true, error: 'Nền tảng đang giới hạn lượt gọi. Hệ thống sẽ tự thử đăng lại.' })
     .where(and(eq(publication.id, publicationId), eq(publication.status, 'uploading'),
-      eq(publication.externalId, externalId), isNotNull(publication.uploadSessionId), isNull(publication.finishRetryAt)))
+      eq(publication.externalId, externalId), isNotNull(publication.uploadSessionId), eq(publication.finishRetryPending, false)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
   if (row) {
     await notifyRealtime(db, { type: 'publication', workspaceId: row.workspaceId, publicationId, videoId: row.videoId, status: 'uploading' });
   }
 }
 
-/** Xoá mốc hẹn trước khi gửi finish để lượt gọi chưa rõ kết quả chỉ có thể được đối chiếu. */
+/** Giành quyền thử lại trước khi gửi finish để lượt gọi chưa rõ kết quả chỉ có thể được đối chiếu. */
 export async function resumePublicationFinish(
-  db: Db, publicationId: string, externalId: string, retryAt: Date,
+  db: Db, publicationId: string, externalId: string,
 ): Promise<PublicationRow | null> {
   const [row] = await db.update(publication)
-    .set({ finishRetryAt: null, error: null })
+    .set({ finishRetryPending: false, error: null })
     .where(and(eq(publication.id, publicationId), eq(publication.status, 'uploading'), eq(publication.externalId, externalId),
-      eq(publication.finishRetryAt, retryAt), lte(publication.finishRetryAt, sql`now()`), isNotNull(publication.uploadSessionId)))
+      eq(publication.finishRetryPending, true), isNotNull(publication.uploadSessionId)))
     .returning();
   return row ?? null;
 }
@@ -401,7 +401,7 @@ export async function resumePublicationFinish(
 export async function awaitPublicationConfirmation(db: Db, publicationId: string): Promise<void> {
   const { from, to } = PUBLICATION_EVENTS.uncertain;
   const [row] = await db.update(publication)
-    .set({ status: to, finishRetryAt: null, error: 'Chưa xác minh được video đã đăng. Kiểm tra kênh trước khi đăng lại.' })
+    .set({ status: to, finishRetryPending: false, error: 'Chưa xác minh được video đã đăng. Kiểm tra kênh trước khi đăng lại.' })
     .where(and(eq(publication.id, publicationId), inArray(publication.status, from)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
   if (row) {
@@ -426,7 +426,7 @@ async function recordPublished(
   return db.transaction(async (tx) => {
     const [row] = await tx.update(publication)
       .set({ status: to, ...(event === 'complete' ? { externalId } : {}), url, postedAt: new Date(), error: null,
-        uploadSessionId: null, finishRetryAt: null })
+        uploadSessionId: null, finishRetryPending: false })
       .where(and(eq(publication.id, publicationId), inArray(publication.status, from),
         event === 'complete' && externalId ? eq(publication.externalId, externalId) : undefined))
       .returning();
@@ -450,7 +450,7 @@ export async function failPublication(
   const { from, to } = rejectedExternalId ? PUBLICATION_EVENTS.reject : PUBLICATION_EVENTS.fail;
   const [row] = await db
     .update(publication)
-    .set({ status: to, error: error.slice(0, 1000), uploadSessionId: null, finishRetryAt: null })
+    .set({ status: to, error: error.slice(0, 1000), uploadSessionId: null, finishRetryPending: false })
     .where(and(eq(publication.id, publicationId), inArray(publication.status, from),
       rejectedExternalId ? eq(publication.externalId, rejectedExternalId) : isNull(publication.externalId)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
