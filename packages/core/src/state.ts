@@ -107,8 +107,12 @@ export function canPublishToChannel(channel: { status: ChannelStatus; archivedAt
   return channel.status === 'connected' && !channel.archivedAt;
 }
 
-export function supportsDirectPublishing(platform: string): boolean {
-  return platform === 'facebook';
+// Web dùng danh sách này mà không cần tải code adapter phía server.
+export const DIRECT_PUBLISH_PLATFORMS = ['facebook'] as const;
+export type DirectPublishPlatform = typeof DIRECT_PUBLISH_PLATFORMS[number];
+
+export function supportsDirectPublishing(platform: string): platform is DirectPublishPlatform {
+  return DIRECT_PUBLISH_PLATFORMS.some((id) => id === platform);
 }
 
 /** Temporal có thể nhận lại việc sau lỗi. Chỉ xác nhận thủ công được sửa link đã đăng. */

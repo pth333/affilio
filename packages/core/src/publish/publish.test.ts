@@ -74,8 +74,6 @@ describe('createPublisher', () => {
       credentials: { pageId: 'page_1', accessToken: 'tok_1' },
     });
     const result = await createPublisher(channel).publish({
-      platform: 'facebook',
-      channel,
       fileName: 'vid_1.mp4',
       bytes: Buffer.from('video-bytes'),
       caption: 'caption thử',
@@ -106,7 +104,7 @@ describe('createPublisher', () => {
     vi.stubGlobal('fetch', fetchImpl);
     const channel = channelRow({ platform: 'facebook', credentials: { pageId: 'page_1', accessToken: 'tok_1' } });
     await expect(createPublisher(channel).publish({
-      platform: 'facebook', channel, fileName: 'video.mp4', bytes: Buffer.from('x'), caption: '',
+      fileName: 'video.mp4', bytes: Buffer.from('x'), caption: '',
       beforeFinish: async () => false,
     })).resolves.toBeNull();
     expect(fetchImpl).toHaveBeenCalledOnce();

@@ -680,7 +680,7 @@ function statusClass(status: PublishStatus): string {
           </a>
           <template v-if="item.status === 'needs_confirmation'">
             <form v-if="confirmationId === item.id" class="flex w-full flex-wrap items-center gap-2" @submit.prevent="confirmExistingPublication">
-              <input v-model="confirmationUrl" class="input min-w-0 flex-1" type="url" aria-label="Link video đã đăng trên Facebook" placeholder="Link video đã đăng trên Facebook" required />
+              <input v-model="confirmationUrl" class="input min-w-0 flex-1" type="url" :aria-label="`Link video đã đăng trên ${PLATFORM_LABEL[item.platform]}`" :placeholder="`Link video đã đăng trên ${PLATFORM_LABEL[item.platform]}`" required />
               <button class="btn btn-sm" type="submit" :disabled="confirming">Xác nhận</button>
               <button class="btn btn-sm" type="button" :disabled="confirming" @click="confirmationId = null">Hủy</button>
             </form>

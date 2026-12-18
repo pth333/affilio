@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import {
-  awaitPublicationConfirmation, claimPublication, completePublication, createLogger,
+  awaitPublicationConfirmation, claimPublication, completePublication, createLogger, createPublisher,
   deferPublicationFinish, failPublication, loadConfig, loadPublicationForWorker, type PublicationForWorker, resumePublicationFinish,
 } from '@affilio/core';
 import type * as Core from '@affilio/core';
@@ -9,16 +9,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActivities } from '#src/activities.ts';
 import type { WorkerDeps } from '#src/types.ts';
 
-vi.mock('@affilio/core', async (importOriginal) => ({
-  ...await importOriginal<typeof Core>(),
-  awaitPublicationConfirmation: vi.fn(),
-  claimPublication: vi.fn(),
-  completePublication: vi.fn(),
-  deferPublicationFinish: vi.fn(),
-  failPublication: vi.fn(),
-  loadPublicationForWorker: vi.fn(),
-  resumePublicationFinish: vi.fn(),
-}));
+vi.mock('@affilio/core', async (importOriginal) => {
+  const core = await importOriginal<typeof Core>();
+  return {
+    ...core,
+    createPublisher: vi.fn(core.createPublisher),
+    awaitPublicationConfirmation: vi.fn(),
+    claimPublication: vi.fn(),
+    completePublication: vi.fn(),
+    deferPublicationFinish: vi.fn(),
+    failPublication: vi.fn(),
+    loadPublicationForWorker: vi.fn(),
+    resumePublicationFinish: vi.fn(),
+  };
+});
 
 const input = { workspaceId: 'ws_1', publicationId: 'pub_1' };
 
@@ -71,6 +75,33 @@ afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('adapter chỉ hỗ trợ đăng video', () => {
+  it('lưu ID dù không có phiên upload và bỏ qua bình luận', async () => {
+    const { run, loaded } = setup();
+    loaded.affiliateUrl = 'https://shop.example/item';
+    vi.mocked(createPublisher).mockReturnValueOnce({
+      async publish({ beforeFinish }) {
+        if (!await beforeFinish('clip_1')) return null;
+        return { externalId: 'clip_1', url: 'https://example.org/clip_1' };
+      },
+    });
+    await expect(run()).resolves.toEqual({ kind: 'published' });
+    expect(loaded.publication.externalId).toBe('clip_1');
+    expect(loaded.publication.uploadSessionId).toBeNull();
+    expect(completePublication).toHaveBeenCalledOnce();
+  });
+
+  it('chờ đối chiếu nếu đã có ID và adapter không thể kiểm tra trạng thái', async () => {
+    const { run, loaded } = setup('uploading');
+    loaded.publication.externalId = 'clip_1';
+    const publish = vi.fn();
+    vi.mocked(createPublisher).mockReturnValueOnce({ publish });
+    await expect(run()).resolves.toEqual({ kind: 'pending' });
+    expect(awaitPublicationConfirmation).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+  });
 });
 
 describe('xử lý giới hạn Graph API khi đăng Facebook', () => {

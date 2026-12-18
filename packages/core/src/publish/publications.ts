@@ -354,7 +354,7 @@ export async function loadPublicationForWorker(db: Db, publicationId: string): P
 }
 
 /** Giữ quyền gửi finish và lưu video ID bằng một cập nhật có điều kiện. */
-export async function claimPublication(db: Db, publicationId: string, externalId: string, uploadSessionId: string): Promise<PublicationRow | null> {
+export async function claimPublication(db: Db, publicationId: string, externalId: string, uploadSessionId: string | null): Promise<PublicationRow | null> {
   const [row] = await db
     .update(publication)
     .set({ status: PUBLICATION_EVENTS.claim.to, externalId, uploadSessionId, finishRetryAt: null, error: null })
@@ -368,12 +368,12 @@ export async function claimPublication(db: Db, publicationId: string, externalId
   return row ?? null;
 }
 
-/** Chỉ ghi mốc retry finish khi Meta đã từ chối rõ ràng vì giới hạn lượt gọi. */
+/** Chỉ ghi mốc thử lại khi nền tảng đã từ chối rõ ràng vì giới hạn lượt gọi. */
 export async function deferPublicationFinish(
   db: Db, publicationId: string, externalId: string, retryAt: Date,
 ): Promise<void> {
   const [row] = await db.update(publication)
-    .set({ finishRetryAt: retryAt, error: 'Facebook đang giới hạn lượt gọi. Hệ thống sẽ tự thử đăng lại.' })
+    .set({ finishRetryAt: retryAt, error: 'Nền tảng đang giới hạn lượt gọi. Hệ thống sẽ tự thử đăng lại.' })
     .where(and(eq(publication.id, publicationId), eq(publication.status, 'uploading'),
       eq(publication.externalId, externalId), isNotNull(publication.uploadSessionId), isNull(publication.finishRetryAt)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
@@ -397,7 +397,7 @@ export async function resumePublicationFinish(
 export async function awaitPublicationConfirmation(db: Db, publicationId: string): Promise<void> {
   const { from, to } = PUBLICATION_EVENTS.uncertain;
   const [row] = await db.update(publication)
-    .set({ status: to, finishRetryAt: null, error: 'Chưa xác minh được video trên Facebook. Kiểm tra Page trước khi đăng lại.' })
+    .set({ status: to, finishRetryAt: null, error: 'Chưa xác minh được video đã đăng. Kiểm tra kênh trước khi đăng lại.' })
     .where(and(eq(publication.id, publicationId), inArray(publication.status, from)))
     .returning({ workspaceId: publication.workspaceId, videoId: publication.videoId });
   if (row) {

@@ -1,5 +1,5 @@
 import { FB_GRAPH_VERSION } from '#src/config/index.ts';
-import type { ChannelRow, Publisher, PublishResult } from '#src/publish/publisher.ts';
+import { PublishRateLimitError, PublishRejectedError, type ChannelRow, type Publisher, type PublishResult } from '#src/publish/publisher.ts';
 
 export interface FacebookCredentials {
   pageId?: string;
@@ -62,7 +62,7 @@ export function createFacebookPublisher(channel: ChannelRow): Publisher {
       const rateLimit = readFacebookRateLimit(res, pageId, data?.error?.code, message, phase === 'finish');
       if (rateLimit) throw rateLimit;
       if (res.status >= 400 && res.status < 500 && data?.error?.code && REJECTED_UPLOAD_CODES.has(data.error.code)) {
-        throw new FacebookPublishRejectedError(message);
+        throw new PublishRejectedError(message);
       }
       throw new Error(message);
     }
@@ -223,7 +223,7 @@ export async function checkFacebookVideoPublished(
     || (video.published === true && video.status?.video_status === 'ready');
   if (published) return { externalId: videoId, url: toFacebookUrl(video.permalink_url, videoId) };
   if (video.status?.video_status === 'error' || video.status?.publishing_phase?.status === 'error') {
-    throw new FacebookPublishRejectedError('Facebook báo video không đăng được');
+    throw new PublishRejectedError('Facebook báo video không đăng được');
   }
   return null;
 }
@@ -248,15 +248,6 @@ async function postFacebookVideoComment({
     throw new Error(`Facebook lỗi ${res.status} khi đăng bình luận: ${json?.error?.message ?? 'không nhận được ID bình luận'}`);
   }
   return json.id;
-}
-
-/** Facebook xác nhận yêu cầu bị từ chối hoặc video không thể được đăng. */
-export class FacebookPublishRejectedError extends Error {}
-
-export class FacebookRateLimitError extends Error {
-  constructor(message: string, readonly retryAfterMs: number | undefined, readonly finishRejected: boolean) {
-    super(message);
-  }
 }
 
 const PAGE_RATE_LIMIT_CODE = 80001;
@@ -301,12 +292,12 @@ function readFacebookRateLimit(
   code: number | undefined,
   message: string,
   isFinishRequest = false,
-): FacebookRateLimitError | null {
+): PublishRateLimitError | null {
   if (code !== PAGE_RATE_LIMIT_CODE && response.status !== 429) return null;
   const usageDelay = usageDelayMs(response.headers.get('X-Business-Use-Case-Usage'), pageId);
   const delay = usageDelay ?? retryAfterMs(response.headers.get('Retry-After'));
   const finishRejected = isFinishRequest && (
     (code === PAGE_RATE_LIMIT_CODE && response.status < 500) || (response.status === 429 && usageDelay !== undefined)
   );
-  return new FacebookRateLimitError(message, delay, finishRejected);
+  return new PublishRateLimitError(message, delay, finishRejected);
 }

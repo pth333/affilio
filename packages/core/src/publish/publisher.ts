@@ -1,19 +1,14 @@
 import type { channel } from '#src/db/schema.ts';
-import { decryptCredentials, parseCredentialsKey } from '#src/publish/credentials.ts';
-import { createFacebookPublisher } from '#src/publish/platforms/facebook/videos.ts';
-import { canPublishToChannel, supportsDirectPublishing } from '#src/state.ts';
 
 export type ChannelRow = typeof channel.$inferSelect;
 export type Platform = ChannelRow['platform'];
 
 export interface PublishRequest {
-  platform: Platform;
-  channel: ChannelRow;
   fileName: string;
   bytes: Buffer;
   caption: string;
-  /** Lưu ID video và giành quyền gọi finish. false nếu một lượt khác đã ghi ID. */
-  beforeFinish(externalId: string, uploadSessionId: string): Promise<boolean>;
+  /** Gọi trước khi công khai video. Nếu không giành được quyền đăng, dừng và trả null. */
+  beforeFinish(externalId: string, uploadSessionId?: string): Promise<boolean>;
   signal?: AbortSignal | undefined;
 }
 
@@ -24,18 +19,23 @@ export interface PublishResult {
 }
 
 export interface Publisher {
+  /** Dùng cùng externalId cho beforeFinish và kết quả để tránh đăng trùng. */
   publish(request: PublishRequest): Promise<PublishResult | null>;
-  finishUpload(request: { externalId: string; uploadSessionId: string; caption: string; signal?: AbortSignal | undefined }): Promise<PublishResult>;
-  checkPublished(externalId: string, signal?: AbortSignal): Promise<PublishResult | null>;
+  finishUpload?(request: { externalId: string; uploadSessionId: string; caption: string; signal?: AbortSignal | undefined }): Promise<PublishResult>;
+  checkPublished?(externalId: string, signal?: AbortSignal): Promise<PublishResult | null>;
   comment?(request: { externalId: string; message: string; signal?: AbortSignal | undefined }): Promise<string>;
 }
 
-/** Chọn adapter theo kênh và giải mã credential bằng `credentialsKey` nếu cần. */
-export function createPublisher(row: ChannelRow, options: { credentialsKey?: string | undefined } = {}): Publisher {
-  if (!supportsDirectPublishing(row.platform)) throw new Error(`đăng trực tiếp lên ${row.platform} chưa hỗ trợ`);
-  if (!canPublishToChannel(row)) throw new Error(`kênh "${row.name}" không còn khả dụng để đăng trực tiếp`);
-  return createFacebookPublisher({
-    ...row,
-    credentials: decryptCredentials(row.credentials, parseCredentialsKey(options.credentialsKey)),
-  });
+/** Chỉ dùng khi nền tảng xác nhận chắc chắn bài chưa được đăng. */
+export class PublishRejectedError extends Error {}
+
+export class PublishRateLimitError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs?: number,
+    /** Chỉ bật khi có thể gọi lại finish an toàn trên cùng phiên upload. */
+    readonly finishRejected = false,
+  ) {
+    super(message);
+  }
 }

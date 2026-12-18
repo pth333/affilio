@@ -7,8 +7,8 @@ import {
   createPublisher,
   deferPublicationFinish,
   failPublication,
-  FacebookPublishRejectedError,
-  FacebookRateLimitError,
+  PublishRejectedError,
+  PublishRateLimitError,
   loadPublicationForWorker,
   PUBLISH_ACTIVITY_RETRY,
   resumePublicationFinish,
@@ -38,11 +38,11 @@ export function createPublishActivity(
 
     let externalId = loaded.publication.externalId;
     if (externalId && loaded.publication.status === 'failed') {
-      return { kind: 'skipped', reason: loaded.publication.error ?? 'Facebook đã từ chối lượt đăng' };
+      return { kind: 'skipped', reason: loaded.publication.error ?? 'Nền tảng đã từ chối lượt đăng' };
     }
     if (!externalId && (loaded.publication.status === 'uploading' || loaded.publication.status === 'needs_confirmation')) {
       await awaitPublicationConfirmation(db, publicationId);
-      return { kind: 'skipped', reason: 'lượt đăng cũ cần đối chiếu trên Facebook' };
+      return { kind: 'skipped', reason: 'lượt đăng cũ cần đối chiếu trên nền tảng' };
     }
     if (!loaded.channel) {
       if (externalId) await awaitPublicationConfirmation(db, publicationId);
@@ -58,14 +58,14 @@ export function createPublishActivity(
     try {
       const publisher = createPublisher(loaded.channel, { credentialsKey: config.CREDENTIALS_KEY });
       let result: PublishResult | null;
-      if (externalId && finishRetryAt && uploadSessionId) {
+      if (externalId && finishRetryAt && uploadSessionId && publisher.finishUpload) {
         const resumed = await resumePublicationFinish(db, publicationId, externalId, finishRetryAt);
         if (!resumed) return { kind: 'pending' };
         result = await publisher.finishUpload({
           externalId, uploadSessionId, caption: loaded.publication.caption ?? '', signal: ctx.cancellationSignal,
         });
       } else if (externalId) {
-        result = await publisher.checkPublished(externalId, ctx.cancellationSignal);
+        result = await publisher.checkPublished?.(externalId, ctx.cancellationSignal) ?? null;
         if (!result) {
           await awaitPublicationConfirmation(db, publicationId);
           return { kind: 'pending' };
@@ -78,14 +78,12 @@ export function createPublishActivity(
         }
         const bytes = await readFile(await storage.materialize(loaded.videoStorageKey));
         result = await publisher.publish({
-          platform: loaded.publication.platform,
-          channel: loaded.channel,
           fileName: `${loaded.publication.videoId}.mp4`,
           bytes,
           caption: loaded.publication.caption ?? '',
           signal: ctx.cancellationSignal,
           async beforeFinish(videoId, sessionId) {
-            const claimed = await claimPublication(db, publicationId, videoId, sessionId);
+            const claimed = await claimPublication(db, publicationId, videoId, sessionId ?? null);
             if (!claimed) return false;
             externalId = videoId;
             return true;
@@ -108,41 +106,53 @@ export function createPublishActivity(
       }
       return { kind: 'published' };
     } catch (err) {
-      if (err instanceof FacebookRateLimitError) {
-        const { initialInterval, backoffCoefficient, maximumInterval, maximumAttempts } = PUBLISH_ACTIVITY_RETRY;
-        const delay = err.retryAfterMs ?? Math.min(maximumInterval, initialInterval * backoffCoefficient ** rateLimitRetries);
-        const canRetryFinish = externalId && err.finishRejected;
-        if (rateLimitRetries >= maximumAttempts - 1) {
-          if (!externalId || canRetryFinish) {
-            await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });
-          } else {
-            await awaitPublicationConfirmation(db, publicationId);
-          }
-          return { kind: 'skipped', reason: err.message };
-        }
-        if (externalId && err.finishRejected) {
-          await deferPublicationFinish(db, publicationId, externalId, new Date(Date.now() + delay));
-        } else if (externalId) {
-          await awaitPublicationConfirmation(db, publicationId);
-        }
-        log.warn({ publicationId, externalId, delay }, 'Facebook giới hạn lượt gọi, chờ trước khi thử lại');
-        return { kind: 'rate_limited', retryAfterMs: delay };
-      }
-      if (err instanceof FacebookPublishRejectedError) {
-        await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });
-        return { kind: 'skipped', reason: err.message };
-      }
-      if (externalId) {
-        await awaitPublicationConfirmation(db, publicationId);
-        log.warn({ publicationId, externalId, err }, 'chưa xác minh được kết quả đăng video');
-        return { kind: 'pending' };
-      }
-      const reason = err instanceof Error ? err.message : String(err);
-      await failPublication(db, { publicationId, error: reason });
-      log.warn({ publicationId, err }, 'đăng video lỗi');
-      throw err;
+      return await handlePublishError(err, { db, log, publicationId, externalId, rateLimitRetries });
     } finally {
       clearInterval(heartbeat);
     }
   };
+}
+
+async function handlePublishError(
+  err: unknown,
+  { db, log, publicationId, externalId, rateLimitRetries }: {
+    db: WorkerDeps['db'];
+    log: Logger;
+    publicationId: string;
+    externalId: string | null;
+    rateLimitRetries: number;
+  },
+): Promise<PublishActivityResult> {
+  if (err instanceof PublishRateLimitError) {
+    const { initialInterval, backoffCoefficient, maximumInterval, maximumAttempts } = PUBLISH_ACTIVITY_RETRY;
+    const delay = err.retryAfterMs ?? Math.min(maximumInterval, initialInterval * backoffCoefficient ** rateLimitRetries);
+    if (rateLimitRetries >= maximumAttempts - 1) {
+      if (!externalId || err.finishRejected) {
+        await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });
+      } else {
+        await awaitPublicationConfirmation(db, publicationId);
+      }
+      return { kind: 'skipped', reason: err.message };
+    }
+    if (externalId && err.finishRejected) {
+      await deferPublicationFinish(db, publicationId, externalId, new Date(Date.now() + delay));
+    } else if (externalId) {
+      await awaitPublicationConfirmation(db, publicationId);
+    }
+    log.warn({ publicationId, externalId, delay }, 'Nền tảng giới hạn lượt gọi, chờ trước khi thử lại');
+    return { kind: 'rate_limited', retryAfterMs: delay };
+  }
+  if (err instanceof PublishRejectedError) {
+    await failPublication(db, { publicationId, error: err.message, ...(externalId ? { rejectedExternalId: externalId } : {}) });
+    return { kind: 'skipped', reason: err.message };
+  }
+  if (externalId) {
+    await awaitPublicationConfirmation(db, publicationId);
+    log.warn({ publicationId, externalId, err }, 'chưa xác minh được kết quả đăng video');
+    return { kind: 'pending' };
+  }
+  const reason = err instanceof Error ? err.message : String(err);
+  await failPublication(db, { publicationId, error: reason });
+  log.warn({ publicationId, err }, 'đăng video lỗi');
+  throw err;
 }
