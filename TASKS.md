@@ -64,6 +64,8 @@ description: Tiến độ + khung toàn bộ dự án affilio (monorepo pnpm: co
 - [x] Key do server cấp; confirm kiểm tra prefix workspace/tài nguyên, `<uuid>.<ext>`, kích thước thật từ HEAD (ảnh 5MB, clip 25MB/60s).
 
 #### Kịch bản & Temporal
+- [x] AI sáng tác từ ý tưởng, tự chọn diễn biến và số cảnh. Migration `0013_script_idea` lưu ý tưởng để dùng khi viết lại.
+- [x] Chỉnh kịch bản qua chat theo phiên bản đang xem. Mỗi lượt dùng 6 yêu cầu gần nhất, lưu kết quả thành phiên bản mới và hiển thị tối đa 30 lượt. Bấm Lưu kịch bản thành công sẽ đóng popup.
 - [x] Thư viện kịch bản: AI viết, viết tay, sửa, archive, tạo video từ đúng version.
 - [x] Màn Sản phẩm hiển thị trạng thái tạo kịch bản AI theo từng sản phẩm và tự làm mới khi còn kịch bản đang viết.
 - [x] Chuyển xử lý nền sang Temporal: draft, preview, render final, revise, script write và publish.
