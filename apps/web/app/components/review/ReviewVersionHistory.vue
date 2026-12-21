@@ -176,7 +176,7 @@ async function askRestore(): Promise<void> {
                       class="rounded-lg border border-line p-3"
                     >
                       <span class="badge bg-hover text-muted">
-                        {{ index + 1 }} · {{ SCENE_ROLE_LABEL[scene.role] ?? scene.role }}
+                        {{ index + 1 }} · {{ sceneLabel(scene) }}
                       </span>
                       <p class="mt-1 text-[0.85rem]">{{ scene.narration }}</p>
                     </li>

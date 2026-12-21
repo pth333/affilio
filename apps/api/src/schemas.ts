@@ -124,7 +124,10 @@ const narrationScenesSchema = z
 /** Giao worker AI viết kịch bản cho nhiều sản phẩm (mỗi sản phẩm một kịch bản). */
 export const createAiScriptsSchema = z.object({
   productIds: z.array(idSchema).min(1).max(20),
-  templateId: idSchema,
+  templateId: idSchema.optional(),
+  idea: z.string().trim().min(1).max(1500).optional(),
+}).refine((body) => Boolean(body.idea) !== Boolean(body.templateId), {
+  message: 'Chọn một định dạng hoặc nhập ý tưởng cho câu chuyện.',
 });
 export type CreateAiScriptsInput = z.infer<typeof createAiScriptsSchema>;
 
@@ -136,7 +139,15 @@ export const createManualScriptSchema = z.object({
 });
 export type CreateManualScriptInput = z.infer<typeof createManualScriptSchema>;
 
-/** Sửa lời thoại: `versionId` là bản đang xem, lệch bản hiện tại → 409. */
+/** Không có revision thì viết lại toàn bộ như trước. */
+export const regenerateScriptSchema = z.object({
+  revision: z.object({
+    versionId: idSchema,
+    prompt: z.string().trim().min(1).max(1500),
+  }).optional(),
+}).strict();
+
+/** Sửa lời thoại trên đúng phiên bản đang xem. */
 export const updateScriptSchema = z.object({
   versionId: idSchema,
   scenes: narrationScenesSchema,

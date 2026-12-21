@@ -217,6 +217,7 @@ export const script = pgTable(
     /** Template là một phần của kịch bản; tạo video từ kịch bản không chọn lại template. */
     templateId: text('template_id'),
     templateVersion: integer('template_version'),
+    idea: text('idea'),
     origin: text('origin', { enum: SCRIPT_ORIGINS }).notNull(),
     status: text('status', { enum: SCRIPT_STATUSES }).notNull().default('writing'),
     /** null khi AI chưa viết xong lần đầu. */

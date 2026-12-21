@@ -99,6 +99,13 @@
       "when": 1797593943653,
       "tag": "0012_page_only_cooldown",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0013_script_idea",
+      "breakpoints": true
     }
   ]
 }

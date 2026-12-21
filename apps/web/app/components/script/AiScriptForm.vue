@@ -18,6 +18,8 @@ const MAX_PRODUCTS = 20;
 
 const templates = ref<ScriptTemplate[]>([]);
 const templateId = ref('');
+const fromIdea = ref(false);
+const idea = ref('');
 const loadingTemplates = ref(false);
 const keyword = ref('');
 const selectedIds = ref<string[]>(props.productId ? [props.productId] : []);
@@ -28,6 +30,7 @@ let batchRequestId: string | undefined;
 watch(submitting, (value) => emit('update:busy', value));
 
 const template = computed(() => props.fixedTemplate ?? templates.value.find((item) => item.id === templateId.value) ?? null);
+const hasBrief = computed(() => fromIdea.value ? Boolean(idea.value.trim()) : Boolean(template.value));
 const selectedProducts = computed(() => products.value.filter((item) => selectedIds.value.includes(item.id)));
 const reachedLimit = computed(() => selectedIds.value.length >= MAX_PRODUCTS);
 const resultLabel = computed(() => props.forVideo ? 'video' : 'kịch bản');
@@ -82,15 +85,18 @@ async function requestVideos(productIds: string[], templateId: string): Promise<
 
 async function submit(): Promise<void> {
   const formatId = template.value?.id;
-  if (selectedProducts.value.length === 0 || !formatId || submitting.value || props.submitDisabled) return;
+  if (selectedProducts.value.length === 0 || !hasBrief.value || submitting.value || props.submitDisabled) return;
   submitting.value = true;
   try {
     if (props.forVideo) {
+      if (!formatId) return;
       await requestVideos(selectedProducts.value.map(({ id }) => id), formatId);
       return;
     }
     const productIds = await Promise.all(selectedProducts.value.map((item) => ensureApiProductId(item)));
-    const { items } = await scriptApi.requestAi({ productIds, templateId: formatId });
+    const { items } = await scriptApi.requestAi(fromIdea.value
+      ? { productIds, idea: idea.value.trim() }
+      : { productIds, templateId: formatId! });
     const started = items.filter((item) => item.workflowId !== null).length;
     if (started < items.length) {
       message.warning(
@@ -160,7 +166,25 @@ async function submit(): Promise<void> {
         placeholder="Để trống để dùng ngày giờ tạo" :disabled="submitting" />
     </section>
 
-    <section v-if="!props.fixedTemplate">
+    <fieldset v-if="!props.fixedTemplate && !props.forVideo" :disabled="submitting">
+      <legend class="form-label">Cách viết kịch bản</legend>
+      <div class="flex flex-wrap gap-4 text-sm">
+        <label class="flex cursor-pointer items-center gap-2">
+          <input v-model="fromIdea" type="radio" :value="false" /> Theo định dạng
+        </label>
+        <label class="flex cursor-pointer items-center gap-2">
+          <input v-model="fromIdea" type="radio" :value="true" /> Từ ý tưởng
+        </label>
+      </div>
+    </fieldset>
+
+    <section v-if="fromIdea">
+      <label class="form-label" for="story-idea">Ý tưởng câu chuyện</label>
+      <textarea id="story-idea" v-model="idea" class="field w-full" rows="4" maxlength="1500" :disabled="submitting"
+        placeholder="Ví dụ: Sắp đến Giáng sinh. Kể một câu chuyện vui về món quà bị gửi nhầm." />
+      <p class="form-hint">Chỉ cần một chủ đề. AI sẽ nghĩ nhân vật, tình huống và cách đưa từng sản phẩm vào câu chuyện.</p>
+    </section>
+    <section v-else-if="!props.fixedTemplate">
       <p class="form-label">Định dạng kịch bản</p>
       <p v-if="loadingTemplates" class="text-[0.85rem] text-muted">Đang tải định dạng…</p>
       <p v-else-if="templates.length === 0" class="text-[0.85rem] text-muted">Chưa có định dạng nào - kiểm tra API
@@ -180,7 +204,10 @@ async function submit(): Promise<void> {
 
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
       <p class="text-[0.88rem] text-muted">
-        <template v-if="selectedIds.length && template">
+        <template v-if="fromIdea">
+          {{ selectedIds.length ? `${selectedIds.length} kịch bản từ ý tưởng` : 'Chọn ít nhất một sản phẩm.' }}
+        </template>
+        <template v-else-if="selectedIds.length && template">
           {{ selectedIds.length }} {{ resultLabel }}
           <template v-if="!props.fixedTemplate">theo định dạng <strong class="text-fg">{{ template.name }}</strong></template>
         </template>
@@ -188,7 +215,7 @@ async function submit(): Promise<void> {
       </p>
       <div class="flex gap-2">
         <button type="button" class="btn" :disabled="submitting" @click="emit('cancel')">Huỷ</button>
-        <button type="button" class="btn btn-primary" :disabled="submitting || selectedProducts.length === 0 || !template || submitDisabled"
+        <button type="button" class="btn btn-primary" :disabled="submitting || selectedProducts.length === 0 || !hasBrief || submitDisabled"
           @click="submit">
           <AppIcon name="sparkles" :size="16" :class="submitting ? 'animate-pulse' : ''" />
           {{ submitting ? 'Đang gửi…' : `${isVideoBatch ? 'Tạo lô video' : props.forVideo ? 'Tạo video' : 'Gửi AI viết kịch bản'} (${selectedIds.length})` }}

@@ -198,19 +198,19 @@ watch(
           v-if="activeScene && !videoUrl"
           class="absolute right-3 bottom-3 max-w-[55%] truncate rounded-md bg-black/65 px-2 py-1 text-[0.7rem] text-white"
         >
-          Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }}
+          Cảnh {{ activeIndex + 1 }} · {{ sceneLabel(activeScene) }}
         </span>
         <span
           v-if="activeScene && videoUrl"
           class="pointer-events-none absolute top-3 left-3 rounded-md bg-black/65 px-2 py-1 text-[0.7rem] text-white"
         >
-          Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }}
+          Cảnh {{ activeIndex + 1 }} · {{ sceneLabel(activeScene) }}
         </span>
       </div>
     </div>
 
     <p v-if="activeScene" class="mx-auto mt-3 line-clamp-2 max-w-[620px] shrink-0 text-center text-[0.8rem] leading-snug text-white/60">
-      Cảnh {{ activeIndex + 1 }} · {{ SCENE_ROLE_LABEL[activeScene.role] ?? activeScene.role }} - {{ activeScene.narration }}
+      Cảnh {{ activeIndex + 1 }} · {{ sceneLabel(activeScene) }} - {{ activeScene.narration }}
     </p>
 
     <div v-if="$slots.timeline" class="mt-3 shrink-0 border-t border-white/10 pt-3">

@@ -91,6 +91,15 @@ export function buildDraftPrompt(p: { name: string; description: string | null; 
     .join('\n');
 }
 
+const storySchema = z.object({
+  scenes: z.array(z.object({
+    title: z.string().trim().optional(),
+    description: z.string().trim().optional(),
+    narration: z.string().trim().min(1),
+    prompt: z.string().trim().min(1),
+  }).transform((scene) => ({ ...scene, role: 'story' as const }))).min(1).max(20),
+});
+
 const llmScriptSchema = z.object({
   scenes: z
     .array(
@@ -163,7 +172,7 @@ function repairTruncatedJson(text: string): string | null {
 
 export interface AssembleSpecInput {
   /** Các cảnh theo thứ tự: role, lời thoại, prompt ảnh (null/không có = ưu tiên ảnh sản phẩm). */
-  scenes: readonly { role: SceneRole; narration: string; prompt?: string | null | undefined }[];
+  scenes: readonly (Pick<Scene, 'role' | 'narration' | 'title' | 'description'> & { prompt?: string | null | undefined })[];
   productId: string;
   productImageIds: readonly string[];
   voice: { provider: string; name: string; language?: string | undefined };
@@ -191,6 +200,8 @@ export function assembleSpec(input: AssembleSpecInput): ValidationResult<VideoSp
     scenes.push({
       id: `s${scenes.length + 1}`,
       role,
+      ...(s.title ? { title: s.title } : {}),
+      ...(s.description ? { description: s.description } : {}),
       lock: null,
       narration: s.narration.trim(),
       // Lưu sẵn thời lượng ước tính để timeline/render dùng cùng một nguồn; sửa lời thoại sẽ tính lại.
@@ -224,13 +235,15 @@ export interface BuildSpecInput extends Omit<AssembleSpecInput, 'scenes'> {
    * Bỏ trống thì lấy role do LLM trả về.
    */
   roles?: readonly SceneRole[];
+  story?: boolean;
 }
 
 /** Ghép kịch bản LLM thành VideoSpec: role lấy theo template (nếu có), narration/prompt lấy từ LLM. */
 export function buildDraftSpec(input: BuildSpecInput): ValidationResult<VideoSpec> {
-  let script: z.infer<typeof llmScriptSchema>;
+  let script: z.infer<typeof llmScriptSchema> | z.infer<typeof storySchema>;
   try {
-    const parsed = llmScriptSchema.safeParse(extractJson(input.llmText));
+    const schema = input.story ? storySchema : llmScriptSchema;
+    const parsed = schema.safeParse(extractJson(input.llmText));
     if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) };
     script = parsed.data;
   } catch (err) {
@@ -250,7 +263,7 @@ export function buildDraftSpec(input: BuildSpecInput): ValidationResult<VideoSpe
     voice: input.voice,
     template: input.template,
     templateContent: input.templateContent,
-    scenes: script.scenes.map((s, i) => ({ role: input.roles?.[i] ?? s.role, narration: s.narration, prompt: s.prompt })),
+    scenes: script.scenes.map((scene, i) => ({ ...scene, role: input.roles?.[i] ?? scene.role })),
   });
 }
 

@@ -38,6 +38,22 @@ describe('buildDraftSpec', () => {
   const llmText = `Đây là kịch bản:\n\`\`\`json\n${JSON.stringify(script)}\n\`\`\``;
   const base = { llmText, productId: 'prd_1', voice: { provider: 'stub', name: 'vi' } };
 
+  it.each([1, 3, 8, 20])('giữ %i cảnh tự do, không bắt buộc vai trò hay CTA', (count) => {
+    const scenes = Array.from({ length: count }, (_, index) => ({
+      title: `Dấu chân ${index}`, description: 'Tuyết rơi', narration: 'Ai vừa đi qua đây?', prompt: 'snow',
+    }));
+    const result = buildDraftSpec({ ...base, story: true, productImageIds: [], llmText: JSON.stringify({ scenes }) });
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    expect(result.value.scenes).toHaveLength(count);
+    expect(result.value.scenes.map(({ title }) => title)).toEqual(scenes.map(({ title }) => title));
+    expect(result.value.scenes.every((scene) => scene.role === 'story' && scene.description === 'Tuyết rơi')).toBe(true);
+  });
+
+  it('từ chối cảnh truyện thiếu mô tả ảnh', () => {
+    const llmText = JSON.stringify({ scenes: [{ narration: 'Đêm Giáng sinh', prompt: ' ' }] });
+    expect(buildDraftSpec({ ...base, llmText, story: true, productImageIds: [] }).ok).toBe(false);
+  });
+
   it('dùng ảnh thật xoay vòng cho cảnh demo/không prompt, ảnh AI cho cảnh có prompt', () => {
     const r = buildDraftSpec({ ...base, productImageIds: ['ast_1', 'ast_2'] });
     if (!r.ok) throw new Error(r.errors.join('; '));

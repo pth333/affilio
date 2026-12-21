@@ -4,6 +4,7 @@ import {
   createManualScriptSchema,
   createVideoFromScriptSchema,
   idParamsSchema,
+  regenerateScriptSchema,
   scriptListQuerySchema,
   updateScriptSchema,
 } from '#src/schemas.ts';
@@ -83,7 +84,10 @@ export const scriptController = {
   async regenerate(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const { id } = validate(idParamsSchema, req.params);
     const { db, temporal, session } = req.server.deps;
-    const result = await regenerate(db, temporal, { workspaceId: session.workspaceId, userId: session.userId, scriptId: id });
+    const { revision } = validate(regenerateScriptSchema, req.body ?? {});
+    const result = await regenerate(db, temporal, {
+      workspaceId: session.workspaceId, userId: session.userId, scriptId: id, revision,
+    });
     req.log.info({ scriptId: id, workflowId: result.workflowId }, 'đã giao worker viết lại kịch bản');
     return reply.status(202).send(result);
   },

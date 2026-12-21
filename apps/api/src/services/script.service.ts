@@ -3,6 +3,8 @@ import {
   createManualScript,
   createVideoFromScript,
   loadScript,
+  scriptRevisionHistory,
+  type ScriptWriteInput,
   regenerateAiScript,
   requestAiScripts,
   templateContentFor,
@@ -64,6 +66,7 @@ export async function listScriptPage(
 }
 
 export interface ScriptDetail {
+  revisions: Awaited<ReturnType<typeof scriptRevisionHistory>>;
   script: Script;
   productName: string | null;
   /** URL ảnh chính của sản phẩm để popup soạn hiện thumbnail. */
@@ -80,20 +83,22 @@ export async function getScriptDetail(db: Db, params: { workspaceId: string; scr
   const found = await loadScript(db, params.workspaceId, params.scriptId);
   if (!found) throw notFound('Không tìm thấy kịch bản');
   const { script, version } = found;
-  const [productName, productImageUrl, template, videoCount] = await Promise.all([
+  const [productName, productImageUrl, template, videoCount, revisions] = await Promise.all([
     findProductName(db, { workspaceId: params.workspaceId, productId: script.productId }),
     primaryImageUrlMap(db, [script.productId]).then((urls) => urls.get(script.productId) ?? null),
     templateContentFor(db, params.workspaceId, script.templateId),
     countScriptVideos(db, script.id),
+    scriptRevisionHistory(db, script.id),
   ]);
-  return { script, productName, productImageUrl, version, rules: version?.rules ?? [], template, videoCount };
+  return { script, productName, productImageUrl, version, rules: version?.rules ?? [], template, videoCount, revisions };
 }
 
 export interface RequestAiScriptsParams {
   workspaceId: string;
   userId: string;
   productIds: string[];
-  templateId: string;
+  templateId?: string | undefined;
+  idea?: string | undefined;
 }
 
 /** Giao worker viết kịch bản cho nhiều sản phẩm; trả về ngay, không chờ AI. */
@@ -107,6 +112,7 @@ export async function requestAiScriptBatch(
     workspaceId: params.workspaceId,
     userId: params.userId,
     productIds: params.productIds,
+    idea: params.idea,
     template,
   });
   if (items.length === 0) throw notFound('Không tìm thấy sản phẩm nào');
@@ -151,7 +157,7 @@ export interface ScriptActionParams {
 export async function regenerate(
   db: Db,
   temporal: TemporalClient,
-  params: ScriptActionParams,
+  params: ScriptActionParams & { revision?: ScriptWriteInput['revision'] },
 ): Promise<{ script: Script; workflowId: string }> {
   const result = await regenerateAiScript(db, temporal, params);
   if (!result.ok) throw scriptError(result);

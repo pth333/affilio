@@ -1,5 +1,7 @@
 import { canTransitionScript, canUseScript } from '#src/state.ts';
-import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, max, sql } from 'drizzle-orm';
+import type { ScriptWriteInput } from '#src/temporal/shared.ts';
+export * from '#src/script/revision.ts';
 import type { Db, Executor, Tx } from '#src/db/index.ts';
 import { newId } from '#src/db/id.ts';
 import {
@@ -103,21 +105,25 @@ export async function loadScript(
 /** Chuyển trạng thái kịch bản có điều kiện; trả null nếu kịch bản không còn ở trạng thái mong đợi. */
 export async function transitionScript(
   db: Executor,
-  input: { scriptId: string; from: readonly ScriptStatus[]; to: ScriptStatus; failedReason?: string | null },
+  input: { scriptId: string; from: readonly ScriptStatus[]; to: ScriptStatus; failedReason?: string | null; versionId?: string | undefined },
 ): Promise<Script | null> {
   const allowed = input.from.filter((status) => canTransitionScript(status, input.to));
   if (!allowed.length) return null;
   const [row] = await db
     .update(script)
     .set({ status: input.to, failedReason: input.failedReason ?? null, updatedAt: sql`now()` })
-    .where(and(eq(script.id, input.scriptId), inArray(script.status, allowed)))
+    .where(and(eq(script.id, input.scriptId), inArray(script.status, allowed),
+      input.versionId ? eq(script.currentVersionId, input.versionId) : undefined))
     .returning();
   return row ?? null;
 }
 
 /** AI viết lỗi hẳn (hết lượt thử): writing → failed. */
-export async function markScriptFailed(db: Executor, scriptId: string, reason: string): Promise<void> {
-  await transitionScript(db, { scriptId, from: ['writing'], to: 'failed', failedReason: reason.slice(0, 2000) });
+export async function markScriptFailed(db: Executor, scriptId: string, reason: string, revisionVersionId?: string): Promise<void> {
+  await transitionScript(db, {
+    scriptId, from: ['writing'], to: revisionVersionId ? 'ready' : 'failed',
+    versionId: revisionVersionId, failedReason: reason.slice(0, 2000),
+  });
 }
 
 // ───────────────────────── AI viết kịch bản ─────────────────────────
@@ -126,6 +132,7 @@ export interface RequestAiScriptsInput {
   workspaceId: string;
   userId: string | null;
   productIds: readonly string[];
+  idea?: string | undefined;
   template?: { id: string; version: number } | undefined;
 }
 
@@ -150,6 +157,7 @@ export async function requestAiScripts(db: Db, temporal: TemporalClient, input: 
           id: newId('script'),
           workspaceId: input.workspaceId,
           productId,
+          idea: input.idea ?? null,
           templateId: input.template?.id ?? null,
           templateVersion: input.template?.version ?? null,
           origin: 'ai',
@@ -185,15 +193,35 @@ export async function requestAiScripts(db: Db, temporal: TemporalClient, input: 
   );
 }
 
+export const REVISION_PREFIX = 'AI chỉnh sửa: ';
+
+export async function scriptRevisionHistory(db: Executor, scriptId: string) {
+  const rows = await db.select({
+    versionNo: scriptVersion.versionNo,
+    request: scriptVersion.changeSummary,
+    scenes: sql<string[]>`jsonb_path_query_array(${scriptVersion.spec}, '$.scenes[*].narration')`,
+  }).from(scriptVersion)
+    .where(and(eq(scriptVersion.scriptId, scriptId), like(scriptVersion.changeSummary, `${REVISION_PREFIX}%`)))
+    .orderBy(desc(scriptVersion.versionNo)).limit(30);
+  return rows.reverse().map(({ versionNo, request, scenes }) => ({
+    versionNo, prompt: request!.slice(REVISION_PREFIX.length), scenes,
+  }));
+}
+
 /** AI viết lại kịch bản: ready | failed → writing, workflow mới có ID theo phiên bản nguồn. */
 export async function regenerateAiScript(
   db: Db,
   temporal: TemporalClient,
-  input: { workspaceId: string; userId: string | null; scriptId: string },
+  input: { workspaceId: string; userId: string | null; scriptId: string; revision?: ScriptWriteInput['revision'] },
 ): Promise<{ ok: true; script: Script; workflowId: string } | ScriptFailure> {
   const found = await loadScript(db, input.workspaceId, input.scriptId);
   if (!found) return fail('not_found', 'không tìm thấy kịch bản');
-  const moved = await transitionScript(db, { scriptId: input.scriptId, from: ['ready', 'failed'], to: 'writing' });
+  if (input.revision && found.version?.id !== input.revision.versionId) {
+    return fail('stale_version', 'Kịch bản vừa thay đổi. Mở lại để chỉnh trên bản mới nhất.');
+  }
+  const moved = await transitionScript(db, {
+    scriptId: input.scriptId, from: ['ready', 'failed'], to: 'writing', versionId: input.revision?.versionId,
+  });
   if (!moved) return fail('wrong_status', `kịch bản đang ở trạng thái ${found.script.status}, không viết lại được`);
   await writeAudit(db, {
     workspaceId: input.workspaceId,
@@ -207,13 +235,13 @@ export async function regenerateAiScript(
   try {
     const { workflowId } = await startScriptWriteWorkflow(
       temporal,
-      { workspaceId: input.workspaceId, scriptId: input.scriptId },
+      { workspaceId: input.workspaceId, scriptId: input.scriptId, ...(input.revision ? { revision: input.revision } : {}) },
       moved.currentVersionId,
     );
     return { ok: true, script: moved, workflowId };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await markScriptFailed(db, input.scriptId, `không start được workflow: ${message}`);
+    await markScriptFailed(db, input.scriptId, `không start được workflow: ${message}`, input.revision?.versionId);
     throw new Error(`không start được workflow viết kịch bản ${input.scriptId}`, { cause: err });
   }
 }

@@ -234,8 +234,17 @@ export function templatePrompt(content: TemplateContent): string {
   ].join('\n');
 }
 
-/** System prompt cho LLM: nhiệm vụ + định dạng JSON + định dạng của template. */
-export function buildDraftSystemPrompt(content: TemplateContent): string {
+export const STORY_SYSTEM_PROMPT = [
+  'Bạn là biên kịch phim ngắn. Hãy biến ý tưởng của người dùng thành một câu chuyện riêng cho sản phẩm này. Tôn trọng những chi tiết họ đã chọn. Khi họ chỉ đưa một chủ đề, hãy mạnh dạn tưởng tượng phần còn lại.',
+  'Bạn tự quyết định thể loại, nhân vật, góc nhìn, diễn biến, số cảnh và cách kết thúc. Ưu tiên những chi tiết cụ thể khiến khán giả hình dung được chuyện đang xảy ra và muốn biết tiếp theo sẽ thế nào.',
+  'Để sản phẩm xuất hiện tự nhiên và có ý nghĩa trong câu chuyện. Bạn có thể kết thúc mà không mời mua. Chỉ dùng thông tin có căn cứ về tính năng, giá và ưu đãi.',
+  'Trả duy nhất JSON {"scenes":[{"title":"Tên cảnh tự đặt","description":"Hành động nhìn thấy trong cảnh","narration":"Lời kể hoặc thoại","prompt":"English image prompt"}]}.',
+  'Viết bằng tiếng Việt, riêng prompt ảnh dùng tiếng Anh, khung dọc 9:16, nhất quán nhân vật và sản phẩm tham chiếu. Chỉ narration được đọc thành tiếng. Mỗi cảnh cần lời đọc và prompt ảnh.',
+  'Giới hạn kỹ thuật của video: 8–90 giây, tối đa 20 cảnh, mỗi cảnh tối đa 400 ký tự lời đọc.',
+].join('\n');
+
+export function buildDraftSystemPrompt(content: TemplateContent, mode: 'template' | 'story' = 'template'): string {
+  if (mode === 'story') return STORY_SYSTEM_PROMPT;
   return [
     'Bạn viết kịch bản video ngắn dọc (TikTok/Reels) bán hàng affiliate bằng tiếng Việt.',
     'Trả về DUY NHẤT một JSON: {"scenes":[{"role":"hook|intro|problem|benefit|demo|proof|compare|cta","narration":"...","prompt":"english image prompt hoặc null"}]}',

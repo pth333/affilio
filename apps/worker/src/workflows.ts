@@ -75,7 +75,10 @@ export async function scriptWriteWorkflow(input: ScriptWriteInput): Promise<Scri
       return { outcome: 'ready', versionId: script.versionId };
     }
   } catch (err) {
-    await CancellationScope.nonCancellable(() => local.markScriptFailed({ scriptId: input.scriptId, reason: failureMessage(err) }));
+    await CancellationScope.nonCancellable(() => local.markScriptFailed({
+      scriptId: input.scriptId, reason: failureMessage(err),
+      ...(input.revision ? { revisionVersionId: input.revision.versionId } : {}),
+    }));
     throw err;
   }
 }

@@ -11,6 +11,11 @@ import {
   buildColorSceneArgs,
   buildConcatArgs,
   buildDraftPrompt,
+  applyScriptRevision,
+  revisionContext,
+  REVISION_PREFIX,
+  REVISION_SYSTEM_PROMPT,
+  scriptRevisionHistory,
   buildDraftSpec,
   buildDraftSystemPrompt,
   buildImageSceneArgs,
@@ -415,12 +420,19 @@ export function createActivities(deps: WorkerDeps) {
     content: TemplateContent;
     images: readonly string[];
     series?: string | null;
+    idea?: string | null;
+    revision?: { spec: VideoSpec; context: string };
   }): Promise<{ kind: 'deferred'; retryAt: string } | { kind: 'spec'; spec: VideoSpec }> {
     const ctx = Context.current();
     const { content } = input;
     const request = {
-      system: buildDraftSystemPrompt(content),
-      prompt: input.series ? `${buildDraftPrompt(input.product)}\nSeries của kênh: ${input.series}` : buildDraftPrompt(input.product),
+      system: input.revision ? REVISION_SYSTEM_PROMPT : buildDraftSystemPrompt(content, input.idea ? 'story' : 'template'),
+      prompt: [
+        buildDraftPrompt(input.product),
+        input.series && `Series của kênh: ${input.series}`,
+        input.idea && `Ý tưởng câu chuyện: ${input.idea}`,
+        input.revision?.context,
+      ].filter(Boolean).join('\n'),
       // Kịch bản 5 cảnh + phần suy luận của gpt-oss: 800 token là bị cắt giữa JSON.
       maxTokens: deps.config.LLM_SCRIPT_MAX_TOKENS,
     };
@@ -446,13 +458,15 @@ export function createActivities(deps: WorkerDeps) {
       return { kind: 'deferred', retryAt: outcome.retryAt.toISOString() };
     }
 
-    const built = buildDraftSpec({
+    const built = input.revision ? applyScriptRevision(input.revision.spec, outcome.value) : buildDraftSpec({
       llmText: outcome.value,
       productId: input.product.id,
       productImageIds: input.images,
       voice: content.voice,
-      roles: content.scenes.map((scene) => scene.role),
-      templateContent: content,
+      ...(input.idea ? { story: true } : {
+        roles: content.scenes.map((scene) => scene.role),
+        templateContent: content,
+      }),
       ...(input.template ? { template: input.template } : {}),
     });
     if (!built.ok) {
@@ -476,7 +490,7 @@ export function createActivities(deps: WorkerDeps) {
      * AI viết (hoặc viết lại) một kịch bản trong thư viện: writing → ready, ghi `script_version` kèm kết quả kiểm luật.
      * Không tạo video; người dùng xem/sửa rồi bấm "Tạo video" khi muốn.
      */
-    async draftScript({ workspaceId, scriptId }: ScriptWriteInput): Promise<ScriptResult> {
+    async draftScript({ workspaceId, scriptId, revision }: ScriptWriteInput): Promise<ScriptResult> {
       const log = activityLog();
       const found = await loadScript(db, workspaceId, scriptId);
       if (!found) return { kind: 'skipped', reason: 'kịch bản không còn tồn tại' };
@@ -486,15 +500,25 @@ export function createActivities(deps: WorkerDeps) {
       // (Viết lại luôn chuyển về `writing` trước khi start, nên `ready` ở đây chỉ có thể là kết quả của lần này.)
       if (script.status === 'ready' && script.currentVersionId) return { kind: 'scripted', versionId: script.currentVersionId };
       if (script.status !== 'writing') return { kind: 'skipped', reason: `kịch bản đang ở trạng thái ${script.status}` };
+      if (revision && found.version?.id !== revision.versionId) return { kind: 'skipped', reason: 'Phiên bản nguồn đã thay đổi' };
+      if (revision && providers.llm.provider === 'stub') throw new Error('Cần cấu hình AI để chỉnh kịch bản theo yêu cầu.');
 
       const [p] = await db.select().from(product).where(eq(product.id, script.productId));
       if (!p) return { kind: 'skipped', reason: 'sản phẩm không còn tồn tại' };
 
       const content = await templateContentFor(db, workspaceId, script.templateId);
+      const history = revision ? await scriptRevisionHistory(db, scriptId) : [];
       const images = await productImageIds(db, workspaceId, p.id);
       const generated = await generateSpec({
         workspaceId,
         product: p,
+        idea: script.idea,
+        ...(revision && found.version ? {
+          revision: {
+            spec: found.version.spec,
+            context: revisionContext(found.version.spec, revision.prompt, history.slice(-6).map((turn) => turn.prompt)),
+          },
+        } : {}),
         template: script.templateId ? { id: script.templateId, version: script.templateVersion ?? 1 } : undefined,
         content,
         images,
@@ -511,7 +535,7 @@ export function createActivities(deps: WorkerDeps) {
           source: 'ai_draft',
           rules,
           parentVersionId: script.currentVersionId,
-          changeSummary: script.currentVersionId ? 'AI viết lại kịch bản' : 'kịch bản AI',
+          changeSummary: revision ? REVISION_PREFIX + revision.prompt : script.currentVersionId ? 'AI viết lại kịch bản' : 'kịch bản AI',
         });
         const moved = await transitionScript(tx, { scriptId, from: ['writing'], to: 'ready' });
         if (!moved) throw new Error('trạng thái kịch bản vừa đổi trong lúc lưu');
@@ -838,8 +862,8 @@ export function createActivities(deps: WorkerDeps) {
     },
 
     /** Workflow gọi khi activity đã hết lượt thử: đưa video về failed để người dùng thấy và làm lại. */
-    async markScriptFailed({ scriptId, reason }: MarkScriptFailedInput): Promise<void> {
-      await markScriptFailed(db, scriptId, reason);
+    async markScriptFailed({ scriptId, reason, revisionVersionId }: MarkScriptFailedInput): Promise<void> {
+      await markScriptFailed(db, scriptId, reason, revisionVersionId);
       activityLog().error({ scriptId, reason }, 'AI viết kịch bản thất bại');
     },
 

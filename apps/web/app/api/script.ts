@@ -35,7 +35,7 @@ export const scriptApi = {
     http.get<Page<ScriptListItemView>>(SCRIPTS, { ...config, params }),
   getScriptDetail: (id: string, config?: AxiosRequestConfig) => http.get<ScriptDetailView>(buildScriptPath(id), config),
   /** Giao AI viết kịch bản cho nhiều sản phẩm (mỗi sản phẩm một kịch bản); trả về ngay, AI viết ở nền. */
-  requestAi: (body: { productIds: string[]; templateId: string }, config?: AxiosRequestConfig) =>
+  requestAi: (body: { productIds: string[] } & ({ templateId: string } | { idea: string }), config?: AxiosRequestConfig) =>
     http.post<AiScriptRequestResult>(`${SCRIPTS}/ai`, body, config),
   /** Người dùng tự viết kịch bản (không gọi AI). */
   createManual: (body: ScriptScenesBody & { productId: string; templateId: string }, config?: AxiosRequestConfig) =>
@@ -44,6 +44,10 @@ export const scriptApi = {
   updateScript: (id: string, body: ScriptScenesBody & { versionId: string }, config?: AxiosRequestConfig) =>
     http.put<{ script: ScriptRecord; versionId: string }>(buildScriptPath(id), body, config),
   /** AI viết lại toàn bộ kịch bản ở nền. */
+  revise: (id: string, versionId: string, prompt: string) =>
+    http.post<{ script: ScriptRecord; workflowId: string }>(`${buildScriptPath(id)}/regenerate`, {
+      revision: { versionId, prompt },
+    }),
   regenerate: (id: string, config?: AxiosRequestConfig) =>
     http.post<{ script: ScriptRecord; workflowId: string }>(`${buildScriptPath(id)}/regenerate`, {}, config),
   archive: (id: string, config?: AxiosRequestConfig) => http.post<ScriptRecord>(`${buildScriptPath(id)}/archive`, {}, config),

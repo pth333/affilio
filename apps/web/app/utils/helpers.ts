@@ -159,6 +159,11 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 // ───────────── Cảnh video ─────────────
 
 /** Nhãn tiếng Việt cho vai trò cảnh trong spec. */
+export function sceneLabel(scene: { role: string; title?: string | undefined }): string {
+  if (scene.role === 'story') return scene.title || 'Cảnh truyện';
+  return SCENE_ROLE_LABEL[scene.role] ?? scene.role;
+}
+
 export const SCENE_ROLE_LABEL: Record<string, string> = {
   hook: 'Mở đầu',
   intro: 'Giới thiệu',

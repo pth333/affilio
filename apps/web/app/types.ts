@@ -76,6 +76,8 @@ export interface ProductImage {
 export interface Scene {
   id: string;
   role: string;
+  title?: string;
+  description?: string;
   narration: string;
   /** Thời lượng đã đặt (giây); null = lấy theo độ dài TTS/ước tính. */
   duration?: number | null;
@@ -347,6 +349,7 @@ export interface ScriptListItem {
 }
 
 export interface ScriptRecord {
+  idea: string | null;
   id: string;
   productId: string;
   templateId: string | null;
@@ -359,6 +362,7 @@ export interface ScriptRecord {
 }
 
 export interface ScriptDetail {
+  revisions: { versionNo: number; prompt: string; scenes: string[] }[];
   script: ScriptRecord;
   productName: string | null;
   /** null khi AI chưa viết xong lần đầu. */

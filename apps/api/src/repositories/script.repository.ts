@@ -68,7 +68,7 @@ export async function listScripts(
       productId: script.productId,
       productName: product.name,
       templateId: script.templateId,
-      templateName: template.name,
+      templateName: sql<string | null>`case when ${script.idea} is not null then 'Từ ý tưởng' else ${template.name} end`,
       openingNarration: sql<string | null>`${scriptVersion.spec} #>> '{scenes,0,narration}'`,
       currentVersionId: script.currentVersionId,
       currentSource: scriptVersion.source,

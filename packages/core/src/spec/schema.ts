@@ -7,12 +7,12 @@ import { z } from 'zod';
 export const SPEC_SCHEMA_VERSION = 4 as const;
 
 export const SCENE_ROLES = ['hook', 'intro', 'problem', 'benefit', 'demo', 'proof', 'compare', 'cta'] as const;
-export type SceneRole = (typeof SCENE_ROLES)[number];
+export type SceneRole = (typeof SCENE_ROLES)[number] | 'story';
 
 /** Cảnh chỉ được dùng ảnh sản phẩm thật, không mascot, không ảnh/clip AI. */
 export const REAL_ONLY_ROLES: readonly SceneRole[] = ['demo', 'proof'];
 /** Clip AI chỉ cho các vai trò này. */
-export const AI_CLIP_ROLES: readonly SceneRole[] = ['hook', 'intro', 'problem'];
+export const AI_CLIP_ROLES: readonly SceneRole[] = ['hook', 'intro', 'problem', 'story'];
 
 export const MOTIONS = ['static', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right'] as const;
 export type Motion = (typeof MOTIONS)[number];
@@ -103,7 +103,9 @@ export const mascotSchema = z
 
 export const sceneSchema = z.object({
   id: z.string().min(1),
-  role: z.enum(SCENE_ROLES),
+  role: z.enum([...SCENE_ROLES, 'story']),
+  title: z.string().optional(),
+  description: z.string().optional(),
   lock: z.enum(SCENE_LOCKS).nullable().default(null),
   narration: z.string().min(1).max(400),
   /** null = lấy theo độ dài file TTS. */

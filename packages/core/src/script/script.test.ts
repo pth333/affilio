@@ -1,8 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { mergeNarrations } from '#src/script/index.ts';
+import { applyScriptRevision } from '#src/script/revision.ts';
 import { validSpec } from '#src/test/fixtures.ts';
 import type { TemplateContent } from '#src/template/index.ts';
 import { assembleSpec } from '#src/video/draft.ts';
+
+describe('chỉnh kịch bản nhiều lượt', () => {
+  it('sửa tiếp trên bản mới, giữ lời thoại và ảnh ở các cảnh khác', () => {
+    const source = validSpec();
+    const first = applyScriptRevision(source, JSON.stringify({ changes: [{ id: 's2', narration: 'Tuyết rơi rồi!' }] }));
+    if (!first.ok) throw new Error(first.errors.join());
+    const next = applyScriptRevision(first.value, JSON.stringify({
+      changes: [{ id: 'new', narration: 'Mở cửa ra xem!', prompt: 'snowy garden' }],
+      order: ['s2', 'new', 's1'],
+    }));
+    if (!next.ok) throw new Error(next.errors.join());
+    expect(next.value.scenes[0]?.narration).toBe('Tuyết rơi rồi!');
+    expect(next.value.scenes[0]?.visual).toEqual(source.scenes[1]?.visual);
+    expect(next.value.scenes[1]?.role).toBe('story');
+    expect(next.value.scenes[2]?.narration).toBe(source.scenes[0]?.narration);
+  });
+
+  it('từ chối phản hồi sai mã cảnh, trùng cảnh hoặc không thay đổi', () => {
+    for (const patch of [{ changes: [{ id: 's99', narration: 'Sai' }] }, { changes: [], order: ['s1', 's1'] }, { changes: [] }]) {
+      expect(() => applyScriptRevision(validSpec(), JSON.stringify(patch))).toThrow();
+    }
+  });
+});
 
 describe('assembleSpec (kịch bản tự viết)', () => {
   const base = { productId: 'prd_1', voice: { provider: 'stub', name: 'vi' } };

@@ -37,6 +37,7 @@ export interface RenderPreviewInput {
 }
 
 export interface MarkScriptFailedInput {
+  revisionVersionId?: string;
   scriptId: string;
   reason: string;
 }

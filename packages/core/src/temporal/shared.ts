@@ -56,6 +56,7 @@ export interface VideoDraftBatchItemResult {
 export interface ScriptWriteInput {
   workspaceId: string;
   scriptId: string;
+  revision?: { versionId: string; prompt: string };
 }
 
 export interface VideoRenderFinalInput {

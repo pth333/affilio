@@ -143,7 +143,7 @@ function canRegenerateImage(scene: Scene): boolean {
     <li v-for="item in items" :id="`scene-${item.scene.id}`" :key="item.scene.id" class="rounded-xl border border-line p-3.5">
       <div class="mb-2 flex flex-wrap items-center gap-2">
         <span class="badge bg-primary-soft text-primary-strong">
-          {{ item.index + 1 }} · {{ SCENE_ROLE_LABEL[item.scene.role] ?? item.scene.role }}
+          {{ item.index + 1 }} · {{ sceneLabel(item.scene) }}
         </span>
         <span v-if="item.scene.lock" class="badge bg-hover text-muted"><AppIcon name="lock" :size="12" /> Đã sửa tay</span>
         <span class="ml-auto text-[0.8rem] text-muted tabular-nums">

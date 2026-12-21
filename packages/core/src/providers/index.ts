@@ -5,6 +5,7 @@ import type { Db } from "#src/db/index.ts";
 import { newId } from "#src/db/id.ts";
 import { aiCallLog, quotaUsage, type AiPurpose } from "#src/db/schema.ts";
 import { createTts, type TtsProvider } from "#src/providers/tts.ts";
+import { STORY_SYSTEM_PROMPT } from "#src/template/index.ts";
 
 export * from "#src/providers/tts.ts";
 
@@ -132,6 +133,15 @@ export class StubLlm implements LlmProvider {
   async complete(req: LlmRequest): Promise<ProviderResult<string>> {
     const productName =
       /Sản phẩm:\s*(.+)/.exec(req.prompt)?.[1]?.trim() ?? "sản phẩm";
+    if (req.system === STORY_SYSTEM_PROMPT) {
+      const scenes = [
+        { title: "Chiếc hộp biết chạy", narration: "Mít vừa giấu xong món quà thì cái hộp tự chạy!", prompt: "a moving gift box" },
+        { title: "Cuộc đuổi bắt", narration: "Cậu đuổi theo, cái hộp lại chui tọt xuống gầm giường.", prompt: "a boy chasing a box under a bed" },
+        { title: "Cái đuôi ló ra", narration: "Một cái đuôi thò ra. Thì ra Mướp cũng muốn được gói làm quà!", prompt: "a cat tail sticking out of a box" },
+        { title: "Hai món quà", narration: `Mẹ nhận được ${productName}. Còn Mướp nhận luôn cái hộp.`, prompt: "a happy mother and a cat in a box" },
+      ].map((scene) => ({ ...scene, prompt: `${scene.prompt}, vertical 9:16` }));
+      return { value: JSON.stringify({ scenes }), units: 0 };
+    }
     const script = {
       scenes: stubRoles(req.system).map((role) => ({
         role,
