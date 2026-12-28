@@ -14,12 +14,12 @@
   "dependencies": {
     "@fastify/sensible": "^6.0.8",
     "@affilio/core": "workspace:*",
-    "fastify": "^5.12.8",
-    "tsx": "^4.23.15",
+    "fastify": "^5.12.10",
+    "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }
 }
