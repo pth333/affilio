@@ -43,7 +43,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
@@ -51,7 +51,7 @@ jobs:
           tags: ${{ env.IMAGE_APP }}:${{ steps.meta.outputs.tag }},${{ env.IMAGE_APP }}:latest
           cache-from: type=gha,scope=app
           cache-to: type=gha,scope=app,mode=max
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.web
